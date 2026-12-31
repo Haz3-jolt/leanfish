@@ -77,6 +77,30 @@ fn unit_like_requires_common_type() {
 }
 
 #[test]
+fn unit_like_requires_common_dependency() {
+    let distinct = [BOOL, Tag(0), BOOL, Tag(0), BOOL];
+    let shared = [BOOL, Tag(0), BOOL, Tag(2)];
+    for (left, right) in [(1, 3), (3, 1)] {
+        assert_eq!(
+            compare(&distinct, left, right),
+            Err(Invalid("different types"))
+        );
+        assert_eq!(compare(&shared, left, right), Ok(true));
+    }
+}
+
+#[test]
+fn unit_like_lifts_only_free_dependencies() {
+    const FIRST: Ty = Pi(&UNIT, &record(&[UNIT, Refl(0), Tag(3)]));
+    const SHARED: Ty = Pi(&UNIT, &record(&[UNIT, Refl(0), Tag(5)]));
+    assert_eq!(compare(&[BOOL, FIRST, BOOL, SHARED], 1, 3), Ok(true));
+    assert_eq!(
+        compare(&[BOOL, FIRST, BOOL, FIRST, BOOL], 1, 3),
+        Err(Invalid("different types"))
+    );
+}
+
+#[test]
 fn unit_like_missing_prerequisites() {
     enum Partial {
         Metadata,

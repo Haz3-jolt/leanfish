@@ -100,11 +100,50 @@ impl CheckedTypes for Scope {
     }
 }
 
+fn equal_after_lift(earlier: Ty, later: Ty, shift: usize, depth: usize) -> bool {
+    match (earlier, later) {
+        (Tag(old), Tag(new)) | (Refl(old), Refl(new)) => {
+            old.checked_add(if old < depth { 0 } else { shift }) == Some(new)
+        }
+        (Pi(domain, body), Pi(other_domain, other_body)) => {
+            equal_after_lift(*domain, *other_domain, shift, depth)
+                && equal_after_lift(*body, *other_body, shift, depth + 1)
+        }
+        (
+            Data {
+                constructors,
+                indexed,
+                eta,
+                fields,
+            },
+            Data {
+                constructors: other_constructors,
+                indexed: other_indexed,
+                eta: other_eta,
+                fields: other_fields,
+            },
+        ) => {
+            constructors == other_constructors
+                && indexed == other_indexed
+                && eta == other_eta
+                && fields.len() == other_fields.len()
+                && fields
+                    .iter()
+                    .zip(other_fields)
+                    .enumerate()
+                    .all(|(index, (&field, &other))| {
+                        equal_after_lift(field, other, shift, depth + index)
+                    })
+        }
+        _ => false,
+    }
+}
+
 pub fn compare(locals: &[Ty], left: usize, right: usize) -> Result<bool, CheckError> {
-    let infer = |index| locals.get(index).copied().ok_or(Invalid("unbound term"));
-    let ty = infer(left)?;
-    if ty != infer(right)? {
+    let (earlier, later) = (left.min(right), left.max(right));
+    let ty = *locals.get(later).ok_or(Invalid("unbound term"))?;
+    if !equal_after_lift(locals[earlier], ty, later - earlier, 0) {
         return Err(Invalid("different types"));
     }
-    Ok(is_unit_like(&mut Scope(locals.to_vec()), ty)? || left == right)
+    Ok(is_unit_like(&mut Scope(locals[..later].to_vec()), ty)? || left == right)
 }

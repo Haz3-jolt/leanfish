@@ -5,9 +5,12 @@ Kani only. Its question is whether **any two checked inhabitants of the same
 type** are definitionally equal, not whether the type has an inhabitant.
 `Ok(false)` leaves ordinary conversion available. A consumer must first check
 both terms and establish a common type by conversion. The isolated consumer
-in `tests/fixtures/unit_types.rs` models locals in a checked context, using
-exact type equality and ordinary variable identity as a restricted fallback.
-It is not an export checker.
+in `tests/fixtures/unit_types.rs` models locals in a checked context. It
+compares both types in the later declaration's prefix, lifting the earlier
+type's free indices past intervening locals but not indices bound by products
+or previous fields. Only after an exact match does it query uniqueness in
+that same prefix, with variable identity as a fallback. It is not an export
+checker.
 
 `CheckedTypes` must supply the following evidence, never raw export flags:
 
@@ -151,5 +154,10 @@ declaration alone in 134.
 Local author replay against the R-283 working tree: all 493 outcomes
 unchanged (28 accepted, 15 invalid, 4 malformed, 446 unsupported), zero
 wrong or lost decisions or execution errors. This is **not** independent
-revision-pinned validation. Factory must still pair the published integrated
-head and base on cb9adefe and full Mathlib and retain CI and review.
+revision-pinned validation. Neither P-1518 nor P-1739 covers the corrected
+draft. Per P-1815, the independent report on C-32 must pin the published
+head and `git merge-base origin/main HEAD` by full SHA and be repeated after
+any refresh. Record new correct decisions separately from lost correct
+decisions, wrong decisions and execution errors (each must be zero for the
+last three), plus first declines on the 493 cases and full Mathlib separately.
+Keep CI, proof checks and review tied to that measured revision.
