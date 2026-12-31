@@ -4,6 +4,7 @@ use serde::Deserialize;
 use serde::de::{
     Deserializer, Error, IgnoredAny, MapAccess, Visitor, value::MapAccessDeserializer,
 };
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::BufRead;
 
@@ -82,7 +83,7 @@ struct Binder {
     name: u32,
     r#type: u32,
     body: u32,
-    binder_info: String,
+    binder_info: Cow<'static, str>,
 }
 
 #[derive(Deserialize)]
@@ -302,6 +303,69 @@ impl<'de> Deserialize<'de> for Line {
 }
 
 impl Line {
+    fn canonical_binder(mut input: &str) -> Option<Self> {
+        fn field<'a>(input: &mut &'a str, separator: char) -> Option<&'a str> {
+            let rest = input.strip_prefix(separator)?;
+            let (key, value) = rest.strip_prefix(' ').unwrap_or(rest).split_once(':')?;
+            *input = value.strip_prefix(' ').unwrap_or(value);
+            key.strip_prefix('"')?.strip_suffix('"')
+        }
+
+        fn index(input: &mut &str) -> Option<u32> {
+            let mut value = 0u32;
+            for (offset, byte) in input.bytes().enumerate() {
+                if !byte.is_ascii_digit() {
+                    *input = &input[offset..];
+                    return (offset != 0).then_some(value);
+                }
+                if offset != 0 && value == 0 {
+                    return None;
+                }
+                value = value.checked_mul(10)?.checked_add(u32::from(byte - b'0'))?;
+            }
+            None
+        }
+
+        fn binder(input: &mut &str) -> Option<Object<Binder>> {
+            let (mut name, mut ty, mut body, mut info) = (None, None, None, None);
+            for separator in ['{', ',', ',', ','] {
+                match field(input, separator)? {
+                    "name" => name = Some(index(input)?),
+                    "type" => ty = Some(index(input)?),
+                    "body" => body = Some(index(input)?),
+                    "binderInfo" => {
+                        *input = input.strip_prefix(r#""default""#)?;
+                        info = Some(Cow::Borrowed("default"));
+                    }
+                    _ => return None,
+                }
+            }
+            *input = input.strip_prefix('}')?;
+            Some(Object(Binder {
+                name: name?,
+                r#type: ty?,
+                body: body?,
+                binder_info: info?,
+            }))
+        }
+
+        fn entry(input: &mut &str, separator: char) -> Option<Field> {
+            match field(input, separator)? {
+                "ie" => Some(Field::Ie(index(input)?)),
+                "lam" => Some(Field::Lam(binder(input)?)),
+                "forallE" => Some(Field::ForallE(binder(input)?)),
+                _ => None,
+            }
+        }
+
+        let first = entry(&mut input, '{')?;
+        let second = entry(&mut input, ',')?;
+        if !matches!(input, "}" | "}\n") {
+            return None;
+        }
+        Self::indexed(first, second)
+    }
+
     fn indexed(first: Field, second: Field) -> Option<Self> {
         let pair = match first {
             Field::In(_) | Field::Ie(_) | Field::Il(_) => (first, second),
@@ -395,7 +459,7 @@ impl<R: BufRead> Decoder<R> {
     fn binder(&self, arena: &Arena, binder: Binder) -> Result<(ExprId, ExprId), CheckError> {
         self.name(binder.name)?;
         if !matches!(
-            binder.binder_info.as_str(),
+            binder.binder_info.as_ref(),
             "default" | "implicit" | "strictImplicit" | "instImplicit"
         ) {
             return Err(Malformed("unknown binder information"));
@@ -473,8 +537,9 @@ impl<R: BufRead> Decoder<R> {
         {
             return Ok(None);
         }
-        let line: Line =
-            serde_json::from_str(&self.line).map_err(|_| Malformed("invalid export record"))?;
+        let line = Line::canonical_binder(&self.line)
+            .map_or_else(|| serde_json::from_str(&self.line), Ok)
+            .map_err(|_| Malformed("invalid export record"))?;
         if !self.header_seen && !matches!(line, Line::Header { .. }) {
             return Err(Malformed("missing metadata header"));
         }
@@ -593,6 +658,157 @@ impl<R: BufRead> Decoder<R> {
             }
         };
         Ok(Some(record))
+    }
+}
+
+#[cfg(test)]
+mod binder_tests {
+    use super::*;
+
+    const LAM: &str = r#"{"ie":7,"lam":{"binderInfo":"default","body":5,"name":2,"type":0}}"#;
+    const BINDERS: [&str; 4] = [
+        LAM,
+        r#"{"forallE":{"binderInfo":"default","body":5,"name":2,"type":0},"ie":7}"#,
+        r#"{"ie":7,"forallE":{"name":2,"type":0,"body":5,"binderInfo":"default"}}"#,
+        r#"{"lam":{"type":0,"name":2,"binderInfo":"default","body":5},"ie":7}"#,
+    ];
+
+    fn fields(line: Line) -> (&'static str, u32, u32, u32, u32, String) {
+        let (kind, ie, binder) = match line {
+            Line::Lam { ie, lam } => ("lam", ie, lam.0),
+            Line::Pi { ie, forall_e } => ("forallE", ie, forall_e.0),
+            _ => panic!("expected binder"),
+        };
+        (
+            kind,
+            ie,
+            binder.name,
+            binder.r#type,
+            binder.body,
+            binder.binder_info.to_string(),
+        )
+    }
+
+    #[test]
+    fn canonical_matches_typed() {
+        for line in BINDERS {
+            for input in [
+                line.to_owned(),
+                format!("{line}\n"),
+                line.replace(',', ", ").replace(':', ": "),
+                line.replace('5', "4294967295"),
+            ] {
+                let fast = Line::canonical_binder(&input).expect("canonical binder");
+                assert_eq!(fields(fast), fields(serde_json::from_str(&input).unwrap()));
+            }
+        }
+    }
+
+    fn compare_suffix(line: &str, expected: Result<(), CheckError>) {
+        let valid = include_str!("../tests/fixtures/identity.ndjson");
+        let check = |suffix: &str| crate::check_export(format!("{valid}{suffix}").as_bytes());
+        let general = format!(" {line}");
+        assert!(Line::canonical_binder(&general).is_none());
+        assert_eq!(check(&general), expected, "general: {line:?}");
+        assert_eq!(check(line), expected, "specialized: {line:?}");
+    }
+
+    #[test]
+    fn binder_stream_verdicts() {
+        for line in BINDERS {
+            compare_suffix(line, Ok(()));
+            compare_suffix(&format!("{line}\r\n"), Ok(()));
+            compare_suffix(&line.replace(':', " :\t"), Ok(()));
+            compare_suffix(&line.replace("body", r#"b\u006fdy"#), Ok(()));
+            for info in [
+                r#"de\u0066ault"#,
+                "implicit",
+                "strictImplicit",
+                "instImplicit",
+            ] {
+                compare_suffix(&line.replace("default", info), Ok(()));
+            }
+            compare_suffix(
+                &line.replace("default", "other"),
+                Err(Malformed("unknown binder information")),
+            );
+            compare_suffix(
+                &line.replace('7', "8"),
+                Err(Malformed("nonconsecutive expression index")),
+            );
+            compare_suffix(
+                &line.replace('5', "7"),
+                Err(Malformed("unknown expression")),
+            );
+            compare_suffix(
+                &line.replace('0', "8"),
+                Err(Malformed("unknown expression")),
+            );
+            compare_suffix(
+                &line.replace('2', "9").replace('5', "8"),
+                Err(Malformed("unknown name")),
+            );
+            compare_suffix(
+                &line.replace('7', "9").replace('0', "7"),
+                Err(Malformed("unknown expression")),
+            );
+            compare_suffix(
+                &line.replace('2', "9").replace("default", "other"),
+                Err(Malformed("unknown name")),
+            );
+        }
+        compare_suffix(
+            &format!("{LAM}\n{{"),
+            Err(Malformed("invalid export record")),
+        );
+    }
+
+    #[test]
+    fn malformed_binders_fall_back() {
+        let reject = |input: &str| {
+            assert!(Line::canonical_binder(input).is_none(), "{input:?}");
+            assert!(serde_json::from_str::<Line>(input).is_err(), "{input:?}");
+            compare_suffix(input, Err(Malformed("invalid export record")));
+        };
+        for line in BINDERS {
+            for end in 1..line.len() {
+                reject(&line[..end]);
+            }
+            for digit in ['7', '5', '2', '0'] {
+                for bad in [
+                    "",
+                    "01",
+                    "00",
+                    "+1",
+                    "-1",
+                    "1.0",
+                    "1e0",
+                    "4294967296",
+                    "18446744073709551616",
+                ] {
+                    reject(&line.replace(digit, bad));
+                }
+            }
+            for bad in [
+                r#""extra":1,"body""#,
+                r#""body":5,"body""#,
+                r#""b\u006fdy":5,"body""#,
+            ] {
+                reject(&line.replace(r#""body""#, bad));
+            }
+            for bad in [r#"\ud800"#, r#"\q"#, "\0", "\t"] {
+                reject(&line.replace("default", bad));
+            }
+            reject(&line.replace("name", "body"));
+            reject(&line.replace("type", "name"));
+            reject(&line.replace("body", "type"));
+            reject(&line.replace(r#""binderInfo":"default""#, r#""body":5"#));
+            reject(&line.replace(',', ",\u{a0}"));
+            reject(&line.replace(r#""ie":7"#, r#""ie":7,"ie":7"#));
+            reject(&line.replace(r#""ie":7"#, r#""ie":7,"extra":0"#));
+            reject(&format!("{line}{{}}"));
+            reject(&format!("{line}x"));
+        }
     }
 }
 
