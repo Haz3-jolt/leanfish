@@ -1,0 +1,601 @@
+use crate::CheckError::{self, Malformed, Unsupported};
+use crate::term::{Arena, Expr, ExprId, LevelId, NameId, Theorem};
+use serde::Deserialize;
+use serde::de::{Deserializer, IgnoredAny, MapAccess, Visitor, value::MapAccessDeserializer};
+use std::collections::HashMap;
+use std::io::BufRead;
+
+struct Object<T>(T);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Object<T> {
+    fn deserialize<D: Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
+        struct OnlyMap<T>(std::marker::PhantomData<T>);
+        impl<'de, T: Deserialize<'de>> Visitor<'de> for OnlyMap<T> {
+            type Value = Object<T>;
+
+            fn expecting(&self, fmt: &mut std::fmt::Formatter) -> std::fmt::Result {
+                fmt.write_str("an object, not a positional array")
+            }
+
+            fn visit_map<M: MapAccess<'de>>(self, map: M) -> Result<Self::Value, M::Error> {
+                T::deserialize(MapAccessDeserializer::new(map)).map(Object)
+            }
+        }
+        input.deserialize_map(OnlyMap(std::marker::PhantomData))
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Metadata {
+    format: Object<Format>,
+    #[serde(rename = "lean")]
+    _lean: Object<Lean>,
+    #[serde(rename = "exporter")]
+    _exporter: Object<Exporter>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Format {
+    version: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Lean {
+    #[serde(rename = "version")]
+    _version: String,
+    #[serde(rename = "githash")]
+    _githash: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Exporter {
+    #[serde(rename = "name")]
+    _name: String,
+    #[serde(rename = "version")]
+    _version: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StrName {
+    pre: u32,
+    str: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NumName {
+    pre: u32,
+    #[serde(rename = "i")]
+    number: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Binder {
+    name: u32,
+    r#type: u32,
+    body: u32,
+    binder_info: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Thm {
+    name: u32,
+    level_params: Vec<u32>,
+    r#type: u32,
+    value: u32,
+    all: Vec<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Axiom {
+    name: u32,
+    level_params: Vec<u32>,
+    r#type: u32,
+    #[serde(rename = "isUnsafe")]
+    _is_unsafe: bool,
+}
+
+#[derive(Deserialize)]
+struct App {
+    r#fn: u32,
+    arg: u32,
+}
+
+#[derive(Deserialize)]
+struct Constant {
+    name: u32,
+    us: Vec<u32>,
+}
+
+#[derive(Deserialize)]
+struct Let {
+    name: u32,
+    r#type: u32,
+    value: u32,
+    body: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Projection {
+    type_name: u32,
+    r#struct: u32,
+}
+
+#[derive(Deserialize)]
+struct MetadataExpr {
+    expr: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum OtherExpr {
+    App(Object<App>),
+    Const(Object<Constant>),
+    LetE(Object<Let>),
+    Proj(Object<Projection>),
+    Mdata(Object<MetadataExpr>),
+    #[serde(rename = "natVal", alias = "strVal", alias = "byteArrayVal")]
+    Literal(IgnoredAny),
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DeclRefs {
+    name: u32,
+    level_params: Vec<u32>,
+    r#type: u32,
+}
+
+#[derive(Deserialize)]
+struct Definition {
+    #[serde(flatten)]
+    decl: DeclRefs,
+    value: u32,
+    all: Vec<u32>,
+}
+
+#[derive(Deserialize)]
+struct Inductive {
+    types: Vec<Object<InductiveType>>,
+    ctors: Vec<Object<Constructor>>,
+    recs: Vec<Object<Recursor>>,
+}
+
+#[derive(Deserialize)]
+struct InductiveType {
+    #[serde(flatten)]
+    decl: DeclRefs,
+    all: Vec<u32>,
+    ctors: Vec<u32>,
+}
+
+#[derive(Deserialize)]
+struct Constructor {
+    #[serde(flatten)]
+    decl: DeclRefs,
+    induct: u32,
+}
+
+#[derive(Deserialize)]
+struct Recursor {
+    #[serde(flatten)]
+    decl: DeclRefs,
+    all: Vec<u32>,
+    rules: Vec<Object<RecursorRule>>,
+}
+
+#[derive(Deserialize)]
+struct RecursorRule {
+    ctor: u32,
+    rhs: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields, rename_all_fields = "camelCase")]
+enum Line {
+    Header {
+        meta: Object<Metadata>,
+    },
+    Str {
+        r#in: u32,
+        str: Object<StrName>,
+    },
+    Num {
+        r#in: u32,
+        num: Object<NumName>,
+    },
+    Sort {
+        ie: u32,
+        sort: u32,
+    },
+    BVar {
+        ie: u32,
+        bvar: u32,
+    },
+    Pi {
+        ie: u32,
+        forall_e: Object<Binder>,
+    },
+    Lam {
+        ie: u32,
+        lam: Object<Binder>,
+    },
+    Theorem {
+        thm: Object<Thm>,
+    },
+    Axiom {
+        axiom: Object<Axiom>,
+    },
+    Succ {
+        il: u32,
+        succ: u32,
+    },
+    Max {
+        il: u32,
+        #[serde(alias = "imax")]
+        max: [u32; 2],
+    },
+    Param {
+        il: u32,
+        param: u32,
+    },
+    OtherExpr {
+        ie: u32,
+        #[serde(flatten)]
+        expr: OtherExpr,
+    },
+    Definition {
+        #[serde(alias = "opaque")]
+        def: Object<Definition>,
+    },
+    Quot {
+        quot: Object<DeclRefs>,
+    },
+    Inductive {
+        inductive: Object<Inductive>,
+    },
+}
+
+#[derive(Hash, PartialEq, Eq)]
+enum Component {
+    Str(String),
+    Num(u64),
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub enum Record {
+    Metadata,
+    Name(NameId),
+    Expr(ExprId),
+    Theorem(Theorem),
+}
+
+pub struct Decoder<R> {
+    input: R,
+    line: String,
+    header_seen: bool,
+    names: Vec<NameId>,
+    canonical: HashMap<(NameId, Component), NameId>,
+}
+
+impl<R: BufRead> Decoder<R> {
+    pub fn new(input: R) -> Self {
+        Self {
+            input,
+            line: String::new(),
+            header_seen: false,
+            names: vec![NameId(0)],
+            canonical: HashMap::new(),
+        }
+    }
+
+    fn name(&self, index: u32) -> Result<NameId, CheckError> {
+        self.names
+            .get(index as usize)
+            .copied()
+            .ok_or(Malformed("unknown name"))
+    }
+
+    fn add_name(
+        &mut self,
+        index: u32,
+        pre: u32,
+        component: Component,
+    ) -> Result<Record, CheckError> {
+        if index as usize != self.names.len() {
+            return Err(Malformed("nonconsecutive name index"));
+        }
+        let prefix = self.name(pre)?;
+        let id = *self
+            .canonical
+            .entry((prefix, component))
+            .or_insert(NameId(index));
+        self.names.push(id);
+        Ok(Record::Name(id))
+    }
+
+    fn binder(&self, arena: &Arena, binder: Binder) -> Result<(ExprId, ExprId), CheckError> {
+        self.name(binder.name)?;
+        if !matches!(
+            binder.binder_info.as_str(),
+            "default" | "implicit" | "strictImplicit" | "instImplicit"
+        ) {
+            return Err(Malformed("unknown binder information"));
+        }
+        Ok((arena.resolve(binder.r#type)?, arena.resolve(binder.body)?))
+    }
+
+    fn expr_refs(&self, arena: &Arena, expr: OtherExpr) -> Result<(), CheckError> {
+        match expr {
+            OtherExpr::App(Object(app)) => {
+                arena.resolve(app.r#fn)?;
+                arena.resolve(app.arg)?;
+            }
+            OtherExpr::Const(Object(constant)) => {
+                self.name(constant.name)?;
+                for level in constant.us {
+                    LevelId::zero(level)?;
+                }
+            }
+            OtherExpr::LetE(Object(binding)) => {
+                self.name(binding.name)?;
+                arena.resolve(binding.r#type)?;
+                arena.resolve(binding.value)?;
+                arena.resolve(binding.body)?;
+            }
+            OtherExpr::Proj(Object(projection)) => {
+                self.name(projection.type_name)?;
+                arena.resolve(projection.r#struct)?;
+            }
+            OtherExpr::Mdata(Object(metadata)) => {
+                arena.resolve(metadata.expr)?;
+            }
+            OtherExpr::Literal(_) => {}
+        }
+        Ok(())
+    }
+
+    fn names(&self, indices: Vec<u32>) -> Result<(), CheckError> {
+        for index in indices {
+            self.name(index)?;
+        }
+        Ok(())
+    }
+
+    fn decl_refs(&self, arena: &Arena, decl: DeclRefs) -> Result<(), CheckError> {
+        self.name(decl.name)?;
+        arena.resolve(decl.r#type)?;
+        self.names(decl.level_params)
+    }
+
+    fn inductive_refs(&self, arena: &Arena, group: Inductive) -> Result<(), CheckError> {
+        for Object(ty) in group.types {
+            self.decl_refs(arena, ty.decl)?;
+            self.names(ty.all)?;
+            self.names(ty.ctors)?;
+        }
+        for Object(ctor) in group.ctors {
+            self.decl_refs(arena, ctor.decl)?;
+            self.name(ctor.induct)?;
+        }
+        for Object(rec) in group.recs {
+            self.decl_refs(arena, rec.decl)?;
+            self.names(rec.all)?;
+            for Object(rule) in rec.rules {
+                self.name(rule.ctor)?;
+                arena.resolve(rule.rhs)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn next_record(&mut self, arena: &mut Arena) -> Result<Option<Record>, CheckError> {
+        self.line.clear();
+        if self
+            .input
+            .read_line(&mut self.line)
+            .map_err(|_| Malformed("input read failure"))?
+            == 0
+        {
+            return Ok(None);
+        }
+        let line: Line =
+            serde_json::from_str(&self.line).map_err(|_| Malformed("invalid export record"))?;
+        if !self.header_seen && !matches!(line, Line::Header { .. }) {
+            return Err(Malformed("missing metadata header"));
+        }
+        let record = match line {
+            Line::Header { meta: Object(meta) } => {
+                if self.header_seen || meta.format.0.version.is_empty() {
+                    return Err(Malformed("invalid metadata header"));
+                }
+                if meta.format.0.version != "3.2.0" {
+                    return Err(Unsupported("export format version"));
+                }
+                self.header_seen = true;
+                Record::Metadata
+            }
+            Line::Str {
+                r#in,
+                str: Object(name),
+            } => self.add_name(r#in, name.pre, Component::Str(name.str))?,
+            Line::Num {
+                r#in,
+                num: Object(name),
+            } => self.add_name(r#in, name.pre, Component::Num(name.number))?,
+            Line::Sort { ie, sort } => {
+                LevelId::zero(sort)?;
+                Record::Expr(arena.push(ie, Expr::Prop)?)
+            }
+            Line::BVar { ie, bvar } => Record::Expr(arena.push(ie, Expr::BVar(bvar as usize))?),
+            Line::Pi {
+                ie,
+                forall_e: Object(binder),
+            } => {
+                let (domain, body) = self.binder(arena, binder)?;
+                Record::Expr(arena.push(ie, Expr::Pi { domain, body })?)
+            }
+            Line::Lam {
+                ie,
+                lam: Object(binder),
+            } => {
+                let (domain, body) = self.binder(arena, binder)?;
+                Record::Expr(arena.push(ie, Expr::Lam { domain, body })?)
+            }
+            Line::Theorem { thm: Object(thm) } => {
+                let name = self.name(thm.name)?;
+                let ty = arena.resolve(thm.r#type)?;
+                let value = arena.resolve(thm.value)?;
+                let mut members = std::collections::HashSet::new();
+                for member in thm.all {
+                    if !members.insert(self.name(member)?) {
+                        return Err(Malformed("duplicate theorem group member"));
+                    }
+                }
+                if name == NameId(0) || !members.contains(&name) {
+                    return Err(Malformed("invalid theorem group"));
+                }
+                for &param in &thm.level_params {
+                    self.name(param)?;
+                }
+                if !thm.level_params.is_empty() || members.len() != 1 {
+                    return Err(Unsupported("polymorphic or mutual theorem"));
+                }
+                Record::Theorem(Theorem { name, ty, value })
+            }
+            Line::Axiom {
+                axiom: Object(axiom),
+            } => {
+                self.name(axiom.name)?;
+                arena.resolve(axiom.r#type)?;
+                self.names(axiom.level_params)?;
+                return Err(Unsupported("axiom"));
+            }
+            Line::Succ { il: 1, succ } => {
+                LevelId::zero(succ)?;
+                return Err(Unsupported("universe level"));
+            }
+            Line::Max { il: 1, max } => {
+                for level in max {
+                    LevelId::zero(level)?;
+                }
+                return Err(Unsupported("universe level"));
+            }
+            Line::Param { il: 1, param } => {
+                self.name(param)?;
+                return Err(Unsupported("universe level"));
+            }
+            Line::Succ { .. } | Line::Max { .. } | Line::Param { .. } => {
+                return Err(Malformed("nonconsecutive level index"));
+            }
+            Line::OtherExpr { ie, expr } => {
+                arena.check_next(ie)?;
+                self.expr_refs(arena, expr)?;
+                return Err(Unsupported("expression"));
+            }
+            Line::Definition { def: Object(def) } => {
+                self.decl_refs(arena, def.decl)?;
+                arena.resolve(def.value)?;
+                self.names(def.all)?;
+                return Err(Unsupported("declaration"));
+            }
+            Line::Quot { quot: Object(quot) } => {
+                self.decl_refs(arena, quot)?;
+                return Err(Unsupported("declaration"));
+            }
+            Line::Inductive {
+                inductive: Object(group),
+            } => {
+                self.inductive_refs(arena, group)?;
+                return Err(Unsupported("declaration"));
+            }
+        };
+        Ok(Some(record))
+    }
+}
+
+#[test]
+fn incremental_shared_decode() {
+    use std::io::{self, Read};
+
+    #[derive(Default)]
+    struct Gate {
+        available: &'static [u8],
+        premature: usize,
+        eof: bool,
+    }
+
+    impl Read for Gate {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            let count = self.fill_buf()?.read(buffer)?;
+            self.consume(count);
+            Ok(count)
+        }
+    }
+
+    impl BufRead for Gate {
+        fn fill_buf(&mut self) -> io::Result<&[u8]> {
+            if self.available.is_empty() && !self.eof {
+                self.premature += 1;
+                return Err(io::Error::other(
+                    "attempted to read beyond the current line",
+                ));
+            }
+            Ok(self.available)
+        }
+
+        fn consume(&mut self, count: usize) {
+            self.available = &self.available[count..];
+        }
+    }
+
+    let fixture = include_bytes!("../tests/fixtures/identity.ndjson");
+    let mut lines = fixture.split_inclusive(|byte| *byte == b'\n');
+    let mut decoder = Decoder::new(Gate {
+        available: lines.next().unwrap(),
+        ..Gate::default()
+    });
+    let mut arena = Arena::default();
+    assert_eq!(decoder.next_record(&mut arena), Ok(Some(Record::Metadata)));
+    assert_eq!(decoder.input.premature, 0);
+    for (offset, line) in lines.enumerate() {
+        assert!(decoder.input.available.is_empty());
+        decoder.input.available = line;
+        let record = decoder.next_record(&mut arena);
+        assert_eq!(decoder.input.premature, 0);
+        let expected = match offset {
+            0 => Record::Name(NameId(1)),
+            1 => Record::Name(NameId(2)),
+            2 => Record::Expr(arena.resolve(0).unwrap()),
+            3 => Record::Name(NameId(3)),
+            4..=9 => Record::Expr(arena.resolve(offset as u32 - 3).unwrap()),
+            10 => Record::Theorem(Theorem {
+                name: NameId(1),
+                ty: arena.resolve(4).unwrap(),
+                value: arena.resolve(6).unwrap(),
+            }),
+            _ => unreachable!(),
+        };
+        assert_eq!(record, Ok(Some(expected)));
+    }
+    assert!(decoder.input.available.is_empty());
+    arena.check_next(7).unwrap();
+    let Expr::Lam { domain, body } = *arena.get(arena.resolve(5).unwrap()) else {
+        panic!("expected inner lambda");
+    };
+    assert_eq!(domain, arena.resolve(1).unwrap());
+    assert_eq!(domain, body);
+    assert!(std::ptr::eq(arena.get(domain), arena.get(body)));
+    assert_eq!(*arena.get(body), Expr::BVar(0));
+    decoder.input.eof = true;
+    assert_eq!(decoder.next_record(&mut arena), Ok(None));
+}
