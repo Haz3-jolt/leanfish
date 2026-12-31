@@ -1,7 +1,7 @@
 use super::lets::binding;
 use super::*;
 
-fn definition(name: u32, ty: u32, value: u32) -> Value {
+pub(super) fn definition(name: u32, ty: u32, value: u32) -> Value {
     json!({"def":{"all":[name],"levelParams":[],"name":name,"type":ty,"value":value,
                   "safety":"safe","hints":"opaque"}})
 }
@@ -52,6 +52,26 @@ fn product_under_let() {
     let prefix = append(&sorts(), &[binder(8, "forallE", 1, 2), binding(9, 7, 0, 8)]);
     verdict(&append(&prefix, &[definition(1, 7, 9)]), "");
     verdict(&append(&prefix, &[definition(1, 0, 9)]), "invalid");
+}
+
+#[test]
+fn scoped_product_does_not_skip_let_checks() {
+    let prefix = append(
+        &sorts(),
+        &[
+            binder(8, "forallE", 0, 0),
+            binder(9, "forallE", 8, 8),
+            binder(10, "lam", 8, 1),
+        ],
+    );
+    verdict(&append(&prefix, &[definition(1, 9, 10)]), "");
+    for annotation in [7, 0] {
+        let input = append(
+            &prefix,
+            &[binding(11, annotation, 0, 10), definition(1, 9, 11)],
+        );
+        verdict(&input, "unsupported");
+    }
 }
 
 #[test]

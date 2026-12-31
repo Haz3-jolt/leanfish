@@ -3,8 +3,8 @@
 **Target, not a proved theorem:** exit 0 implies a completely decoded stream
 and a derivation for every declaration, in its actual context, with no imported
 axioms. Only the bounded lookup, application, level, prefix and let lemmas below,
-the [definition lemmas](definitions.md) and the [inductive telescope
-lemma](inductives.md) are machine-checked.
+the [definition lemmas](definitions.md), [scoped product steps](products.md)
+and the [inductive telescope lemma](inductives.md) are machine-checked.
 The rest of this document describes the implementation and its test obligations.
 
 ## From bytes to declarations
@@ -95,6 +95,11 @@ The [Lean comparison](../tests/fixtures/README.md) checks a real export.
 
 ## Typing rules in `src/kernel.rs`
 
+The rules below describe `check_simple`. Only a product-domain decline from
+this walk or [simple definition typing](definitions.md) restarts the entire
+judgment under the [scoped product rules](products.md).
+That path does not reuse the prefix cache or a partial typing result.
+
 Contexts list binder types oldest first; `#0` is the newest variable. A
 stored type is relative to the context **before** its binder. The context is
 well formed if each entry is a scoped `Sort` or `Var(j)` referring in that
@@ -129,7 +134,7 @@ An index equal to `d` denotes the removed variable: replace it with `k + d`
 to avoid capture. Fail if this needs a missing variable, a proof as a type,
 or an overflowing index. A failed substitution discards the whole inference.
 
-`check_theorem` requires structural equality of the two complete vectors,
+`check_simple` requires structural equality of the two complete vectors,
 independent of names or `ExprId`. Both traversals are iterative; `infer`
 uses frames to return from lambda bodies and to visit both operands of an
 application in order. There is no judgment cache,
@@ -158,6 +163,9 @@ argument and uses the reduced argument for dependent substitution.
 Definitions reduce the declared type and infer the value with separate let
 stacks. A product in the value is checked at its reduced head with the
 enclosing bindings, not by restarting at the root of the value.
+The separate scoped product retry starts from the original declaration
+without this stack. It declines any let it encounters, even if the body
+ignores the binding (`scoped_product_does_not_skip_let_checks`).
 
 `let_sort_and_dependent_identity` checks the three tutorial judgments:
 `let X : Type := Prop; X` has type `Type`, `let X : Type := Prop; fun y : X => y`
@@ -174,7 +182,7 @@ tests and implementation proofs. Test: `cargo test --locked --workspace && bash 
 ### Paired binders (LEAN-5)
 
 The two walks would start empty. While the next product and lambda have
-the same non-let domain ID, `check_theorem` validates or reuses that domain once before extending
+the same non-let domain ID, `check_simple` validates or reuses that domain once before extending
 their common context. Inductively, both separate walks would see the same
 arena node in exactly this context and push the same entry. A failure here
 is the type walk's own error. No proof-only check moves ahead of formation.
@@ -273,6 +281,8 @@ failed checks and four satisfied covers per context, prefix and let harness,
 three each for `guarded_level_rules` and `complete_signature`, and two each
 for `counts_leading_products` and `product_universes`. The recursive field
 harnesses have three covers in total and the eta harnesses have seven.
+The five additional
+[scoped product harnesses](products.md) have fifteen covers in total.
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
@@ -362,10 +372,11 @@ sufficient memory. No consistency, resource bound or full Lean result follows.
 
 Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
-mutual groups, product domains, axioms, unsafe or partial definitions, opaque declarations,
-quotients, inductives, recursors, applications in types, products as theorem terms,
-computed types as `Sort` arguments, constants, lets outside the fragment above, projections,
-literals and expression metadata. Before declining a recognized 3.2.0 record,
+mutual groups, axioms, unsafe or partial definitions, opaque declarations,
+quotients, inductives, recursors, constants, lets outside the fragment above, projections,
+literals and expression metadata. Outside the scoped product fragment the
+checker also declines applications in types, products as theorem terms and
+computed types as `Sort` arguments. Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the
 tables so far, including nested inductive declarations and recursor rules.
 See [inductive structure and its bounded telescope proof](inductives.md) for
