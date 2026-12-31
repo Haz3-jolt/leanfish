@@ -28,10 +28,11 @@ checker.
 
 Provider errors propagate. Missing evidence and exhaustion of the 128-node
 per-query budget (including cycles) are unsupported, not mismatches.
-Base `26a35317856e6a6635420729cc6333c6354a6dc6` checks [enumerations](enumerations.md)
-such as `Bool` and a restricted indexed family such as `Eq` separately from
-[one-field structures](structures.md). The structure path still requires
-one constructor, one parameter, one field and no indices. In particular,
+Base `b24bf52a696dbd86dfe3b38478e1cf341b96f68b` checks [closed singletons](singletons.md)
+such as `U` and `PUnit`, [enumerations](enumerations.md) such as `Bool` and a
+restricted indexed family such as `Eq` separately from [one-field structures](structures.md).
+The one-field path still requires one constructor, one parameter and no indices.
+Checking a singleton declaration does not implement conversion. In particular,
 an empty inductive is not a structure with a nullary constructor. Activation
 still requires verified eta eligibility, instantiated fields under binders
 (LEAN-15/19) and typed comparison at a common type (LEAN-30). A declaration
@@ -45,7 +46,7 @@ Build the pinned baseline separately; keep outputs in `target`.
 
 ```sh
 mkdir -p target/base
-git archive 26a35317856e6a6635420729cc6333c6354a6dc6 | tar -x -C target/base
+git archive b24bf52a696dbd86dfe3b38478e1cf341b96f68b | tar -x -C target/base
 cargo build --release --locked --manifest-path target/base/Cargo.toml --target-dir target/base-build
 cp target/base-build/release/leanfish target/unit-base
 export LEAN_PATH=target
@@ -68,9 +69,10 @@ as `P y` for arbitrary `x y : U`; Lean accepts (0). Lean rejects `badFlag`
 under `h`, not a change to `h`'s type). Lean accepts the control (0).
 The original `e795b0b` baseline declined all three with **2, `unsupported:
 expression`** at `const` (line 6 for `U`, 7 for both `Flag` streams). The
-refreshed base and candidate return **2, `unsupported: structure shape`** at
-`U` (line 25) or, after checking `Bool` (line 35), at `Flag` (line 57) for
-both `Flag` streams.
+refreshed base and candidate check `U` (line 25) and return **2, `unsupported:
+constant in scoped product`** at `emptyFields` (line 50). Both `Flag` streams
+check `Bool` (line 35) then return **2, `unsupported: structure shape`** at
+`Flag` (line 57).
 
 ```sh
 cargo build --release --locked
@@ -102,10 +104,11 @@ passed to the checker.
 
 Lean's export replay accepted all seven genuine exports, including the
 reflexive controls, and rejected all four mutated controls. Both release
-binaries declined all eleven at `structure shape`. After `Bool`, the dependent
-example stops at `Tag` (59) and the indexed control at `Indexed` (62). The
-nested example passes `Cell` (41) and stops at `U` (55). These declines are
-not evidence for either side of the comparison.
+binaries declined all eleven. `emptyFields` and both `resultControl` variants
+stop at `constant in scoped product` (50 and 75 respectively). The other eight
+stop at `structure shape`: `Flag` (57), `Tag` (59), `Indexed` (62), `NoEta`
+(52) or `Certified` (135, after `Cell`, `U` and `Eq`). These declines are not
+evidence for either side of the comparison.
 
 ## Bounded proofs
 
@@ -141,31 +144,33 @@ while read -r name; do
 done
 ```
 
-Exit codes and first unsupported record for both binaries. All declines are
-`unsupported: structure shape` except 133, which checks `Bool` (35) and `Eq`
-(86) before `unsupported: constant in scoped product` at the theorem. Lean
-rejects the four negative theorems, not the declaration alone in 134.
+Exit codes and first unsupported record for both binaries. After checking
+`PUnit` and `Eq`, 107–109 decline at `application in a type`. Cases 128 and
+133 decline at `constant in scoped product` in the theorem. The other seven
+decline at `structure shape`. Lean rejects the four negative comparisons,
+not the declaration alone in 134.
 
 | Frozen case | Lean | Base | Candidate | First decline (line) |
 |---|---:|---:|---:|---|
-| tutorial/107_unitEta1 | 0 | 2 | 2 | PUnit (26) |
-| tutorial/108_unitEta2 | 0 | 2 | 2 | PUnit (26) |
-| tutorial/109_unitEta3 | 0 | 2 | 2 | PUnit (26) |
+| tutorial/107_unitEta1 | 0 | 2 | 2 | rfl (93) |
+| tutorial/108_unitEta2 | 0 | 2 | 2 | rfl (88) |
+| tutorial/109_unitEta3 | 0 | 2 | 2 | rfl (88) |
 | tutorial/110_indexedUnitEta | 1 | 2 | 2 | IndexedUnit (62) |
-| renovation/128_unitLikePi | 0 | 2 | 2 | PUnit (26) |
-| renovation/129_unitLikeStruct | 0 | 2 | 2 | PUnit (26) |
-| renovation/130_unitLikeProofField | 0 | 2 | 2 | True (24) |
-| renovation/131_unitLikeNested | 0 | 2 | 2 | PUnit (26) |
+| renovation/128_unitLikePi | 0 | 2 | 2 | unitLikePi (101) |
+| renovation/129_unitLikeStruct | 0 | 2 | 2 | UnitField (52) |
+| renovation/130_unitLikeProofField | 0 | 2 | 2 | ProofField (47) |
+| renovation/131_unitLikeNested | 0 | 2 | 2 | Mixed (160) |
 | renovation/132_notUnitLikeStruct | 1 | 2 | 2 | BoolField (57) |
 | renovation/133_notUnitLikePi | 1 | 2 | 2 | notUnitLikePi (106) |
-| renovation/134_UnitFieldNoEta | 0 | 2 | 2 | PUnit (26) |
-| renovation/135_notUnitLikeNoEta | 1 | 2 | 2 | PUnit (26) |
+| renovation/134_UnitFieldNoEta | 0 | 2 | 2 | UnitFieldNoEta (52) |
+| renovation/135_notUnitLikeNoEta | 1 | 2 | 2 | UnitFieldNoEta (52) |
 
-Local author replay of provider merge `6409139f9d1b09275b53a75f16625e8bbd4d15e8`
-against its second parent `26a35317856e6a6635420729cc6333c6354a6dc6`:
-all 493 outcomes unchanged (43 accepted, 29 invalid, 28 malformed, 393
-unsupported). Zero gains, losses, wrong decisions or execution errors.
-The 23 losses in P-6046 compared the older head `852ce2b2e424` with that
+Local author replay merging `b24bf52a696dbd86dfe3b38478e1cf341b96f68b`
+into `e2abf858ae631b1b47f76a393d8b8c3b74f79469` against the second parent:
+all 493 outcomes unchanged (53 accepted, 40 invalid, 28 malformed, 372
+unsupported). Of the declines, 144 stop at `structure shape` and 49 at
+`structure formation or field`. Zero gains, losses, wrong decisions or execution errors.
+The 21 losses in P-6531 compared the older head `e2abf858ae63` with that
 newer base; they do not recur locally after refresh. This is **not** independent
 validation or a Mathlib result. The independent report on C-32 must pin the published
 head and `git merge-base origin/main HEAD` by full SHA and be repeated after

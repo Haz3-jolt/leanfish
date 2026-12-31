@@ -77,21 +77,19 @@ fn unit_like_release_boundary() {
         );
     }
     if let Some(dir) = regenerated() {
-        for (name, checked_groups) in [
-            ("emptyFields", 0),
-            ("dependent", 1),
-            ("nested", 1),
-            ("flagControl", 1),
-            ("resultControl", 0),
-            ("indexControl", 1),
-            ("noEtaControl", 0),
+        let shape = "unsupported: structure shape\n";
+        let product = "unsupported: constant in scoped product\n";
+        for (name, checked_groups, expected) in [
+            ("emptyFields", 1, product),
+            ("dependent", 1, shape),
+            ("nested", 3, shape),
+            ("flagControl", 1, shape),
+            ("resultControl", 2, product),
+            ("indexControl", 1, shape),
+            ("noEtaControl", 1, shape),
         ] {
             let decline = |input: &str| {
-                assert_eq!(
-                    verdict(input, "unsupported"),
-                    "unsupported: structure shape\n",
-                    "{name}"
-                );
+                assert_eq!(verdict(input, "unsupported"), expected, "{name}");
             };
             let stream = std::fs::read_to_string(dir.join(format!("{name}.ndjson"))).unwrap();
             let mut end = 0;
@@ -103,7 +101,15 @@ fn unit_like_release_boundary() {
             for _ in 0..checked_groups {
                 verdict(groups.next().unwrap(), "");
             }
-            decline(groups.next().unwrap());
+            if expected == shape {
+                decline(groups.next().unwrap());
+            } else {
+                assert!(groups.next().is_none(), "{name}");
+                let (prefix, theorem) = stream.trim_end().rsplit_once('\n').unwrap();
+                let record: Value = serde_json::from_str(theorem).unwrap();
+                assert!(record.get("thm").is_some(), "{name}");
+                verdict(prefix, "");
+            }
             decline(&stream);
             let renamed = stream.replace(name, "anotherTheorem");
             assert_ne!(stream, renamed);
