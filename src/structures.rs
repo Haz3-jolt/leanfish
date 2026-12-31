@@ -1,0 +1,351 @@
+use super::*;
+use CheckError::{Invalid, Malformed, Unsupported};
+use serde_json::{Value, json};
+use term::NameId;
+
+const BOX: &str = include_str!("../tests/fixtures/nbox.ndjson");
+const MAGMA: &str = include_str!("../tests/fixtures/magma.ndjson");
+const STRUCTURES: &str = include_str!("../tests/fixtures/structures.ndjson");
+
+fn measure(input: impl BufRead, structures: bool) -> (Result<(), CheckError>, usize, Declarations) {
+    let mut decoder = export::Decoder::new(input);
+    decoder.structures = structures;
+    let mut declarations = Declarations::new();
+    let result = check_records(
+        &mut decoder,
+        &mut kernel::PrefixCache::default(),
+        &mut declarations,
+    );
+    (result, decoder.decoded, declarations)
+}
+
+fn run(input: &str) -> (Result<(), CheckError>, usize, Declarations) {
+    measure(input.as_bytes(), true)
+}
+
+#[test]
+#[ignore = "requires the unpacked cb9adefe suite"]
+fn frozen_progress() {
+    let paths = std::io::stdin()
+        .lines()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert_eq!(paths.len(), 493);
+    for structures in [false, true] {
+        let mut parsed = 0;
+        let mut verified = 0;
+        let mut groups = 0;
+        let mut stops = std::collections::BTreeMap::new();
+        for path in &paths {
+            let reader = std::io::BufReader::new(std::fs::File::open(path).unwrap());
+            let (result, decoded, declarations) = measure(reader, structures);
+            parsed += decoded;
+            verified += declarations.len();
+            groups += declarations
+                .values()
+                .filter(|sig| sig.recursor.is_some())
+                .count();
+            if let Err(Unsupported(reason)) = result {
+                let line = std::io::BufReader::new(std::fs::File::open(path).unwrap())
+                    .lines()
+                    .nth(decoded - 1)
+                    .unwrap()
+                    .unwrap();
+                let record: Value = serde_json::from_str(&line).unwrap();
+                let tag = record
+                    .as_object()
+                    .unwrap()
+                    .keys()
+                    .find(|key| !matches!(key.as_str(), "ie" | "in" | "il"))
+                    .unwrap();
+                *stops.entry(tag.clone()).or_insert(0) += 1;
+                println!(
+                    "structures={structures} {path}: first unsupported {decoded} {tag}: {reason}"
+                );
+            } else {
+                println!("structures={structures} {path}: {result:?}");
+            }
+        }
+        println!(
+            "structures={structures} parsed={parsed} verified={verified} groups={groups} stops={stops:?}"
+        );
+    }
+}
+
+#[test]
+fn semantic_frontier() {
+    let path = std::env::var_os("STRUCTURE_INPUT")
+        .unwrap_or_else(|| "tests/fixtures/zero-add-eq.ndjson".into());
+    let mut reader = std::io::BufReader::new(std::fs::File::open(&path).unwrap());
+    let mut prefix = String::new();
+    for record in 1..=81 {
+        assert_ne!(reader.read_line(&mut prefix).unwrap(), 0);
+        if record == 43 || record == 81 {
+            let (result, decoded, declarations) = run(&prefix);
+            result.unwrap();
+            assert_eq!(decoded, record);
+            assert_eq!(declarations.len(), if record == 43 { 3 } else { 6 });
+        }
+    }
+    for (structures, record, verified, reason) in [
+        (false, 12, 0, "expression"),
+        (true, 122, 6, "structure shape"),
+    ] {
+        let reader = std::io::BufReader::new(std::fs::File::open(&path).unwrap());
+        let (result, decoded, declarations) = measure(reader, structures);
+        println!(
+            "structures={structures} parsed={decoded} verified={} stop={result:?}",
+            declarations.len()
+        );
+        assert_eq!(result, Err(Unsupported(reason)));
+        assert_eq!((decoded, declarations.len()), (record, verified));
+    }
+}
+
+fn change(input: &str, from: &str, to: &str) -> String {
+    let changed = input.replacen(from, to, 1);
+    assert_ne!(input, changed, "{from}");
+    changed
+}
+
+fn mutate(input: &str, expr: Option<u32>, path: &str, replacement: Value) -> String {
+    let mut found = false;
+    let mut records = String::new();
+    for line in input.lines() {
+        let mut record: Value = serde_json::from_str(line).unwrap();
+        if expr.map_or(record.get("inductive").is_some(), |id| record["ie"] == id) {
+            assert!(!found);
+            found = true;
+            *record.pointer_mut(path).unwrap() = replacement.clone();
+        }
+        records.push_str(&record.to_string());
+        records.push('\n');
+    }
+    assert!(found);
+    records
+}
+
+#[test]
+fn checked_members_and_downstream_definition() {
+    let (result, records, entries) = run(BOX);
+    result.unwrap();
+    assert_eq!((records, entries.len()), (41, 3));
+    for (name, arity) in [(1, 0), (3, 0), (5, 1)] {
+        assert_eq!(entries[&NameId(name)].params.len(), arity);
+    }
+    let (result, records, entries) = run(STRUCTURES);
+    result.unwrap();
+    assert_eq!((records, entries.len()), (138, 8));
+    assert_eq!(entries[&NameId(20)].params, [NameId(2)]);
+    assert_eq!(entries[&NameId(30)].params, [NameId(2), NameId(31)]);
+    for (name, arity) in [(6, 0), (19, 2)] {
+        assert_eq!(
+            entries[&NameId(name)]
+                .recursor
+                .as_ref()
+                .unwrap()
+                .field_arity,
+            arity
+        );
+    }
+    let renamed = STRUCTURES
+        .replace("Parcel", "Container")
+        .replace("unpack", "openIt");
+    run(&renamed).0.unwrap();
+    assert!(matches!(
+        run(&format!("{STRUCTURES}{{}}\n")).0,
+        Err(Malformed(_))
+    ));
+}
+
+#[test]
+fn invalid_downstream_terms_do_not_publish() {
+    for (from, to, reason) in [
+        (
+            r#""us":[1,4]"#,
+            r#""us":[4,1]"#,
+            "structure parameter universe",
+        ),
+        (
+            r#""us":[1,4]"#,
+            r#""us":[4,4]"#,
+            "structure elimination universe",
+        ),
+        (
+            r#""body":4,"name":38"#,
+            r#""body":2,"name":38"#,
+            "structure branch or payload",
+        ),
+        (
+            r#""arg":4,"fn":83"#,
+            r#""arg":2,"fn":83"#,
+            "structure branch or payload",
+        ),
+    ] {
+        let (result, records, entries) = run(&change(STRUCTURES, from, to));
+        assert_eq!(result, Err(Invalid(reason)));
+        assert_eq!((records, entries.len()), (138, 7));
+        assert!(!entries.contains_key(&NameId(30)));
+    }
+    for (from, to) in [
+        (r#""name":6,"us":[2,1]"#, r#""name":20,"us":[2,1]"#),
+        (r#""name":6,"us":[2,1]"#, r#""name":19,"us":[2,1]"#),
+        (r#""us":[2,1]"#, r#""us":[1]"#),
+        (r#""us":[2,1]"#, r#""us":[1,1]"#),
+        (r#""us":[2,1]"#, r#""us":[2,3]"#),
+        (r#""arg":4,"fn":58"#, r#""arg":2,"fn":58"#),
+        (r#""body":12,"name":28"#, r#""body":2,"name":28"#),
+        (r#""name":28,"type":5"#, r#""name":28,"type":31"#),
+        (r#""body":2,"name":29"#, r#""body":12,"name":29"#),
+        (r#""name":29,"type":4"#, r#""name":29,"type":0"#),
+        (r#""arg":4,"fn":11"#, r#""arg":4,"fn":39"#),
+        (r#""arg":2,"fn":64"#, r#""arg":4,"fn":64"#),
+        (r#""arg":65,"fn":63"#, r#""arg":2,"fn":63"#),
+        (r#""type":57,"value":68"#, r#""type":1,"value":68"#),
+    ] {
+        let (result, records, entries) = run(&change(STRUCTURES, from, to));
+        assert!(result.is_err(), "{from}");
+        assert_eq!((records, entries.len()), (105, 6), "{from}");
+        assert!(!entries.contains_key(&NameId(20)));
+    }
+}
+
+#[test]
+fn shared_namespace_preflights_every_member() {
+    let (prefix, group) = BOX.split_once(r#"{"inductive""#).unwrap();
+    for name in [1, 3, 5] {
+        let ordinary = json!({"def":{"all":[name],"hints":"opaque","levelParams":[],"name":name,"safety":"safe","type":1,"value":28}});
+        let input = format!(
+            "{prefix}{{\"ie\":28,\"lam\":{{\"binderInfo\":\"default\",\"body\":2,\"name\":2,\"type\":0}}}}\n{ordinary}\n"
+        );
+        let (result, _, before) = run(&input);
+        result.unwrap();
+        let (result, _, after) = run(&format!("{input}{{\"inductive\"{group}"));
+        assert_eq!(result, Err(Invalid("duplicate declaration name")));
+        assert_eq!(after, before);
+        let reversed = format!("{BOX}{}", &input[prefix.len()..]);
+        assert_eq!(run(&reversed).0, Err(Invalid("duplicate declaration name")));
+    }
+    let alias = format!("{BOX}{{\"in\":10,\"str\":{{\"pre\":1,\"str\":\"rec\"}}}}\n");
+    let duplicate = json!({"thm":{"all":[10],"levelParams":[],"name":10,"type":1,"value":2}});
+    assert_eq!(
+        run(&format!("{alias}{duplicate}\n")).0,
+        Err(Invalid("duplicate declaration name"))
+    );
+    let second = change(STRUCTURES, r#""rhs":55"#, r#""rhs":54"#);
+    let (result, records, entries) = run(&second);
+    assert_eq!(result, Err(Invalid("structure eliminator or rule")));
+    assert_eq!((records, entries.len()), (81, 3));
+    assert!(entries.contains_key(&NameId(6)));
+}
+
+fn declined(input: &str) {
+    let (result, _, entries) = run(input);
+    assert!(result.is_err());
+    assert!(entries.is_empty());
+}
+
+#[test]
+fn bad_references_and_metadata() {
+    for (path, value) in [
+        ("/types/0/isUnsafe", json!(true)),
+        ("/ctors/0/isUnsafe", json!(true)),
+        ("/recs/0/isUnsafe", json!(true)),
+        ("/types/0/isRec", json!(true)),
+        ("/types/0/numIndices", json!(1)),
+        ("/types/0/numParams", json!(2)),
+        ("/ctors/0/numFields", json!(2)),
+        ("/types/0/isImpredicative", json!(true)),
+        ("/types/0/isK", json!(true)),
+        ("/types/0/hasLargeElim", json!(false)),
+        ("/recs/0/k", json!(true)),
+        ("/recs/0/levelParams", json!([])),
+        ("/recs/0/rules/0/rhs", json!(28)),
+        ("/recs/0/rules/0/rhs", json!(26)),
+        ("/recs/0/rules/0/ctor", json!(1)),
+        ("/recs/0/rules/0/nfields", json!(0)),
+        ("/ctors/0/induct", json!(3)),
+        ("/recs/0/name", json!(3)),
+    ] {
+        declined(&mutate(BOX, None, &format!("/inductive{path}"), value));
+    }
+    declined(&change(
+        BOX,
+        r#""isUnsafe":false"#,
+        r#""isUnsafe":true,"isUnsafe":false"#,
+    ));
+    declined(&change(BOX, r#""isUnsafe":false,"#, ""));
+    declined(&change(BOX, r#""us":[]"#, r#""us":[],"extra":true"#));
+    declined(&change(BOX, r#""name":3,"us":[]"#, r#""name":4,"us":[]"#));
+}
+
+#[test]
+fn formation_and_elimination_must_match() {
+    for (id, path, value) in [
+        (0, "/sort", 2),
+        (2, "/bvar", 1),
+        (3, "/const/name", 4),
+        (5, "/app/arg", 2),
+        (6, "/forallE/type", 8),
+        (6, "/forallE/type", 28),
+        (9, "/sort", 1),
+        (11, "/const/name", 5),
+        (15, "/app/fn", 12),
+        (16, "/forallE/type", 2),
+        (18, "/app/fn", 4),
+        (23, "/app/fn", 2),
+        (24, "/lam/type", 4),
+        (25, "/lam/type", 10),
+    ] {
+        declined(&mutate(BOX, Some(id), path, json!(value)));
+    }
+    declined(&mutate(BOX, Some(3), "/const/us", json!([1])));
+    declined(&change(BOX, r#""ie":27,"lam""#, r#""ie":27,"forallE""#));
+    declined(&change(BOX, r#""arg":2,"fn":4"#, r#""arg":4,"fn":2"#));
+}
+
+#[test]
+fn concealed_negative_occurrence() {
+    let (prefix, group) = BOX.split_once(r#"{"inductive""#).unwrap();
+    let mut input = prefix.to_owned();
+    for (id, domain, body) in [(28, 8, 5), (29, 28, 5), (30, 0, 29)] {
+        input.push_str(
+            &json!({"ie":id,"forallE":{"binderInfo":"default","name":4,"type":domain,"body":body}})
+                .to_string(),
+        );
+        input.push('\n');
+    }
+    input.push_str(r#"{"inductive""#);
+    input.push_str(&change(group, r#""type":7"#, r#""type":30"#));
+    let (result, _, entries) = run(&input);
+    assert_eq!(result, Err(Unsupported("structure formation or field")));
+    assert!(entries.is_empty());
+}
+
+#[test]
+fn unsupported_group_stops_before_binary_structure() {
+    let (result, records, entries) = run(MAGMA);
+    assert_eq!(result, Err(Unsupported("structure shape")));
+    assert_eq!(records, 54);
+    assert!(entries.is_empty());
+    let isolated = MAGMA
+        .replacen(MAGMA.lines().nth(53).unwrap(), "", 1)
+        .replace("\n\n", "\n");
+    run(&isolated).0.unwrap();
+    for (id, path, value) in [
+        (35, "/sort", 1),
+        (39, "/const/us/0", 1),
+        (47, "/const/us/0", 1),
+        (46, "/forallE/type", 1),
+        (58, "/forallE/body", 9),
+        (59, "/lam/type", 46),
+    ] {
+        declined(&mutate(&isolated, Some(id), path, json!(value)));
+    }
+    declined(&mutate(
+        &isolated,
+        None,
+        "/inductive/recs/0/levelParams",
+        json!([18, 18]),
+    ));
+}

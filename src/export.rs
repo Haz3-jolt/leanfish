@@ -10,6 +10,8 @@ use std::collections::HashMap;
 use std::io::BufRead;
 
 mod inductive;
+#[cfg(test)]
+mod structure;
 
 struct Object<T>(T);
 
@@ -117,9 +119,11 @@ struct App {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, serde(deny_unknown_fields))]
 struct Constant {
     name: u32,
     us: Vec<u32>,
+    #[cfg(not(test))]
     #[serde(flatten)]
     _extra: IgnoredAny,
 }
@@ -214,6 +218,14 @@ struct Inductive {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct InductiveType {
+    #[cfg(test)]
+    is_unsafe: Option<bool>,
+    #[cfg(test)]
+    is_rec: Option<bool>,
+    #[cfg(test)]
+    is_impredicative: Option<bool>,
+    #[cfg(test)]
+    is_k: Option<bool>,
     #[serde(flatten)]
     decl: DeclRefs,
     all: Vec<u32>,
@@ -227,6 +239,8 @@ struct InductiveType {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Constructor {
+    #[cfg(test)]
+    is_unsafe: Option<bool>,
     #[serde(flatten)]
     decl: DeclRefs,
     induct: u32,
@@ -238,6 +252,10 @@ struct Constructor {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Recursor {
+    #[cfg(test)]
+    is_unsafe: Option<bool>,
+    #[cfg(test)]
+    k: Option<bool>,
     #[serde(flatten)]
     decl: DeclRefs,
     all: Vec<u32>,
@@ -460,9 +478,15 @@ pub enum Record {
     Expr(ExprId),
     Theorem(Theorem),
     Definition(Theorem),
+    #[cfg(test)]
+    Structure(structure::CheckedGroup),
 }
 
 pub struct Decoder<R> {
+    #[cfg(test)]
+    pub structures: bool,
+    #[cfg(test)]
+    pub decoded: usize,
     input: R,
     line: String,
     header_seen: bool,
@@ -473,6 +497,10 @@ pub struct Decoder<R> {
 impl<R: BufRead> Decoder<R> {
     pub fn new(input: R) -> Self {
         Self {
+            #[cfg(test)]
+            structures: false,
+            #[cfg(test)]
+            decoded: 0,
             input,
             line: String::new(),
             header_seen: false,
@@ -598,6 +626,10 @@ impl<R: BufRead> Decoder<R> {
         let line = Line::canonical_binder(&self.line)
             .map_or_else(|| serde_json::from_str(&self.line), Ok)
             .map_err(|_| Malformed("invalid export record"))?;
+        #[cfg(test)]
+        {
+            self.decoded += 1;
+        }
         if !self.header_seen && !matches!(line, Line::Header { .. }) {
             return Err(Malformed("missing metadata header"));
         }
@@ -699,6 +731,22 @@ impl<R: BufRead> Decoder<R> {
             Line::Param { il, param } => {
                 Record::Level(arena.levels.push(il, Level::Param(self.name(param)?))?)
             }
+            #[cfg(test)]
+            Line::OtherExpr {
+                ie,
+                expr: OtherExpr::Const(Object(constant)),
+            } if self.structures => {
+                let name = self.name(constant.name)?;
+                if name == NameId(0) {
+                    return Err(Malformed("anonymous constant"));
+                }
+                let levels = constant
+                    .us
+                    .into_iter()
+                    .map(|id| arena.levels.resolve(id))
+                    .collect::<Result<_, _>>()?;
+                Record::Expr(arena.push(ie, Expr::Const { name, levels })?)
+            }
             Line::OtherExpr { ie, expr } => {
                 arena.check_next(ie)?;
                 self.expr_refs(arena, expr)?;
@@ -720,6 +768,10 @@ impl<R: BufRead> Decoder<R> {
                 inductive: Object(group),
             } => {
                 group.check_structure(self, arena)?;
+                #[cfg(test)]
+                if self.structures {
+                    return Ok(Some(Record::Structure(group.check_semantics(self, arena)?)));
+                }
                 return Err(Unsupported("inductive semantics"));
             }
         };

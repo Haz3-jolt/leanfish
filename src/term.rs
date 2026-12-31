@@ -7,13 +7,27 @@ pub struct NameId(pub u32);
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ExprId(u32);
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, PartialEq)]
 pub enum Expr {
+    #[cfg(test)]
+    Const {
+        name: NameId,
+        levels: Box<[LevelId]>,
+    },
     Sort(LevelId),
     BVar(usize),
-    Pi { domain: ExprId, body: ExprId },
-    Lam { domain: ExprId, body: ExprId },
-    App { function: ExprId, argument: ExprId },
+    Pi {
+        domain: ExprId,
+        body: ExprId,
+    },
+    Lam {
+        domain: ExprId,
+        body: ExprId,
+    },
+    App {
+        function: ExprId,
+        argument: ExprId,
+    },
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -22,6 +36,23 @@ pub struct Theorem {
     pub params: Vec<NameId>,
     pub ty: ExprId,
     pub value: ExprId,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub struct Signature {
+    pub name: NameId,
+    pub params: Vec<NameId>,
+    pub ty: ExprId,
+    #[cfg(test)]
+    pub recursor: Option<Recursor>,
+}
+
+#[cfg(test)]
+#[derive(Debug, Eq, PartialEq)]
+pub struct Recursor {
+    pub family: NameId,
+    pub constructor: NameId,
+    pub field_arity: usize,
 }
 
 #[derive(Default)]

@@ -1,17 +1,17 @@
-# One-field structures: isolated validation, not authorization
+# One-field structures: test-only integration
 
-R-82 starts at `4fb59ee`, before the reviewed group and constant interfaces.
-`src/export/structure.rs` is compiled by tests only. The release decoder still
-declines; no record can reach this checker or publish a member in that binary.
-This is prerequisite evidence, not a soundness claim or a gate waiver.
+**Release authorization is disabled.** P-652 authorized a test-only integration
+on the provider refresh `9f7321c` (includes LEAN-11 and LEAN-14 at `f12a9b2b`).
+P-1020 retains the hold pending the published pair. The general LEAN-12
+constant/substitution changes are not in this checkout. There is no CLI flag,
+input metadata or runtime environment setting to authorize a structure.
 
-- AC-1: Derive formation, elimination and the rule; preflight all three names
-  before extending the supplied map. Test: `cargo test --locked --test structures`
-- AC-2: Exercise actual exports, malformed references, a concealed negative
-  occurrence and downstream universe instantiation against the reviewed code.
-  Test: `bash scripts/check-structures.sh`
-- AC-3: Keep the public decision disabled; report prefix progress separately
-  from paired release verdicts. Test: `cargo test --locked --test structures structure_authorization_is_disabled`
+- AC-1: `cargo test --locked --lib structures::` exercises the typed decoder,
+  semantic checks, shared declaration table, rollback and clean EOF.
+- AC-2: `bash scripts/check-structures.sh` regenerates the Lean differentials.
+  `bash scripts/check-proof.sh` runs all implementation harnesses.
+- AC-3: `cargo test --locked --test structures` checks the release boundary.
+  The paired executable replay and prefix counters below measure coverage.
 
 ## Rule
 
@@ -44,86 +44,118 @@ name, level and argument in their exact positions. No general forward lookup
 is needed. The RHS is checked down to its annotations and final application,
 then discarded. It cannot install arbitrary reduction code.
 
-`Group::check` returns an opaque `CheckedGroup` only after all matches succeed.
-`publish` consumes it, checks collisions before mutation, and extends a supplied
-map with the three signatures. This assumes a stable backward-only arena,
-canonical resolved references and an infallible signature conversion. Test
-maps are not a declaration environment for the kernel. On provider refresh,
-bind the resolver and flags to the typed decoder directly, use the single
-LEAN-12/14 checked map and EOF policy, and validate downstream term typing
-before enabling authorization. Do not synthesize theorem values for members.
+## Publication and downstream use
+
+The test decoder retains safety, recursion and elimination flags and resolves
+constant names and universe arguments into the arena. `check_structure`
+validates group relationships before `check_semantics` derives the rule.
+Only then does the decoder return a `CheckedGroup`. Its `publish` preflights
+all three canonical names against the same `Declarations` used by definitions
+and theorems in `check_records`, then extends it once. A failed check or
+collision cannot leave a member behind. This assumes ordinary infallible
+map insertion after preflight, not recovery from allocation failure. Member
+types are arena references, not invented theorem proofs.
+
+Only a checked recursor signature carries the family, constructor and field
+arity. The test-only definition path in `kernel::infer` consumes exactly four
+arguments for the following restricted application, with `A` and `B` local
+type variables, `A : Type u`, `B : Sort v`, and a **direct** field (`n = 0`):
+
+```text
+rec.{v,u} A (fun (_ : T.{u} A) => B) minor (make.{u} A payload) : B
+```
+
+The monomorphic case omits the family level and uses `u = 0`. The caller's
+`Scope` checks both sorts, including the successor on the parameter. The two
+instances must have the certified heads, identical universe argument IDs
+and the same parameter variable. This may decline equivalent level syntax.
+Ordinary inference independently checks `minor : A → B` and `payload : A`;
+neither can recursively invoke this special case. The motive's result index
+is lowered by one outside its lambda. The existing definition checker compares
+the whole inferred signature with the declared type before publication.
+This does not implement general dependent application, delta/iota reduction,
+projection, recursive or indexed groups, or unrestricted constant references.
 
 ## Evidence and limits
 
-`bash scripts/check-proof.sh` runs Kani on the implementation in
-`src/export/structure/schema.rs`. `lifted_field` checks arbitrary indices for
-0–4 arrows at each offset against the pointwise index specification.
-`structure_rule` fixes a shared, zero-arrow syntax graph, varies six name/level
-slots and twelve variable slots and swaps the final application. It checks
-equivalence with the expected assignments. Both passed with both cover goals
-each. Neither proves unbounded formation, arbitrary graph shapes, decoding,
-map publication, general iota reduction or consistency.
+Lean v4.38.0-rc1 (`4b0b4e96`, lean4export 3.2.0) and Kani 0.69.0 were run
+locally. With the pinned `lean` and `leanexport` on `PATH`, the script compiles
+`tests/fixtures/Structures.lean` including both `rfl` examples, compares both
+exports byte-for-byte and requires **both** `BadStructures.lean` diagnostics:
+nonpositive occurrence in `Hidden.mk` and invalid universe in `Small.mk`.
+The definitions are `noncomputable` because Lean's code generator does not
+compile direct recursor use. The Rust checker consumes the export, never the
+Lean exit code or diagnostics.
 
-The two checked-in Lean 3.2.0 export prefixes are byte-for-byte extracts from
-the public `cb9adefe` archive, not regenerated from `Structures.lean`:
+`structures.ndjson` checks 138 parsed records through EOF: six members of
+`Parcel` and `Combine`, then `unpack` at 105 and `prefer` at 138. The latter
+returns a distinct type in a different universe. Mutations of universe slots,
+motive, branch, payload, constructor, recursor and declaration type must not
+publish the affected definition. CI runs the fixtures in debug and optimized
+tests (`bash scripts/check-structures.sh --fixtures`) without Lean or Git history.
 
-```bash
-archive=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
-tar xOf "$archive" good/renovation/101_NBTree.ndjson | sed -n '1,41p' | cmp - tests/fixtures/nbox.ndjson
-tar xOf "$archive" good/perf/magma-list-deep-n21.ndjson | sed -n '1,91p' | cmp - tests/fixtures/magma.ndjson
+`nbox.ndjson` and `magma.ndjson` are unedited prefixes of the frozen archive:
+`good/renovation/101_NBTree.ndjson` through 41 and
+`good/perf/magma-list-deep-n21.ndjson` through 91. NBox publishes three
+signatures. The Magma prefix stops on `Exists` at 54; a separate synthetic
+test removes that record to mutate the binary field. The checker never skips it.
+
+Kani checks `lifted_field` (0–4 arrows at offsets 0–2), `structure_rule`
+(fixed shared direct-field graph, six name/level and twelve variable slots,
+optionally swapped computation) and `kernel::structure::structure_application`
+(arbitrary indices, minor signatures up to length three and payload signatures
+up to length two, exact comparison and result lowering). These are bounded
+implementation checks, not proofs of decoding, map publication, full inference,
+arbitrary graph shapes or consistency. All earlier proof gates remain required.
+
+## Frozen comparison and hold
+
+P-601 and P-762 measured the **old** `3e86fde1` against `f12a9b2b` and
+`e795b0b7` respectively: 42 lost correct decisions (28 valid, 14 invalid),
+zero gains, wrong answers or errors. The old `4fb59ee` comparison was stale.
+R-127 compared a locked release build before edits at provider HEAD `9f7321c`
+(release sources identical to local `origin/main` `f12a9b2b`) with this
+working tree. These are local prerequisite results, **not** measurements of
+the future published SHA or of the newer operator base.
+
+| cb9adefe, 493 inputs | Valid accepted / 258 | Invalid rejected / 235 | Declines | Gained / lost / wrong / errors |
+| --- | ---: | ---: | ---: | ---: |
+| Refreshed baseline | 28 | 19 | 446 | — |
+| Edited release | 28 | 19 | 446 | 0 / 0 / 0 / 0 |
+| Test-only integration vs edited release | 29 | 38 | 426 | 20 / 0 / 0 / 0 |
+
+All release exit codes and diagnostics matched. Test-only gains include one
+valid structure and 19 rejections by existing group validation now reachable
+past constants. They are **not** additional release decisions.
+
+`frozen_progress` counts successfully parsed typed lines (including a parsed
+line that stops checking) separately from entries actually published. A
+group contributes three declarations, not one. Each input starts empty.
+
+| Mode | Parsed lines | Verified declarations | Of which structure members | First unsupported record tags |
+| --- | ---: | ---: | ---: | --- |
+| Default | 7,130 | 58 | 0 | 433 const, 3 letE, 6 def, 1 thm, 2 meta, 1 axiom |
+| Test-only | 21,124 | 70 | 12 | 398 inductive, 14 def, 5 thm, 3 letE, 2 meta, 2 axiom, 1 natVal, 1 proj |
+
+First unsupported positions range from 1 to 607 in both modes. The default
+436 expression stops are 433 `const` (221 valid, 212 invalid) and three
+`letE` (all valid). To reproduce, supply the two release executables and the
+frozen archive. The diagnostic prints each first unsupported record and tag.
+
+```sh
+python3 scripts/check-arena.py "$archive" "$base" "$head"
+mkdir -p target/frozen
+tar xzf "$archive" -C target/frozen
+find target/frozen -name '*.ndjson' -type f | cargo test --locked --lib structures::frozen_progress -- --ignored --exact --nocapture
 ```
 
-`NBox` has a direct field. `Magma` has a polymorphic binary field; it follows
-an unsupported `Exists`. The fixture test inspects the last group in isolation;
-the prefix diagnostic **never** skips an unsupported group. The ordinary test
-fixture reader assumes these fixed exports and is not an input validator.
-`scripts/check-structures.sh` instead assembles the reviewed `ae636c89` and
-`819de3d1` Git objects under ignored `target/`, adding a test-only level
-accessor and modules. The probe rechecks group relationships and reads safety
-flags separately because that decoder discards them. It uses `Scope::with_arguments`
-and `context::apply` to check `Magma.{0} Prop : Type` and reject `Magma.{0} Type`,
-then instantiates checked constructor and recursor signatures, checks the
-resulting domain sort and rejects missing arguments. No other branch changes.
-
-Pending operator differential with the fixture README's Lean v4.38.0-rc1:
-
-```bash
-set -eu
-mkdir -p target
-lean -R tests/fixtures -o target/Structures.olean tests/fixtures/Structures.lean
-LEAN_PATH=target leanexport Structures -- Parcel Combine unpack > target/structures.ndjson
-bash scripts/check-structures.sh target/structures.ndjson
-if lean tests/fixtures/BadStructures.lean >target/bad-structures.log 2>&1; then exit 1; fi
-grep 'BadStructures.lean:.*error:' target/bad-structures.log
-```
-
-Expect `Parcel` and `Combine` to yield six signatures, then a decline at the
-definition. Lean should check the `unpack` computation by `rfl` and reject
-`Hidden` (negative field) and `Small` (oversized field). Check both diagnostics.
-The Rust release does **not** yet check the downstream definition. The source
-differential was not run here; the pinned Lean installation was unavailable.
-
-## Release comparison
-
-Local `4fb59ee` vs this checkout, locked release builds, using
-`python3 scripts/check-arena.py "$archive" "$base" "$head"`: 493 cases,
-0/258 valid accepted, 5/235 invalid rejected, 488 declines on both. Zero
-gained, lost, wrong, errors or timeouts. First declines: 414 expression,
-70 declaration, 2 version, 1 axiom, 1 product domain. A local counter at
-`next_record` success versus `check_theorem` success, cross-checked against
-the release exits and stderr, counted **6,507 decoded records, 2 verified
-theorems, 0 verified structure members** across the archive. The first
-unsupported record ranged from 1 to 607 across declining inputs.
-
-Separate diagnostic only: taking the transitive name, level and expression
-dependencies of `good/init-prelude.ndjson` groups at records 306, 7618 and
-459, reindexing in dependency order for Zero, Add, Eq, the isolated probe
-completed 126 records, verified six signatures and declined at slice record
-127 (indexed group). This is **not** a full Mathlib result.
-
-Full Mathlib was not mounted. Operator P-379 reports that `ae636c89` stops
-at record 43 (Zero); Add is at 81, indexed Eq at 122. Run
-`bash scripts/check-structures.sh "$mathlib"` for the isolated prefix, then
-repeat the paired archive and full release runs on the actual refreshed
-draft. Nine larger valid cases, refreshed attribution, the full Mathlib
-counts, independent review and CI remain pending.
+**Full Mathlib was not mounted.** On the separately generated Lean export
+`zero-add-eq.ndjson`, default mode parses 12 lines, verifies zero declarations
+and declines the first `const`. Test-only mode verifies three members at
+record 43 (Zero), six at 81 (Add), then declines indexed Eq at 122 (122 parsed,
+121 completed). This is not a full Mathlib result. On publication the operator
+must repeat the paired release runs on the exact refreshed base and snapshot,
+including full Mathlib, and run `bash scripts/check-structures.sh --frontier "$mathlib"`
+to assert both prefix measurements. Nine other large valid inputs remain
+unmeasured. Keep authorization off pending shared LEAN-12 integration, fresh
+operator results, independent review and CI.

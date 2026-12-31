@@ -4,7 +4,11 @@ use crate::context::{BinderType, LocalContext};
 use crate::level::Scope;
 use crate::term::{Arena, Expr, ExprId, Theorem};
 
-pub fn check_definition(arena: &Arena, declaration: &Theorem) -> Result<(), CheckError> {
+pub fn check_definition(
+    arena: &Arena,
+    declaration: &Theorem,
+    declarations: &crate::Declarations,
+) -> Result<(), CheckError> {
     let mut scope = Scope::new(&arena.levels, &declaration.params)?;
     let mut declared = LocalContext::new();
     let mut ty = declaration.ty;
@@ -14,7 +18,13 @@ pub fn check_definition(arena: &Arena, declaration: &Theorem) -> Result<(), Chec
         ty = body;
     }
     declared.push(check_domain(&declared, arena.get(ty), |id| scope.sort(id))?);
-    let inferred = infer::<true>(arena, declaration.value, LocalContext::new(), &mut scope)?;
+    let inferred = infer::<true>(
+        arena,
+        declaration.value,
+        LocalContext::new(),
+        &mut scope,
+        Some(declarations),
+    )?;
     compare(&declared, &inferred)
 }
 

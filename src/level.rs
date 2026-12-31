@@ -26,6 +26,11 @@ pub enum Level {
 pub struct Levels(Vec<Level>);
 
 impl Levels {
+    #[cfg(test)]
+    pub fn get(&self, id: LevelId) -> Option<Level> {
+        self.0.get((id.0 as usize).checked_sub(1)?).copied()
+    }
+
     pub fn resolve(&self, index: u32) -> Result<LevelId, CheckError> {
         if index as usize > self.0.len() {
             return Err(Malformed("unknown level"));

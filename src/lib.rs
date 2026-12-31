@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::io::BufRead;
 
 mod context;
@@ -6,6 +6,11 @@ mod export;
 mod kernel;
 mod level;
 mod term;
+
+#[cfg(test)]
+mod structures;
+
+type Declarations = HashMap<term::NameId, term::Signature>;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CheckError {
@@ -19,26 +24,51 @@ pub fn check_export<R: BufRead>(input: R) -> Result<(), CheckError> {
 }
 
 fn check_stream<R: BufRead>(input: R, cache: &mut kernel::PrefixCache) -> Result<(), CheckError> {
-    let mut decoder = export::Decoder::new(input);
+    check_records(
+        &mut export::Decoder::new(input),
+        cache,
+        &mut Declarations::new(),
+    )
+}
+
+fn check_records<R: BufRead>(
+    decoder: &mut export::Decoder<R>,
+    cache: &mut kernel::PrefixCache,
+    declarations: &mut Declarations,
+) -> Result<(), CheckError> {
     let mut arena = term::Arena::default();
-    let mut declarations = HashSet::new();
     while let Some(record) = decoder.next_record(&mut arena)? {
-        let declaration = match &record {
+        let is_definition = matches!(record, export::Record::Definition(_));
+        let declaration = match record {
             export::Record::Metadata
             | export::Record::Name(_)
             | export::Record::Expr(_)
             | export::Record::Level(_) => continue,
+            #[cfg(test)]
+            export::Record::Structure(group) => {
+                group.publish(declarations)?;
+                continue;
+            }
             export::Record::Theorem(decl) | export::Record::Definition(decl) => decl,
         };
-        if declarations.contains(&declaration.name) {
+        if declarations.contains_key(&declaration.name) {
             return Err(CheckError::Invalid("duplicate declaration name"));
         }
-        if matches!(record, export::Record::Definition(_)) {
-            kernel::check_definition(&arena, declaration)?;
+        if is_definition {
+            kernel::check_definition(&arena, &declaration, declarations)?;
         } else {
-            kernel::check_theorem(&arena, declaration, cache)?;
+            kernel::check_theorem(&arena, &declaration, cache)?;
         }
-        declarations.insert(declaration.name);
+        declarations.insert(
+            declaration.name,
+            term::Signature {
+                name: declaration.name,
+                params: declaration.params,
+                ty: declaration.ty,
+                #[cfg(test)]
+                recursor: None,
+            },
+        );
     }
     if declarations.is_empty() {
         return Err(CheckError::Malformed("no checked declaration"));

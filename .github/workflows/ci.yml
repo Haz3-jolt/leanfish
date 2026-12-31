@@ -17,6 +17,7 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked
       - run: cargo build --release --locked
+      - run: bash scripts/check-structures.sh --fixtures
       - run: bash scripts/check-release.sh target/release/leanfish
       - run: bash scripts/test-release-paths.sh
       - run: cargo install kani-verifier --version 0.69.0 --locked

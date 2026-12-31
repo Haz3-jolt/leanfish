@@ -4,6 +4,8 @@ use crate::level::{LevelId, Scope};
 use crate::term::{Arena, Expr, ExprId, Theorem};
 
 mod definition;
+#[cfg(any(test, kani))]
+mod structure;
 pub use definition::check_definition;
 
 const PREFIX_LIMIT: usize = 1024;
@@ -122,33 +124,33 @@ pub fn check_theorem(
             domain: annotation,
             body: proof,
         },
-    ) = (*arena.get(ty), *arena.get(value))
+    ) = (arena.get(ty), arena.get(value))
     {
         if domain != annotation {
             break;
         }
-        let expr = arena.get(domain);
+        let expr = arena.get(*domain);
         if local.is_none() && cache.extend(prefix, expr, &mut scope)? {
             prefix += 1;
         } else {
             let context = local.get_or_insert_with(|| cache.replay(prefix));
             context.push(check_domain(context, expr, |id| scope.sort(id))?);
         }
-        ty = body;
-        value = proof;
+        ty = *body;
+        value = *proof;
     }
     if local.is_none()
-        && let (Expr::BVar(goal), Expr::BVar(proof)) = (*arena.get(ty), *arena.get(value))
+        && let (Expr::BVar(goal), Expr::BVar(proof)) = (arena.get(ty), arena.get(value))
     {
         #[cfg(test)]
         {
             cache.stats.borrowed_tails += 1;
         }
-        return check_variable_tail(&cache.rows[..prefix], goal, proof);
+        return check_variable_tail(&cache.rows[..prefix], *goal, *proof);
     }
     let mut context = local.unwrap_or_else(|| cache.replay(prefix));
     let expected = check_prop(arena, ty, &mut context, &mut scope)?;
-    if infer::<false>(arena, value, context, &mut scope)? != expected {
+    if infer::<false>(arena, value, context, &mut scope, None)? != expected {
         return Err(Invalid("proof type mismatch"));
     }
     Ok(())
@@ -205,6 +207,8 @@ fn check_domain(
         }
         Expr::Pi { .. } => Err(Unsupported("product as a binder domain")),
         Expr::App { .. } => Err(Unsupported("application in a type")),
+        #[cfg(test)]
+        Expr::Const { .. } => Err(Unsupported("constant in a type")),
         Expr::Lam { .. } => Err(Invalid("lambda used as a type")),
     }
 }
@@ -293,6 +297,8 @@ fn check_prop(
                 return Ok(context.drain(prefix..).rev().collect());
             }
             Expr::App { .. } => return Err(Unsupported("application in a type")),
+            #[cfg(test)]
+            Expr::Const { .. } => return Err(Unsupported("constant in a type")),
             _ => return Err(Invalid("expected a proposition")),
         }
     }
@@ -303,6 +309,7 @@ fn infer<const PRODUCT_VALUES: bool>(
     mut value: ExprId,
     mut context: LocalContext,
     scope: &mut Scope,
+    _declarations: Option<&crate::Declarations>,
 ) -> Result<Vec<BinderType>, CheckError> {
     enum Frame {
         Lambda,
@@ -325,6 +332,30 @@ fn infer<const PRODUCT_VALUES: bool>(
                 continue;
             }
             Expr::BVar(index) => vec![infer_variable(&context, index)?],
+            #[cfg(test)]
+            Expr::Const { name, ref levels } => {
+                let declarations = _declarations.ok_or(Unsupported("constant reference"))?;
+                let signature = declarations.get(&name).ok_or(Invalid("unknown constant"))?;
+                let recursor = signature
+                    .recursor
+                    .as_ref()
+                    .ok_or(Unsupported("constant reference"))?;
+                if levels.len() != signature.params.len() {
+                    return Err(Invalid("universe arity mismatch"));
+                }
+                let mut next = || match pending.pop() {
+                    Some(Frame::Function(argument)) => Ok(argument),
+                    _ => Err(Unsupported("partial structure recursor")),
+                };
+                vec![structure::eliminate(
+                    arena,
+                    &context,
+                    scope,
+                    recursor,
+                    levels,
+                    [next()?, next()?, next()?, next()?],
+                )?]
+            }
             Expr::Pi { .. } if PRODUCT_VALUES => {
                 let sort = definition::product_sort(arena, value, &mut context, scope)?;
                 vec![BinderType::Sort(sort)]
@@ -630,7 +661,8 @@ mod tests {
     fn separate(arena: &Arena, theorem: &Theorem) -> Result<(), CheckError> {
         let mut scope = Scope::new(&arena.levels, &theorem.params)?;
         let expected = check_prop(arena, theorem.ty, &mut LocalContext::new(), &mut scope)?;
-        if infer::<false>(arena, theorem.value, LocalContext::new(), &mut scope)? != expected {
+        if infer::<false>(arena, theorem.value, LocalContext::new(), &mut scope, None)? != expected
+        {
             return Err(Invalid("proof type mismatch"));
         }
         Ok(())

@@ -1,20 +1,25 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
-mkdir -p target
-probe=$(mktemp -d target/structure-probe.XXXXXXXX)
-trap 'rm -rf "$probe"' EXIT
-git archive ae636c899f8ed817916010a0ebf605fb1e73d16f | tar xf - -C "$probe"
-git archive 819de3d13e252a7ee3ee6ef25ca6a448ba567be1 src/export/inductive{.rs,/arity.rs} | tar xf - -C "$probe"
-git show 4fb59eecbc5fabbcd24c17b6c49465d370773d50:src/export.rs > "$probe/base.rs"
-git show 819de3d13e252a7ee3ee6ef25ca6a448ba567be1:src/export.rs > "$probe/structural.rs"
-git merge-file "$probe/src/export.rs" "$probe/base.rs" "$probe/structural.rs"
-cp -r src/export/structure{.rs,} "$probe/src/export/"
-cp tests/structures/reviewed.rs "$probe/src/export/"
-cp tests/fixtures/{nbox,magma}.ndjson "$probe/tests/fixtures/"
-printf '\n#[cfg(test)] mod structure;\n#[cfg(test)] mod reviewed;\n' >> "$probe/src/export.rs"
-printf '\n#[cfg(test)] impl Levels { pub fn get(&self, id: LevelId) -> Option<Level> { self.0.get((id.0 as usize).checked_sub(1)?).copied() } }\n' >> "$probe/src/level.rs"
-if [[ $# == 1 ]]; then
-    STRUCTURE_INPUT=$(realpath "$1")
-    export STRUCTURE_INPUT
+if [[ ${1:-} == --frontier ]]; then
+    export STRUCTURE_INPUT=${2:?expected an export path}
+    exec cargo test --locked --lib structures::semantic_frontier -- --exact --nocapture
 fi
-cargo test --manifest-path "$probe/Cargo.toml" --target-dir "$probe/build" --locked --lib export::reviewed -- --nocapture
+if [[ ${1:-} == --fixtures ]]; then
+    exec cargo test --release --locked --lib structures::
+fi
+[[ $# == 0 ]]
+mkdir -p target
+directory=$(mktemp -d target/structures.XXXXXXXX)
+trap 'rm -rf "$directory"' EXIT
+lean -R tests/fixtures -o "$directory/Structures.olean" tests/fixtures/Structures.lean
+LEAN_PATH="$directory" leanexport Structures -- Parcel Combine unpack prefer > "$directory/structures.ndjson"
+cmp tests/fixtures/structures.ndjson "$directory/structures.ndjson"
+LEAN_PATH="$directory" leanexport Structures -- Zero Add Eq > "$directory/zero-add-eq.ndjson"
+cmp tests/fixtures/zero-add-eq.ndjson "$directory/zero-add-eq.ndjson"
+if lean tests/fixtures/BadStructures.lean > "$directory/errors" 2>&1; then
+    echo 'Lean accepted the invalid structures' >&2
+    exit 1
+fi
+grep -E 'error: .*Hidden\.mk.*non positive occurrence' "$directory/errors"
+grep -E 'error: Invalid universe level in constructor .*Small\.mk' "$directory/errors"
+cargo test --locked --lib structures::
