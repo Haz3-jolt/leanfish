@@ -4,7 +4,8 @@ Build an independent proof checker for Lean 4 and compete in the [Lean Kernel Ar
 
 ## First working fragment
 
-`leanfish` reads Lean NDJSON **3.2.0** from stdin. It checks independent
+`leanfish` reads Lean NDJSON **3.2.0** and a [restricted 3.1.0 profile](docs/export31.md)
+from stdin. It checks
 theorems over propositions, including `theorem propId (P : Prop) (h : P) : P := h`.
 It supports universe-polymorphic theorems with `Sort` levels built from
 zero, parameters, successor, `max` and `imax`, dependent products including
@@ -12,7 +13,9 @@ zero, parameters, successor, `max` and `imax`, dependent products including
 and restricted dependent application.
 Theorem conclusions must be propositions. [Standalone definitions](docs/definitions.md)
 can also have non-propositional types, for example `def propAtType : Type := Prop`.
-Global constant references and Mathlib remain unsupported.
+In 3.2.0 the simple checker can reference earlier checked theorems and safe definitions
+at exactly their declared universe arity. The scoped product fallback still
+declines constant references. Unfolding and Mathlib remain unsupported.
 
 From the repository root on x86-64 Linux, use Rust 1.100.0 with Cargo,
 rustfmt and Clippy, Bash and the default Cargo target directory:
@@ -35,10 +38,11 @@ empty. No Lean installation, solver or external verdict is used by the checker.
 See [fixture provenance](tests/fixtures/README.md) for optional regeneration.
 
 The machine-checked results cover **bounded context lookup, lifting, argument
-type comparison, codomain substitution, guarded level operations, definition
-signature comparison, product formation steps and product universe folding**.
+type comparison, codomain substitution, universe argument pairing, guarded
+level operations, definition signature comparison, product formation steps
+and product universe folding**.
 For the separate proof check,
-with rustup, GNU `timeout` and Cargo's bin directory on `PATH`:
+with rustup, `flock`, GNU `timeout` and Cargo's bin directory on `PATH`:
 
 ```sh
 bash scripts/setup-kani.sh
@@ -46,7 +50,9 @@ bash scripts/check-proof.sh
 ```
 
 Setup installs Kani 0.69.0 in `target/kani` and its Rust toolchain in
-`target/rustup`. Ordinary Cargo commands keep using your existing toolchain.
+`target/rustup`. Setup and proof scripts share `target/kani.lock` so waiting
+for another run does not count against a harness's 120-second limit.
+Ordinary Cargo commands keep using your existing toolchain.
 
 See [the acceptance and proof boundary](docs/soundness.md) for the exact
 rules, assumptions, unsupported features and release application tests.

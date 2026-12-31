@@ -5,30 +5,32 @@
 Only `safe` with a singleton group matching the canonical name may proceed.
 `partial`, `unsafe` and mutual groups decline. Hints `opaque`, `abbrev` and
 `{"regular": <u32>}` grant no typing or reduction privileges. The separate
-`opaque` declaration tag still declines. References to constants, including
-the declaration itself, decline on this base. No recursive rule, unfolding,
-second namespace or forward declaration is introduced.
+`opaque` declaration tag still declines. Values can [reference earlier checked
+declarations](soundness.md#checked-constant-references-lean-12), never the
+current declaration or a later one. There is no recursive rule or unfolding.
 
 ## Typing and completion
 
 The simple walk in `src/kernel/definition.rs` checks the declared type first. Starting empty,
 check each product domain in the preceding context, then its result in the
-extended context. Each component must be a scoped sort or a variable whose
-lifted type is a sort. This establishes formation by the product rule without
+extended context. Components are scoped sorts or variables whose lifted types
+are sorts; domains may also be checked proposition arrows. This establishes
+formation by the product rule without
 needing to compute the declared type's own sort. Infer the value separately
 from the empty context, sharing only the declaration's universe scope. Compare
 every inferred component, result first, against the reversed declared vector.
 No proposition restriction applies to a definition. The simple theorem walk
-uses `check_prop` and does not enable product values.
+uses `check_prop` and permits only restricted proposition arrows as product values.
 
 To infer a product **as a value**, check each component before extending the
 context. `Sort u` has universe `succ u`; a variable of type `Sort u` has
 universe `u`. Restore the original context and fold the domain universes
 from innermost to outermost into the body's universe with `imax`. Look up
 normal forms by scope-local ID; never compare IDs as heights. The existing
-normalization limits apply. Only a product-domain decline restarts the whole
-definition under the [scoped product rules](products.md). An application in
-a type encountered first still declines.
+normalization limits apply. A product-domain decline or a later decline after
+a proposition-arrow binder can restart the whole definition under the
+[scoped product rules](products.md). An application in a type encountered
+first still declines.
 
 The shared name set contains only checked declarations. A duplicate, read
 failure, invalid later declaration, malformed or unsupported suffix stops the
@@ -78,7 +80,8 @@ and value of `propAtType` and `sortAtSucc` must fail in Lean and produce
 `invalid:` for the corresponding mutated exports. Neither Lean nor the test
 runner participates in checker decisions.
 
-Local `cb9adefe` replay against `a27137ea968c`: valid accepts 0 → 28 of 258,
+Standalone LEAN-14 `cb9adefe` replay before constant integration, against
+`a27137ea968c`: valid accepts 0 → 28 of 258,
 invalid rejections 8 → 19 of 235 (10 new typing rejections, one new malformed
 parameter list). This includes accepting `001_basicDef` and rejecting
 `002_badDef` and `129_dup_defs`. Compared with `059fd5c8e953` there are also

@@ -1,5 +1,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/kani-lock.sh
 source scripts/kani-env.sh
 if [[ ! -x $KANI_HOME/bin/kani ]] || ! version=$(kani --version) ||
     [[ ${version%%$'\n'*} != 'Kani Rust Verifier 0.69.0 (standalone)' ]]; then
@@ -14,8 +15,11 @@ done
 for harness in lookup_selection_and_lift application_and_substitution; do
     timeout -k 10s 120s kani src/context.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
+timeout -k 10s 120s kani src/level/atom.rs --target-dir target/proof --harness wide_parameter_rules --exact --output-format terse
 timeout -k 10s 120s kani src/level/atom.rs --target-dir target/proof --harness guarded_level_rules --exact --output-format terse
+timeout -k 10s 120s kani src/level/substitution.rs --target-dir target/proof --harness exact_simultaneous_bindings --exact --output-format terse
 for harness in kernel::prefix_reuse_matches_validation kernel::borrowed_tail_checks_both_variables \
+               export::v31::proofs::exact_version export::v31::proofs::polymorphic_values \
                kernel::eta::proofs::fresh_index kernel::eta::proofs::typed_expansion \
                kernel::definition::complete_signature level::product_universes \
                kernel::product::proofs::{formation,scoped_lookup,application,binder_cutoffs,variable_edits}; do
