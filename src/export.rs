@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::io::BufRead;
 
 mod inductive;
+mod natural;
 
 struct Object<T>(T);
 
@@ -255,7 +256,8 @@ enum Field {
     LetE(Object<Let>),
     Proj(Object<Projection>),
     Mdata(Object<MetadataExpr>),
-    #[serde(rename = "natVal", alias = "strVal", alias = "byteArrayVal")]
+    NatVal(String),
+    #[serde(rename = "strVal", alias = "byteArrayVal")]
     Literal(serde_json::Value),
     #[serde(alias = "opaque")]
     Def(Object<Definition>),
@@ -278,6 +280,7 @@ enum Line {
     Max { il: u32, max: [u32; 2] },
     Imax { il: u32, imax: [u32; 2] },
     Param { il: u32, param: u32 },
+    NatVal { ie: u32, digits: String },
     OtherExpr { ie: u32, expr: OtherExpr },
     Definition { def: Object<Definition> },
     Quot { quot: Object<DeclRefs> },
@@ -402,6 +405,7 @@ impl Line {
             (Field::Il(il), Field::Max(max)) => Self::Max { il, max },
             (Field::Il(il), Field::Imax(imax)) => Self::Imax { il, imax },
             (Field::Il(il), Field::Param(param)) => Self::Param { il, param },
+            (Field::Ie(ie), Field::NatVal(digits)) => Self::NatVal { ie, digits },
             (Field::Ie(ie), field) => Self::OtherExpr {
                 ie,
                 expr: match field {
@@ -645,6 +649,12 @@ impl<R: BufRead> Decoder<R> {
             }
             Line::Param { il, param } => {
                 Record::Level(arena.levels.push(il, Level::Param(self.name(param)?))?)
+            }
+            Line::NatVal { ie, digits } => {
+                arena.check_next(ie)?;
+                let value = natural::Natural::parse(digits.as_bytes())?;
+                value.infer(None)?;
+                return Err(Unsupported("natural literal integration"));
             }
             Line::OtherExpr { ie, expr } => {
                 arena.check_next(ie)?;

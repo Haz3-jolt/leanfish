@@ -312,6 +312,8 @@ the decoder checks its name, level and expression references against the
 tables so far, including nested inductive declarations and recursor rules.
 See [inductive structure and its bounded telescope proof](inductives.md) for
 additional checks on the decline path; no group is registered or accepted.
+The [natural literal gate](naturals.md) validates quoted decimals but has no
+checked natural type to authorize them.
 `bad_references` mutates these fields independently. A decline does not imply
 that non-reference fields, group semantics or typing were validated. Unknown
 record shapes are malformed. There is no support

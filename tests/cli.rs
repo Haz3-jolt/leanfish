@@ -4,6 +4,8 @@ use std::process::{Command, Stdio};
 
 #[path = "cli/inductives.rs"]
 mod inductives;
+#[path = "cli/naturals.rs"]
+mod naturals;
 
 const IDENTITY: &str = include_str!("fixtures/identity.ndjson");
 
@@ -98,7 +100,7 @@ fn record_keys_and_order() {
         verdict(&format!("{stream}{suffix}"), "");
     }
     for suffix in [
-        r#"{"natVal":0,"ie":7}"#,
+        r#"{"natVal":"0","ie":7}"#,
         r#"{"ie":7,"strVal":"text"}"#,
         r#"{"byteArrayVal":[],"ie":7}"#,
     ] {
