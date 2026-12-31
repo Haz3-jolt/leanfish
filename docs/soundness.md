@@ -6,6 +6,9 @@ axioms. Only the [bounded export profile checks](export31.md), the bounded
 lookup, application, level and prefix lemmas below,
 the [definition lemmas](definitions.md) and the [inductive telescope
 lemma](inductives.md) are machine-checked.
+Separate bounded proofs cover [recursive fields](recursive.md) in the
+standalone example and [function eta](eta.md) in the test/Kani-only module.
+Neither extends release acceptance.
 The rest of this document describes the implementation and its test obligations.
 
 ## From bytes to declarations
@@ -225,11 +228,11 @@ bash scripts/check-proof.sh
 cargo test --locked lookup_lifts_dependent_binder
 ```
 
-The script checks the Kani version and runs the harnesses sequentially
-on inductive arity, context, level atoms and the library via `cargo kani`
-(4 GiB virtual memory per process, GNU `timeout` at 120 s
-per harness). Only the harnesses and arbitrary input generator need `cfg(kani)`;
-they call production code. Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
+The script checks the Kani version and runs standalone harnesses for inductive
+arity, context, level atoms and recursive fields, and library harnesses
+via `cargo kani`, including the export profile and gated function eta checks.
+Runs are sequential (4 GiB virtual memory per process, GNU `timeout` at 120 s
+per harness). Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
 failed checks and four satisfied covers per context and prefix harness,
 three each for `guarded_level_rules` and `complete_signature`, and two each
 for `counts_leading_products` and `product_universes`.
@@ -324,6 +327,8 @@ record shapes in 3.2.0 are malformed; out-of-profile 3.1.0 tags decline.
 There is no support
 yet for global dependencies, general term substitution, reduction or general
 definitional equality.
+The [typed function eta step](eta.md) is a tested prerequisite, not a
+release conversion path.
 
 ## Paired Arena replay (LEAN-9)
 
