@@ -17,6 +17,7 @@ timeout -k 10s 120s kani src/level/atom.rs --target-dir target/proof --harness g
 timeout -k 10s 120s kani src/level/substitution.rs --target-dir target/proof --harness exact_simultaneous_bindings --exact --output-format terse
 for harness in kernel::prefix_reuse_matches_validation kernel::borrowed_tail_checks_both_variables \
                export::v31::proofs::exact_version export::v31::proofs::polymorphic_values \
+               export::recursive::direct_call_operand \
                kernel::eta::proofs::fresh_index kernel::eta::proofs::typed_expansion \
                kernel::definition::complete_signature level::product_universes \
                kernel::structure::structure_application \
@@ -27,5 +28,5 @@ for harness in lifted_field structure_rule; do
     timeout -k 10s 120s kani src/export/structure/schema.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
 for harness in only_uniform_direct_fields recursive_calls_in_field_order; do
-    timeout -k 10s 120s kani examples/recursive/field.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
+    timeout -k 10s 120s kani src/export/recursive/field.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
