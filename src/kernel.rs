@@ -1,3 +1,6 @@
+#[cfg(any(test, kani))]
+pub(crate) mod delta;
+
 use crate::CheckError::{self, Invalid, Unsupported};
 use crate::context::{BinderType, LocalContext, apply, lookup};
 use crate::level::{LevelId, Scope};

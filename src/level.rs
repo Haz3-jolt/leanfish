@@ -1,5 +1,7 @@
 mod atom;
 #[cfg(test)]
+mod delta;
+#[cfg(test)]
 mod tests;
 
 use crate::CheckError::{self, Invalid, Malformed, Unsupported};
