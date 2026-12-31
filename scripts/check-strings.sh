@@ -18,8 +18,11 @@ test "$(grep -c 'error: Type mismatch' target/bad-strings.log)" = 3
 cargo build --release --locked
 binary="${CARGO_TARGET_DIR:-target}/release/leanfish"
 LEANFISH_TEST_BIN="$binary" cargo test --locked string
-for input in target/{strings,forged-strings}.ndjson; do
-    status=0
-    "$binary" < "$input" || status=$?
+check_decline() {
+    local status=0
+    "$binary" < "$1" 2> target/string-decline.log || status=$?
     test "$status" = 2
-done
+    grep -Fx "unsupported: $2" target/string-decline.log
+}
+check_decline target/strings.ndjson 'structure formation or field'
+check_decline target/forged-strings.ndjson 'definition safety'

@@ -31,11 +31,11 @@ safe** `String` and `ByteArray` identities in the current declaration prefix,
 with the distinguished prelude definitions, not just well-formed references
 or declarations with those names. Before using the UTF-8 payload as a
 projection result, also check the projection's identity, type and semantics
-against that same prelude. Base `df458343660e` checks prior references,
-one-field structures, indexed equality and direct recursion but does not establish
-these identities. `checked_definitions_do_not_authorize_literals`
-checks that defining either name as `Prop : Type` succeeds and that the
-corresponding literal still declines.
+against that same prelude. Base `26a35317856e` checks prior references,
+one-field structures, enumerations, indexed equality and direct recursion
+but does not establish these identities. The CLI tests check that defining
+either name as `Prop : Type` or as a two-constructor enumeration succeeds
+and that the corresponding literal still declines.
 
 ## Evidence and limits
 
@@ -62,21 +62,23 @@ aliases of `False` under the two literal type names allow literal proofs of
 `False`. `--export-unsafe` and explicit roots retain the aliases. This is
 why source acceptance is not authorization. `leanchecker-paranoid --from-export`
 accepts the valid stream but rejects the forged proof of `impossible` with
-unknown constant `String`. On this base the complete valid
-and forged streams both decline at `inductive` (records 149 and 17 respectively),
-before the literal. The isolated tests exercise the gate directly.
+unknown constant `String`. The checker declines the valid stream at `Array`
+(record 149) and the forged stream at the unsafe definition (record 19),
+after checking `False` at record 17. Both stop before the literal. The
+isolated tests exercise the gate directly.
 
 ## Frozen comparison
 
-Local locked release stdin replay against `df458343660e` on the `cb9adefe`
-public archive: identical outcomes, 35/258 valid accepted, 45/235 invalid
-rejected (22 invalid, 23 malformed), 413 declines, no wrong answers, losses
-or errors. Relative to `4e0c09972c29`, the base's indexed equality rule
-accepts `040_KEq` and `043_eqType` and rejects `043_LEqNoK`, matching Lean.
+Local locked release stdin replay against `26a35317856e` on the `cb9adefe`
+public archive: identical outcomes, 43/258 valid accepted, 57/235 invalid
+rejected (29 invalid, 28 malformed), 393 declines, no wrong answers, losses
+or errors. Relative to `5a80c92430ad`, the refreshed base restores eight
+valid acceptances and twelve invalid rejections previously blocked by group size.
 **No fully checked string gain.** The three renovation streams pass `Eq`
 at record 60 but decline at `Array` (structure formation or field) at record
 149 for 161 and 162, and 187 for 169. `bad-prelude/unsafe-string-false`
-stops on record 19 (group size). Pinned `leanchecker-paranoid --from-export`
+passes `False` at record 19 and stops at record 20 (definition safety).
+Pinned `leanchecker-paranoid --from-export`
 accepts 161 and rejects 162, 169 and the unsafe export.
 With each literal isolated after identity:
 

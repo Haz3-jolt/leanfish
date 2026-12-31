@@ -101,7 +101,11 @@ for binary in "$release/leanfish" "${@:2}"; do
         case "$member" in
             */tutorial/11[67]_*) expect "$binary" "$work/$member" 1 'malformed: inconsistent recursor parameters'; continue ;;
             */tutorial/11[89]_*) blocker='structure elimination mode' ;;
-            */tutorial/12[01]_*) blocker='group size' ;;
+            */tutorial/12[01]_*)
+                # Enumeration support advances through Bool to the recursive field.
+                blocker='constructor field type'
+                if [[ $binary == "$pair_bin" ]]; then blocker='group size'; fi
+                ;;
             */tutorial/122_*) blocker='inductive semantics' ;;
             *) echo "No verified first blocker for $member" >&2; exit 1 ;;
         esac
