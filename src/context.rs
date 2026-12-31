@@ -1,7 +1,7 @@
 #[cfg_attr(kani, derive(kani::Arbitrary))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BinderType {
-    Prop,
+    Sort(usize),
     Var(usize),
 }
 
@@ -11,7 +11,7 @@ pub fn lookup(context: &[BinderType], index: usize) -> Option<BinderType> {
     let shift = index.checked_add(1)?;
     let position = context.len().checked_sub(shift)?;
     Some(match context[position] {
-        BinderType::Prop => BinderType::Prop,
+        BinderType::Sort(level) => BinderType::Sort(level),
         BinderType::Var(stored) => BinderType::Var(stored.checked_add(shift)?),
     })
 }
@@ -28,7 +28,7 @@ pub fn apply(
     for (depth, component) in codomain.iter_mut().rev().enumerate() {
         if let BinderType::Var(index) = component {
             if *index == depth {
-                if *domain != BinderType::Prop {
+                if !matches!(domain, BinderType::Sort(_)) {
                     return None;
                 }
                 *index = variable?.checked_add(depth)?;
@@ -43,7 +43,7 @@ pub fn apply(
 #[cfg(kani)]
 #[kani::proof]
 fn lookup_selection_and_lift() {
-    use BinderType::{Prop, Var};
+    use BinderType::{Sort, Var};
     use std::convert::TryFrom;
     let entries: [BinderType; 8] = kani::any();
     let depth: usize = kani::any();
@@ -56,9 +56,9 @@ fn lookup_selection_and_lift() {
         return;
     }
     match entries[depth - 1 - index] {
-        Prop => {
+        Sort(level) => {
             kani::cover!(true);
-            assert_eq!(result, Some(Prop));
+            assert_eq!(result, Some(Sort(level)));
         }
         Var(stored) => {
             let lifted = stored as u128 + index as u128 + 1;
@@ -71,12 +71,12 @@ fn lookup_selection_and_lift() {
 
 #[test]
 fn lookup_lifts_dependent_binder() {
-    use BinderType::{Prop, Var};
-    let mut context = LocalContext::from([Prop, Var(0)]);
+    use BinderType::{Sort, Var};
+    let mut context = LocalContext::from([Sort(1), Var(0)]);
     assert_eq!(lookup(&context, 0), Some(Var(1)));
-    context.extend([Prop, Var(0)]);
+    context.extend([Sort(0), Var(0)]);
     assert_eq!(lookup(&context, 2), Some(Var(3)));
-    assert_eq!(lookup(&context, 3), Some(Prop));
+    assert_eq!(lookup(&context, 3), Some(Sort(1)));
     assert_eq!(lookup(&context, 4), None);
     assert_eq!(lookup(&context, usize::MAX), None);
     assert_eq!(lookup(&[Var(usize::MAX)], 0), None);
@@ -86,7 +86,7 @@ fn lookup_lifts_dependent_binder() {
 #[kani::proof]
 #[kani::unwind(6)]
 fn application_and_substitution() {
-    use BinderType::{Prop, Var};
+    use BinderType::{Sort, Var};
     use std::convert::TryFrom;
     let source: [BinderType; 5] = kani::any();
     let argument: [BinderType; 2] = kani::any();
@@ -107,7 +107,7 @@ fn application_and_substitution() {
     for position in 0..length - 1 {
         let depth = length - 2 - position;
         let expected = match source[position] {
-            Prop => Prop,
+            Sort(level) => Sort(level),
             Var(index) if index < depth => {
                 preserved = true;
                 Var(index)
@@ -117,7 +117,7 @@ fn application_and_substitution() {
                 Var(index - 1)
             }
             Var(_) => {
-                let (Prop, Some(index)) = (argument[0], variable) else {
+                let (Sort(_), Some(index)) = (argument[0], variable) else {
                     assert_eq!(result, None);
                     return;
                 };

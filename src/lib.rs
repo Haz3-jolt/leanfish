@@ -4,6 +4,7 @@ use std::io::BufRead;
 mod context;
 mod export;
 mod kernel;
+mod level;
 mod term;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -19,7 +20,10 @@ pub fn check_export<R: BufRead>(input: R) -> Result<(), CheckError> {
     let mut declarations = HashSet::new();
     while let Some(record) = decoder.next_record(&mut arena)? {
         match record {
-            export::Record::Metadata | export::Record::Name(_) | export::Record::Expr(_) => {}
+            export::Record::Metadata
+            | export::Record::Name(_)
+            | export::Record::Expr(_)
+            | export::Record::Level(_) => {}
             export::Record::Theorem(theorem) => {
                 if !declarations.insert(theorem.name) {
                     return Err(CheckError::Invalid("duplicate theorem name"));

@@ -1,0 +1,197 @@
+mod atom;
+#[cfg(test)]
+mod tests;
+
+use crate::CheckError::{self, Invalid, Malformed, Unsupported};
+use crate::term::NameId;
+use atom::Atom;
+use std::collections::HashMap;
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct LevelId(u32);
+
+impl LevelId {
+    pub const ZERO: Self = Self(0);
+}
+
+#[derive(Clone, Copy)]
+pub enum Level {
+    Param(NameId),
+    Succ(LevelId),
+    Max(LevelId, LevelId),
+    IMax(LevelId, LevelId),
+}
+
+#[derive(Default)]
+pub struct Levels(Vec<Level>);
+
+impl Levels {
+    pub fn resolve(&self, index: u32) -> Result<LevelId, CheckError> {
+        if index as usize > self.0.len() {
+            return Err(Malformed("unknown level"));
+        }
+        Ok(LevelId(index))
+    }
+
+    pub fn push(&mut self, index: u32, level: Level) -> Result<LevelId, CheckError> {
+        if index == 0 || index as usize - 1 != self.0.len() {
+            return Err(Malformed("nonconsecutive level index"));
+        }
+        if matches!(level, Level::Param(NameId(0))) {
+            return Err(Malformed("anonymous universe parameter"));
+        }
+        self.0.push(level);
+        Ok(LevelId(index))
+    }
+}
+
+#[derive(Clone, Default, Eq, Hash, PartialEq)]
+struct Normal(Vec<Atom>);
+
+const LIMIT: CheckError = Unsupported("universe normalization limit");
+
+impl Normal {
+    fn insert(&mut self, atom: Atom, budget: &mut usize) -> Result<(), CheckError> {
+        *budget = budget.checked_sub(self.0.len() + 1).ok_or(LIMIT)?;
+        if !self.0.iter().any(|old| old.dominates(atom)) {
+            self.0.retain(|old| !atom.dominates(*old));
+            self.0.push(atom);
+        }
+        Ok(())
+    }
+
+    fn successor(&self, budget: &mut usize) -> Result<Self, CheckError> {
+        let mut result = Self::default();
+        result.insert(Atom::ONE, budget)?;
+        for atom in &self.0 {
+            result.insert(atom.successor().ok_or(LIMIT)?, budget)?;
+        }
+        result.0.sort_unstable();
+        Ok(result)
+    }
+
+    fn join(&self, rhs: &Self, imax: bool, budget: &mut usize) -> Result<Self, CheckError> {
+        if imax && rhs.0.is_empty() {
+            return Ok(Self::default());
+        }
+        let mut result = rhs.clone();
+        for left in &self.0 {
+            if imax {
+                for right in &rhs.0 {
+                    result.insert(left.when_positive(*right), budget)?;
+                }
+            } else {
+                result.insert(*left, budget)?;
+            }
+        }
+        result.0.sort_unstable();
+        Ok(result)
+    }
+}
+
+pub struct Scope<'a> {
+    levels: &'a Levels,
+    substitution: HashMap<NameId, Normal>,
+    memo: HashMap<LevelId, Normal>,
+    sorts: HashMap<Normal, usize>,
+    budget: usize,
+}
+
+impl<'a> Scope<'a> {
+    pub fn new(levels: &'a Levels, params: &[NameId]) -> Result<Self, CheckError> {
+        if params.len() > u64::BITS as usize {
+            return Err(Unsupported("too many universe parameters"));
+        }
+        let arguments = (0..params.len()).map(|slot| Normal(vec![Atom::parameter(1 << slot)]));
+        Self::instantiate(levels, params, arguments)
+    }
+
+    fn instantiate(
+        levels: &'a Levels,
+        params: &[NameId],
+        arguments: impl ExactSizeIterator<Item = Normal>,
+    ) -> Result<Self, CheckError> {
+        if params.len() != arguments.len() {
+            return Err(Invalid("universe arity mismatch"));
+        }
+        let mut substitution = HashMap::new();
+        for (&name, argument) in params.iter().zip(arguments) {
+            if name == NameId(0) || substitution.insert(name, argument).is_some() {
+                return Err(Malformed("invalid universe parameter list"));
+            }
+        }
+        Ok(Self {
+            levels,
+            substitution,
+            memo: HashMap::new(),
+            sorts: HashMap::new(),
+            budget: 4_000_000,
+        })
+    }
+
+    fn normalize(&mut self, root: LevelId) -> Result<(), CheckError> {
+        let mut pending = vec![root];
+        while let Some(&id) = pending.last() {
+            if self.memo.contains_key(&id) {
+                pending.pop();
+                continue;
+            }
+            let result = if id == LevelId::ZERO {
+                Normal::default()
+            } else {
+                let node = self.levels.0[id.0 as usize - 1];
+                match node {
+                    Level::Param(name) => self
+                        .substitution
+                        .get(&name)
+                        .ok_or(Invalid("unbound universe parameter"))?
+                        .clone(),
+                    Level::Succ(child) => {
+                        let Some(value) = self.memo.get(&child) else {
+                            pending.push(child);
+                            continue;
+                        };
+                        value.successor(&mut self.budget)?
+                    }
+                    Level::Max(left, right) | Level::IMax(left, right) => {
+                        let Some(lhs) = self.memo.get(&left) else {
+                            pending.push(left);
+                            continue;
+                        };
+                        let Some(rhs) = self.memo.get(&right) else {
+                            pending.push(right);
+                            continue;
+                        };
+                        lhs.join(rhs, matches!(node, Level::IMax(..)), &mut self.budget)?
+                    }
+                }
+            };
+            self.budget = self.budget.checked_sub(result.0.len() + 1).ok_or(LIMIT)?;
+            self.memo.insert(id, result);
+            pending.pop();
+        }
+        Ok(())
+    }
+
+    pub fn sort(&mut self, id: LevelId) -> Result<usize, CheckError> {
+        if id == LevelId::ZERO {
+            return Ok(0);
+        }
+        self.normalize(id)?;
+        Ok(self.intern(self.memo[&id].clone()))
+    }
+
+    pub fn sort_type(&mut self, id: LevelId) -> Result<usize, CheckError> {
+        self.normalize(id)?;
+        let successor = self.memo[&id].successor(&mut self.budget)?;
+        Ok(self.intern(successor))
+    }
+
+    fn intern(&mut self, normal: Normal) -> usize {
+        if normal.0.is_empty() {
+            return 0;
+        }
+        let next = self.sorts.len() + 1;
+        *self.sorts.entry(normal).or_insert(next)
+    }
+}
