@@ -52,6 +52,7 @@ fn indexed_constructor() {
             params: if hidden { vec![1] } else { vec![2, 1] },
             ty: 0,
         },
+        target_names: [Some(1), Some(2)],
         rhs: None,
         params: 2,
         indices: 1,
@@ -140,12 +141,21 @@ fn indexed_elimination() {
         params: vec![2, 1],
         ty: rec,
     };
-    let checked = schema.check_rec(Terms(&|id| Ok(nodes[id as usize])), &signature, Some(rhs));
+    let base: Option<u32> = kani::any();
+    let suffixed: Option<u32> = kani::any();
+    let checked = schema.check_rec(
+        Terms(&|id| Ok(nodes[id as usize])),
+        &signature,
+        Some(rhs),
+        [base, suffixed],
+    );
+    let generated = base == Some(2) || (base == Some(1) && suffixed == Some(2));
     assert_eq!(
         checked.is_ok(),
-        major_index == 0 && result_index == 1 && rule_var == 0
+        generated && major_index == 0 && result_index == 1 && rule_var == 0
     );
-    kani::cover!(checked.is_ok());
+    kani::cover!(checked.is_ok() && base == Some(1));
+    kani::cover!(checked.is_ok() && base == Some(2));
     kani::cover!(checked.is_err());
 }
 

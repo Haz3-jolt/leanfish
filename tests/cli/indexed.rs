@@ -28,6 +28,23 @@ fn renamed_groups_and_computations() {
 }
 
 #[test]
+fn recursor_target_is_generated_from_the_family_universe() {
+    let collision = through(r#"{"inductive""#);
+    verdict(collision, "");
+    mutate(collision, "\"u_1\"", "\"fresh\"", "invalid");
+
+    let ordinary = collision.replace("\"u\"", "\"w\"");
+    verdict(&ordinary, "invalid");
+    mutate(&ordinary, "\"u_1\"", "\"u\"", "");
+    mutate(
+        collision,
+        r#""pre":0,"str":"u_1""#,
+        r#""pre":1,"str":"u_1""#,
+        "invalid",
+    );
+}
+
+#[test]
 fn constructor_index_universes_and_eliminator() {
     let group = through(r#"{"inductive""#);
     for (before, after) in [

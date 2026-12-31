@@ -38,6 +38,7 @@ pub struct Candidate {
     pub family: Signature,
     pub ctor: Signature,
     pub rec: Signature,
+    pub target_names: [Option<u32>; 2],
     pub params: u32,
     pub indices: u32,
     pub fields: u32,
@@ -148,7 +149,7 @@ impl Schema {
 impl Candidate {
     pub fn validate(&self, terms: Terms<'_>) -> Check<Eliminator> {
         let schema = self.derive(terms)?;
-        schema.check_rec(terms, &self.rec, self.rhs)?;
+        schema.check_rec(terms, &self.rec, self.rhs, self.target_names)?;
         Ok(Eliminator {
             family: self.family.name,
             rec: self.rec.name,
@@ -227,11 +228,23 @@ impl Candidate {
 }
 
 impl Schema {
-    fn check_rec(&self, terms: Terms<'_>, rec: &Signature, rhs: Option<u32>) -> Check<()> {
+    fn check_rec(
+        &self,
+        terms: Terms<'_>,
+        rec: &Signature,
+        rhs: Option<u32>,
+        [base, suffixed]: [Option<u32>; 2],
+    ) -> Check<()> {
         let &[target, source] = rec.params.as_slice() else {
             return Err(Invalid);
         };
         require(source == self.level && target != 0 && target != source)?;
+        let expected = if base == Some(self.level) {
+            suffixed
+        } else {
+            base
+        };
+        require(expected == Some(target))?;
         let tail = self.premises(terms, rec.ty, target, false)?;
         let ([at, major], conclusion) = terms.telescope(tail, false)?;
         require(terms.get(at)? == Var(3))?;

@@ -26,6 +26,9 @@ for message in '(kernel) application type mismatch' 'WrongIndex a A' \
 done
 leanexport Init.Prelude -- Eq > "$work/eq.ndjson"
 leanexport Indexed -- TraceAt > "$work/minimal.ndjson"
+leanexport Indexed -- Compass.Bearing > "$work/ordinary.ndjson"
+sed 's/"str":"u_1"/"str":"fresh"/' "$work/minimal.ndjson" > "$work/renamed-target.ndjson"
+sed 's/"str":"u"/"str":"u_1"/' "$work/ordinary.ndjson" > "$work/unneeded-suffix.ndjson"
 constructor_domains() {
     local carrier=$1 point=$2
     sed '$d' "$work/minimal.ndjson"
@@ -130,10 +133,10 @@ compare() {
         2) grep -q '^unsupported:' "$work/stderr" ;;
     esac
 }
-for input in eq minimal calls; do
+for input in eq minimal ordinary calls; do
     compare "$input" 0 0
 done
-for input in index rule constructor large swapped-universes bad-point bad-ctor-carrier bad-ctor-point; do
+for input in renamed-target unneeded-suffix index rule constructor large swapped-universes bad-point bad-ctor-carrier bad-ctor-point; do
     compare "$input" 1 1
 done
 compare ctor-carrier-conversion 0 2
