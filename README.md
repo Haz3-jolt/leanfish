@@ -1,6 +1,46 @@
-# Factoriet Lean
+# leanfish
 
 Build an independent proof checker for Lean 4 and compete in the [Lean Kernel Arena](https://arena.lean-lang.org/).
+
+## First working fragment
+
+`leanfish` reads Lean NDJSON **3.2.0** from stdin. It checks independent
+theorems over propositions, including `theorem propId (P : Prop) (h : P) : P := h`.
+It supports `Prop`, proposition variables, dependent products with simple
+domains, annotated lambdas and bound proof variables. This is polymorphism
+over propositions, not universe polymorphism. It does not check Mathlib yet.
+
+From the repository root on x86-64 Linux, use Rust 1.100.0 with Cargo,
+rustfmt and Clippy, Bash and the default Cargo target directory:
+
+```sh
+cargo build --release --locked
+target/release/leanfish < tests/fixtures/identity.ndjson
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked
+bash scripts/check-release.sh target/release/leanfish
+```
+
+Exit 0 is silent and requires at least one theorem and clean EOF. Exit 1
+reports `malformed:` (including read failures) or `invalid:` on stderr.
+Exit 2 reports `unsupported:`. The release script repeats the stdin integration
+suite against the supplied executable with its environment cleared and `PATH`
+empty. No Lean installation, solver or external verdict is used by the checker.
+See [fixture provenance](tests/fixtures/README.md) for optional regeneration.
+
+The first machine-checked result covers **only bounded context lookup and
+lifting**. For the separate proof check, with rustup and Cargo's bin directory
+on `PATH`:
+
+```sh
+cargo install kani-verifier --version 0.69.0 --locked
+kani setup
+bash scripts/check-proof.sh
+```
+
+See [the acceptance and proof boundary](docs/soundness.md) for the exact
+rules, assumptions, unsupported features and next dependent-application tests.
 
 ## Engineering objective
 
@@ -14,7 +54,7 @@ Implement the checker in Rust. Choose data structures and optimizations whose be
 
 Prove soundness of the optimized checker itself. For every input the implementation accepts, establish that its declarations satisfy the specified typing rules under the declared assumptions. Connect those rules to a consistency result and explicitly account for additional axioms. Every path to acceptance belongs in the proof, including cache reuse and specialized reductions.
 
-Track the scope of each theorem from the internal representation through parsing and the release executable. Document any trusted components and any gap between the code proved and the code shipped. The implementation has no verification claim yet.
+Track the scope of each theorem from the internal representation through parsing and the release executable. Document any trusted components and any gap between the code proved and the code shipped. End-to-end soundness remains unproved.
 
 ## Evidence for a release
 
