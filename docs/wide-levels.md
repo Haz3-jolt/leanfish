@@ -47,10 +47,13 @@ identity and the 100-slot distribution of `imax (max u63 u65) (max u64 u99)`.
 Both reject seven theorem mismatches or unbound parameters. A separate
 100-slot identity definition checks with the distributed codomain; both
 reject replacing `imax` with `max` there. Lean accepts 129 slots;
-Rust declines. Referencing the same theorem with identity arguments succeeds
-in Lean, while swapping slots 64 and 65 fails. Both references decline here
-before constant lookup. The Rust unit test checks the two corresponding
-substitutions internally against explicit level expressions.
+Rust declines. Before checked constant lookup, both references declined.
+
+With checked constants, both checkers accept the 100-slot theorem reference
+with identity arguments and reject swapping slots 64 and 65. This brings the
+Rust totals to 4 acceptances, 9 rejections and 1 decline. The Rust unit test
+compares the corresponding substitutions through `Scope::with_arguments`
+against explicit level expressions.
 
 Separately, both accepted the frozen `good/perf/level-max-imax.ndjson`
 definition and rejected the first `imax` → `max` mutation with a type mismatch.

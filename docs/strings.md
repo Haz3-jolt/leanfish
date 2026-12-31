@@ -31,8 +31,8 @@ safe** `String` and `ByteArray` identities in the current declaration prefix,
 with the distinguished prelude definitions, not just well-formed references
 or declarations with those names. Before using the UTF-8 payload as a
 projection result, also check the projection's identity, type and semantics
-against that same prelude. Base `f12a9b2ba103` checks safe definitions but
-does not establish these identities. `checked_definitions_do_not_authorize_literals`
+against that same prelude. Base `7a013c839447` checks references to prior
+declarations but does not establish these identities. `checked_definitions_do_not_authorize_literals`
 checks that defining either name as `Prop : Type` succeeds and that the
 corresponding literal still declines.
 
@@ -60,16 +60,16 @@ Lean 4.38.0-rc1 accepts `ForgedStrings.lean` in a `prelude` module: unsafe
 aliases of `False` under the two literal type names allow literal proofs of
 `False`. `--export-unsafe` and explicit roots retain the aliases. This is
 why Lean acceptance is not authorization. On this base the complete valid
-and forged streams both decline at `const` (records 19 and 9 respectively),
+and forged streams both decline at `inductive` (records 60 and 17 respectively),
 before the literal. The isolated tests exercise the gate directly.
 
 ## Frozen comparison
 
-Local locked release stdin replay against `f12a9b2ba103` on the `cb9adefe`
-public archive: identical outcomes, 28/258 valid accepted, 19/235 invalid
-rejected (15 invalid, 4 malformed), 446 declines, no wrong answers, losses
+Local locked release stdin replay against `7a013c839447` on the `cb9adefe`
+public archive: identical outcomes, 31/258 valid accepted, 42/235 invalid
+rejected (21 invalid, 21 malformed), 420 declines, no wrong answers, losses
 or errors. **No fully checked gain.** The three renovation streams stop at
-`const` on record 19; `bad-prelude/unsafe-string-false` stops on record 10.
+`inductive` on record 60; `bad-prelude/unsafe-string-false` stops on record 19.
 With each literal isolated after identity:
 
 | Case | Payloads | Result |
@@ -80,5 +80,5 @@ With each literal isolated after identity:
 | `unsafe-string-false` | `x` | Declines without checked prelude |
 
 The mounted archive omits Mathlib. Record 11210 (`strVal`, as reported)
-was not replayed locally. Independent paired public and full Mathlib results
-on the integrated draft, CI and review remain pending.
+was not replayed locally. Each refreshed draft requires independent paired
+public and full Mathlib results, CI and review for that exact revision.

@@ -1,5 +1,5 @@
 use super::*;
-use crate::term::Arena;
+use crate::term::model_expr_id as id;
 
 #[kani::proof]
 fn fresh_index() {
@@ -94,8 +94,6 @@ impl Conversion for Model {
 #[kani::proof]
 #[kani::unwind(2)]
 fn typed_expansion() {
-    let mut arena = Arena::default();
-    let mut id = |index| arena.push(index, Expr::BVar(0)).unwrap();
     let mut ctx = Model {
         lambda: id(0),
         neutral: id(1),

@@ -1,5 +1,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
+bash scripts/test-kani-concurrency.sh
+source scripts/kani-lock.sh
 sysroot=$(rustc --print sysroot)
 (
     work=$(mktemp -d)
