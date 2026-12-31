@@ -27,9 +27,10 @@ context. `Sort u` has universe `succ u`; a variable of type `Sort u` has
 universe `u`. Restore the original context and fold the domain universes
 from innermost to outermost into the body's universe with `imax`. Look up
 normal forms by scope-local ID; never compare IDs as heights. The existing
-normalization limits apply. Only a product-domain decline restarts the whole
-definition under the [scoped product rules](products.md). An application in
-a type encountered first still declines.
+normalization limits apply. A product-domain decline or a later decline after
+a proposition-arrow binder can restart the whole definition under the
+[scoped product rules](products.md). An application in a type encountered
+first still declines.
 
 The shared name set contains only checked declarations. A duplicate, read
 failure, invalid later declaration, malformed or unsupported suffix stops the

@@ -1,8 +1,11 @@
 # Scoped product domains (LEAN-22)
 
-On `product::DOMAIN` only, `check_theorem` or `check_definition` restarts both walks in
-`src/kernel/product.rs` with an empty context and fresh level scope. The
-simple walker still owns all other decisions. A product type cannot fit a
+When the [format profile](export31.md) permits it, `check_declaration` restarts
+both walks on `product::DOMAIN` or a later `Unsupported` after a product binder.
+`arrow_binder_then_quantified_argument` exercises a `P → P` binder followed
+by an ignored quantified argument: the argument still has to be a proposition,
+not a product ending in a proof. The retry in `src/kernel/product.rs` starts
+with an empty context and fresh level scope. A product type cannot fit a
 single `BinderType::Var` or `Sort`. Instead, intern syntax with normalized
 sort IDs per declaration. Equal IDs mean identical syntax modulo binder
 names, binder info and level normalization. They **never** cache typing:

@@ -1,22 +1,24 @@
-use super::{Declarations, check_domain, check_simple_domain, infer, type_head, type_universe};
+use super::{
+    Declarations, Simple, check_domain, check_simple_domain, infer, type_head, type_universe,
+};
 use crate::CheckError::{self, Invalid};
 use crate::context::{BinderType, LocalContext};
 use crate::level::Scope;
 use crate::term::{Arena, Expr, ExprId, Theorem};
 
-pub fn check_definition(
+pub(super) fn check_definition(
     arena: &Arena,
     declaration: &Theorem,
-    declarations: &Declarations,
+    simple: &mut Simple,
 ) -> Result<(), CheckError> {
     let mut scope = Scope::new(&arena.levels, &declaration.params)?;
-    let declared = signature(arena, declaration.ty, &mut scope, declarations)?;
+    let declared = signature(arena, declaration.ty, &mut scope, simple)?;
     let inferred = infer::<true>(
         arena,
         declaration.value,
         LocalContext::new(),
         &mut scope,
-        declarations,
+        simple,
     )?;
     compare(&declared, &inferred)
 }
@@ -25,15 +27,15 @@ pub(super) fn signature(
     arena: &Arena,
     mut ty: ExprId,
     scope: &mut Scope,
-    declarations: &Declarations,
+    simple: &mut Simple,
 ) -> Result<LocalContext, CheckError> {
     let mut declared = LocalContext::new();
     while let Expr::Pi { domain, body } = *arena.get(ty) {
-        let binder = check_domain(arena, &mut declared, domain, scope, declarations)?;
+        let binder = simple.binder(arena, &mut declared, domain, scope)?;
         declared.push(binder);
         ty = body;
     }
-    let result = check_domain(arena, &mut declared, ty, scope, declarations)?;
+    let result = check_domain(arena, &mut declared, ty, scope, simple.declarations)?;
     declared.push(result);
     Ok(declared)
 }

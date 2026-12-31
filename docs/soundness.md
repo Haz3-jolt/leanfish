@@ -2,15 +2,19 @@
 
 **Target, not a proved theorem:** exit 0 implies a completely decoded stream
 and a derivation for every declaration, in its actual context, with no imported
-axioms. Only the bounded lookup, application, parameter pairing, level and
-prefix lemmas below, the [definition lemmas](definitions.md),
-[scoped product steps](products.md) and the [inductive telescope
+axioms. Only the [bounded export profile checks](export31.md), the bounded
+lookup, application, parameter pairing, level and prefix lemmas below,
+the [definition lemmas](definitions.md), [scoped product steps](products.md)
+and the [inductive telescope
 lemma](inductives.md) are machine-checked.
+Separate bounded proofs cover [recursive fields](recursive.md) in the
+standalone example and [function eta](eta.md) in the test/Kani-only module.
+Neither extends release acceptance.
 The rest of this document describes the implementation and its test obligations.
 
 ## From bytes to declarations
 
-The input profile is a subset of the Lean Language Reference, §28.1, *Lean
+The main input profile is a subset of the Lean Language Reference, §28.1, *Lean
 Export Format*, NDJSON 3.2.0. The [fixture](../tests/fixtures/README.md) pins
 the exporter. Its distribution includes `LeanExport/Basic.lean`,
 `LeanExport/Scan/Writer.lean` and `LeanExport/Parse.lean` under `src/lean`.
@@ -23,7 +27,8 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    line and even EOF; `read_error_after_valid` injects an error after each kind of declaration.
 2. `Line` and `Object` require the supported object shapes, not positional
    arrays, with no duplicate, missing or extra fields. The first and only
-   `meta` header must contain `format.version` equal to `3.2.0`, string
+   `meta` header must contain `format.version` equal to `3.2.0` or
+   [exactly `3.1.0` with a narrower record set](export31.md), string
    `lean.version`, `lean.githash`, `exporter.name` and `exporter.version`.
    The provenance strings are not evidence for acceptance.
 3. Table indices and de Bruijn indices must fit `u32` (losslessly convertible
@@ -48,8 +53,8 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    `levelParams` lists distinct non-anonymous names and `all` contains
    exactly the declaration's own name.
    `check_export` rejects repeated canonical names across both kinds. It adds
-   a declaration to the shared environment **only after** `check_theorem` or
-   `check_definition` succeeds. Metadata,
+   a declaration to the shared environment **only after** `check_declaration`
+   succeeds for the corresponding theorem or definition judgment. Metadata,
    names and expressions never count as declarations. Success requires clean
    EOF and a nonempty declaration set. Any error propagates immediately;
    there is no second route to exit 0. Tests include multiple theorems, an
@@ -97,7 +102,8 @@ and differential results across the 64-bit boundary.
 ## Checked constant references (LEAN-12)
 
 `const` contains exactly a non-anonymous name and a list `us`. The decoder
-checks table references even in unused syntax. Declaration order is checked
+checks table references even in unused syntax. The 3.1.0 profile declines
+constants after these checks. In 3.2.0, declaration order is checked
 at **use**: allocating syntax does not introduce a declaration. In `infer`,
 the current declaration and all later ones are absent from the environment.
 Only checked theorems and safe definitions are available, never an axiom,
@@ -130,7 +136,7 @@ exercise mixed declarations, non-propositional signatures and type positions.
 AC-1: Check differential and adversarial cases, complete streams and bounded
 implementation obligations. Test: `cargo test --locked --workspace && bash scripts/check-proof.sh`
 
-AC-2: Replay all public cases against `74fd6f0b068da805deb7e387ddc551c0035cd406`
+AC-2: Replay all public cases against `3357e9e31cf776a44a87d69b80680e2bfba63657`
 as `BASE` and the release candidate as `HEAD` (executables as in the paired
 replay section). This baseline includes wide universes, scoped products, safe definitions and inductive
 structural validation, including the rejections of tutorials 047–049. Require a valid
@@ -141,13 +147,18 @@ self, arity and scope errors. Test: `bash scripts/check-release.sh target/releas
 
 ## Typing rules in `src/kernel.rs`
 
-The rules below describe `check_simple`. Only a product-domain decline from
+The rules below describe `check_simple`. A product-domain decline from
 this walk or [simple definition typing](definitions.md) restarts the entire
-judgment under the [scoped product rules](products.md).
-That path does not reuse the prefix cache or a partial typing result.
+judgment under the [scoped product rules](products.md). `Simple::binder`
+remembers a product domain even when the compact proposition-arrow rule
+succeeds, so a later decline also triggers the restart. Neither successful
+checks nor invalid judgments are retried.
+For [polymorphic 3.1.0 declarations](export31.md), the simple walk's
+decline is final: the retry could introduce an incompatible implicit `imax`.
+The scoped retry does not reuse the prefix cache or a partial typing result.
 It validates constant lookups and universe arguments but declines rather than
-interning a constant. A general product used as a theorem term, not a binder
-domain, does not trigger this fallback.
+interning a constant. A product used only as a theorem term does not by
+itself trigger this fallback.
 
 Contexts list binder types oldest first; `#0` is the newest variable. A
 stored type is relative to the context **before** its binder. The context is
@@ -309,7 +320,7 @@ five for application, three each for `guarded_level_rules`,
 for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
 The five [scoped product harnesses](products.md) have fifteen covers in total.
 The two eta harnesses have seven covers and the two recursive-field
-harnesses have three.
+harnesses have three. The two [export profile harnesses](export31.md) have five.
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
@@ -419,8 +430,8 @@ See [inductive structure and its bounded telescope proof](inductives.md) for
 additional checks on the decline path; no group is registered or accepted.
 `bad_references` mutates these fields independently. A decline does not imply
 that non-reference fields, group semantics or typing were validated. Unknown
-record shapes are malformed. There is no support
-yet for general term substitution, reduction or general
+record shapes in 3.2.0 are malformed; out-of-profile 3.1.0 tags decline.
+There is no support yet for general term substitution, reduction or general
 definitional equality.
 The [typed function eta step](eta.md) is a tested prerequisite, not a
 release conversion path.

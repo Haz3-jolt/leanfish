@@ -111,33 +111,69 @@ impl PrefixCache {
     }
 }
 
-pub fn check_definition(
-    arena: &Arena,
-    declaration: &Theorem,
-    declarations: &Declarations,
-) -> Result<(), CheckError> {
-    match definition::check_definition(arena, declaration, declarations) {
-        Err(product::DOMAIN) => product::check(arena, declaration, declarations, false),
-        result => result,
+pub(super) enum Judgment<'a> {
+    Theorem(&'a mut PrefixCache),
+    Definition,
+}
+
+struct Simple<'a> {
+    declarations: &'a Declarations,
+    allows_scoped_products: bool,
+    saw_product_domain: bool,
+}
+
+impl<'a> Simple<'a> {
+    fn new(declarations: &'a Declarations, allows_scoped_products: bool) -> Self {
+        Self {
+            declarations,
+            allows_scoped_products,
+            saw_product_domain: false,
+        }
+    }
+
+    fn binder(
+        &mut self,
+        arena: &Arena,
+        context: &mut LocalContext,
+        domain: ExprId,
+        scope: &mut Scope,
+    ) -> Result<BinderType, CheckError> {
+        if matches!(arena.get(domain), Expr::Pi { .. }) {
+            if !self.allows_scoped_products {
+                return Err(product::DOMAIN);
+            }
+            self.saw_product_domain = true;
+        }
+        check_domain(arena, context, domain, scope, self.declarations)
     }
 }
 
-pub fn check_theorem(
+pub(super) fn check_declaration(
     arena: &Arena,
-    theorem: &Theorem,
+    declaration: &Theorem,
     declarations: &Declarations,
-    cache: &mut PrefixCache,
+    judgment: Judgment,
+    allows_scoped_products: bool,
 ) -> Result<(), CheckError> {
-    match check_simple(arena, theorem, declarations, cache) {
-        Err(product::DOMAIN) => product::check(arena, theorem, declarations, true),
-        result => result,
+    let mut simple = Simple::new(declarations, allows_scoped_products);
+    let theorem = matches!(judgment, Judgment::Theorem(_));
+    let result = match judgment {
+        Judgment::Theorem(cache) => check_simple(arena, declaration, &mut simple, cache),
+        Judgment::Definition => definition::check_definition(arena, declaration, &mut simple),
+    };
+    if allows_scoped_products
+        && let Err(Unsupported(_)) = result
+        && (result == Err(product::DOMAIN) || simple.saw_product_domain)
+    {
+        return product::check(arena, declaration, declarations, theorem);
     }
+    result
 }
 
 fn check_simple(
     arena: &Arena,
     theorem: &Theorem,
-    declarations: &Declarations,
+    simple: &mut Simple,
     cache: &mut PrefixCache,
 ) -> Result<(), CheckError> {
     let mut scope = Scope::new(&arena.levels, &theorem.params)?;
@@ -160,7 +196,7 @@ fn check_simple(
             prefix += 1;
         } else {
             let context = local.get_or_insert_with(|| cache.replay(prefix));
-            let binder = check_domain(arena, context, *domain, &mut scope, declarations)?;
+            let binder = simple.binder(arena, context, *domain, &mut scope)?;
             context.push(binder);
         }
         ty = *body;
@@ -176,8 +212,8 @@ fn check_simple(
         return check_variable_tail(&cache.rows[..prefix], *goal, *proof);
     }
     let mut context = local.unwrap_or_else(|| cache.replay(prefix));
-    let expected = check_prop(arena, ty, &mut context, &mut scope, declarations)?;
-    if infer::<false>(arena, value, context, &mut scope, declarations)? != expected {
+    let expected = check_prop(arena, ty, &mut context, &mut scope, simple)?;
+    if infer::<false>(arena, value, context, &mut scope, simple)? != expected {
         return Err(Invalid("proof type mismatch"));
     }
     Ok(())
@@ -373,13 +409,13 @@ fn check_prop(
     mut ty: ExprId,
     context: &mut LocalContext,
     scope: &mut Scope,
-    declarations: &Declarations,
+    simple: &mut Simple,
 ) -> Result<Vec<BinderType>, CheckError> {
     let prefix = context.len();
     loop {
-        match *type_head(arena, ty, scope, declarations)? {
+        match *type_head(arena, ty, scope, simple.declarations)? {
             Expr::Pi { domain, body } => {
-                let binder = check_domain(arena, context, domain, scope, declarations)?;
+                let binder = simple.binder(arena, context, domain, scope)?;
                 context.push(binder);
                 ty = body;
             }
@@ -409,7 +445,7 @@ fn infer<const PRODUCT_VALUES: bool>(
     mut value: ExprId,
     mut context: LocalContext,
     scope: &mut Scope,
-    declarations: &Declarations,
+    simple: &mut Simple,
 ) -> Result<Vec<BinderType>, CheckError> {
     enum Frame {
         Lambda,
@@ -421,7 +457,7 @@ fn infer<const PRODUCT_VALUES: bool>(
         let mut replacement = None;
         let mut ty = match *arena.get(value) {
             Expr::Lam { domain, body } => {
-                let binder = check_domain(arena, &mut context, domain, scope, declarations)?;
+                let binder = simple.binder(arena, &mut context, domain, scope)?;
                 context.push(binder);
                 pending.push(Frame::Lambda);
                 value = body;
@@ -440,19 +476,27 @@ fn infer<const PRODUCT_VALUES: bool>(
             }
             Expr::Const { name, ref levels } => {
                 let mut signature =
-                    with_constant(declarations, name, levels, scope, |ty, instance| {
-                        definition::signature(arena, ty, instance, declarations)
+                    with_constant(simple.declarations, name, levels, scope, |ty, instance| {
+                        definition::signature(arena, ty, instance, simple)
                     })?;
                 signature.reverse();
                 signature
             }
             Expr::Pi { .. } if PRODUCT_VALUES => {
-                let sort =
-                    definition::product_sort(arena, value, &mut context, scope, declarations)?;
+                let sort = definition::product_sort(
+                    arena,
+                    value,
+                    &mut context,
+                    scope,
+                    simple.declarations,
+                )?;
                 vec![BinderType::Sort(sort)]
             }
             Expr::Pi { .. } => {
-                let arrow = check_domain(arena, &mut context, value, scope, declarations);
+                if !simple.allows_scoped_products {
+                    return Err(Unsupported("product as a term"));
+                }
+                let arrow = check_domain(arena, &mut context, value, scope, simple.declarations);
                 replacement = Some(match arrow {
                     Err(product::DOMAIN) => return Err(Unsupported("product as a term")),
                     result => result?,
@@ -502,6 +546,15 @@ fn infer<const PRODUCT_VALUES: bool>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn check_theorem(
+        arena: &Arena,
+        theorem: &Theorem,
+        declarations: &Declarations,
+        cache: &mut PrefixCache,
+    ) -> Result<(), CheckError> {
+        check_declaration(arena, theorem, declarations, Judgment::Theorem(cache), true)
+    }
 
     #[test]
     fn shared_domains_checked_once() {
@@ -769,19 +822,20 @@ mod tests {
     fn separate(arena: &Arena, theorem: &Theorem) -> Result<(), CheckError> {
         let mut scope = Scope::new(&arena.levels, &theorem.params)?;
         let declarations = Declarations::new();
+        let mut simple = Simple::new(&declarations, true);
         let expected = check_prop(
             arena,
             theorem.ty,
             &mut LocalContext::new(),
             &mut scope,
-            &declarations,
+            &mut simple,
         )?;
         if infer::<false>(
             arena,
             theorem.value,
             LocalContext::new(),
             &mut scope,
-            &declarations,
+            &mut simple,
         )? != expected
         {
             return Err(Invalid("proof type mismatch"));
@@ -838,7 +892,12 @@ mod tests {
                     value,
                 };
                 assert_eq!(
-                    check_simple(&terms.arena, &theorem, &Declarations::new(), &mut cache),
+                    check_simple(
+                        &terms.arena,
+                        &theorem,
+                        &mut Simple::new(&Declarations::new(), true),
+                        &mut cache
+                    ),
                     separate(&terms.arena, &theorem),
                     "{theorem:?}"
                 );
