@@ -112,10 +112,10 @@ negative Lean source and runs the focused Rust tests and release binaries.
 Lean rejects the negative declaration, so its stdin case is **synthetic**:
 replace `A → Branch A` with `Branch A → A` in the constructor only.
 
-R-503 local locked-release replay, **not** the published draft comparison:
+R-557 local locked-release replay, **not** the published draft comparison:
 
-* Base: `de714fd3c34bfc644faa40b6a7260a2e9f0c1d8d` (`origin/main`).
-* Candidate: `8eeefab0e9805aaacdf59829308aae66d6afd330` (provider merge,
+* Base: `3357e9e31cf776a44a87d69b80680e2bfba63657` (`origin/main`).
+* Candidate: `72d6c16c62df1ad8bd5182ecc36a7551ac259c58` (provider merge,
   with the base as its second parent). The probe is candidate-only.
 
 | Input | Lean 4.38.0-rc1 `leanchecker --from-export` | Release probe | Production stdin, both |
@@ -157,9 +157,20 @@ many universe parameters`. Both local binaries now accept it and
 `bad/bugs/open-term-cache-context` (exit 1, `invalid: product type mismatch`),
 matching Lean's decisions. These are retained decisions, not gains.
 
-P-2595 retained all 50 decisions, but its base predates export 3.1. P-2722
-paired `de714fd3c34b` with `ed06aedeb0f4`, which lacks that ancestor. Neither
-report establishes freshness for the next published head.
+P-3092 retained all 50 decisions and both sides declined full Mathlib at
+expression decoding. The measured head `3652c08400c0640fd114cc01079c9056a032a1eb`
+and the base above had merge base `de714fd3c34b`. The head lacked the Kani
+lock, so P-3092 is historical only. The provider merge retains the base's
+setup and concurrency tests and adds only the two occurrence harnesses to
+its proof script. Check the provider checkout before publication:
+
+```bash
+set -euo pipefail
+git merge-base --is-ancestor origin/main HEAD
+git diff --exit-code origin/main HEAD -- scripts/kani-lock.sh scripts/setup-kani.sh \
+    scripts/test-kani-concurrency.sh scripts/test-kani-setup.sh
+bash scripts/test-kani-setup.sh
+```
 
 In a clean, full checkout of the published head with both remote-tracking
 refs refreshed, use the report's full SHAs. The script checks the refs,
@@ -178,8 +189,17 @@ on the draft. Require both for that exact pair, plus CI (including
 and independent review on the published head. Record each
 suite's decisions, declines, omissions, newly fully checked declarations and
 complete decision gains separately. Require zero wrong or lost decisions and
-zero execution errors. Refresh both refs again at review and repeat the
-comparisons if either revision moves.
+zero execution errors. At review, refresh both refs again and check the
+reported pair without substituting the local provider merge. If any check
+fails, refresh the draft and repeat the comparisons.
+
+```bash
+set -euo pipefail
+test "$BASE_SHA" = "$(git rev-parse origin/main)"
+test "$HEAD_SHA" = "$(git rev-parse origin/factory/lean-35)"
+test "$HEAD_SHA" = "$(git rev-parse HEAD)"
+git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA"
+```
 
 ### Original direct-recursion replay (LEAN-18)
 
