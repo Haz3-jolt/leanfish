@@ -72,12 +72,16 @@ export LEAN_PATH=target
 lean -R tests/fixtures -o target/NestedAux.olean tests/fixtures/NestedAux.lean
 leanexport NestedAux -- Rose Chain > target/nested-aux.ndjson
 leanchecker --from-export target/nested-aux.ndjson
-lean -R tests/fixtures tests/fixtures/BadNestedAux.lean  # expected exit 1
+status=0
+lean -R tests/fixtures tests/fixtures/BadNestedAux.lean > target/bad-nested.log 2>&1 || status=$?
+test "$status" = 1 || exit 1
+grep -F "reserved prefix '_nested'" target/bad-nested.log || exit 1
+grep -F "declaration type mismatch, 'captured'" target/bad-nested.log || exit 1
 cargo test --locked --test nested_aux
 cargo test --locked --test cli inductives
 cargo build --release --locked
 bin=${CARGO_TARGET_DIR:-target}/release/leanfish
-"$bin" < target/nested-aux.ndjson  # expected exit 2 on 8dbedd9c
+"$bin" < target/nested-aux.ndjson  # expected exit 2: unsupported expression
 ```
 
 Lean accepted the positive source and replay. `Rose.rec_1` has major premise
@@ -133,15 +137,6 @@ for file in good/other/nested-{binder-index,pi-arg-nested,via-second-mutual}.ndj
 done
 ```
 
-For paired measurements, record the published base and head commits and
-use locked release binaries built from those exact revisions. Reject a
-divergent pair before replay:
-
-```sh
-git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA" || exit 1
-python3 scripts/check-arena.py "$archive" "$BASE_BIN" "$HEAD_BIN"
-```
-
 | Unmodified case | Lean default kernel | Locked release stdin, first `const` |
 | --- | --- | --- |
 | `good/other/nested-binder-index` | accept 0 | unsupported: expression 2, line 7 |
@@ -149,23 +144,57 @@ python3 scripts/check-arena.py "$archive" "$BASE_BIN" "$HEAD_BIN"
 | `good/other/nested-via-second-mutual` | accept 0 | unsupported: expression 2, line 14 |
 | `bad/bugs/nested-name-capture` | reject 1, `boom` type mismatch | unsupported: expression 2, line 115 |
 
-Factory merge `8f3f3212` includes base `8dbedd9c` and retains both the eta
-and auxiliary proof harnesses. Local replay of `8dbedd9c` versus the
-refreshed worktree left all 493 public outcomes unchanged
-(28 good accepted, 15 bad invalid, 4 bad malformed, 446 declined). No wrong
-or lost decisions, timeouts or execution errors observed. First declines:
-436 expressions, six binder domains, two format versions, one axiom and
-one universe parameter limit. **Zero new fully checked
-declarations and zero whole-file gains.** No production code changed.
 `Decoder::next_record` stops before these groups; even past that boundary,
 `Inductive::check_structure` checks references but declines nested recursors.
 Neither result exercised specialization.
 
 Per LEAN-44 board P-1161/P-1348, the checked adapters above, independent
 nested recursor construction and validation, and integration with the single
-checked environment remain outstanding. P-1509 compared divergent tips
-(`ed0932c5` and `5691db73`), not this integration. Per P-1690, Factory must
-obtain independent paired cb9adefe and full Mathlib results on the published
-integrated head, including per-input gains, losses, wrong decisions, first
-declines, timeouts and errors. Neither the historical pair nor local replay
-replaces those results, CI and independent review on the same head.
+checked environment remain outstanding.
+
+## Paired verification
+
+P-1954 compared divergent tips: `50868cc6` lacked the product-domain
+checker in `2181d3ce` and declined both cases below with `product as a
+binder domain`. Factory merge `ed1029e5` includes both parents and retains
+the product, eta and auxiliary proof gates. Local locked release replay:
+
+| Frozen input | Lean default kernel | `2181d3ce` and `ed1029e5` (each) |
+| --- | --- | --- |
+| `bad/bugs/open-term-cache-context.ndjson` | reject 1, application type mismatch | invalid 1, product type mismatch |
+| `good/tutorial/029_defEqLambda.ndjson` | accept 0 | accept 0 |
+
+All 493 public outcomes matched the integrated base: 29 accepted, 16 invalid,
+4 malformed and 444 declined (439 expressions, two format versions, one
+axiom, one universe parameter limit and one product requiring conversion).
+No wrong or lost decisions, crashes, timeouts or execution errors. **Zero
+new fully checked declarations and zero whole-file gains**: production
+sources are unchanged from the base. The two decisions belong to LEAN-22.
+
+For independent replay, pin the full base and **published** C-34 head SHAs
+from Factory, not the local merge. Use fresh remote-tracking refs and locked
+release binaries built from those exact revisions. Check both controls on
+each arm: a pair of declines would not count as a loss in `check-arena.py`.
+
+```sh
+test "$(git rev-parse origin/main)" = "$BASE_SHA" || exit 1
+test "$(git rev-parse origin/factory/lean-44)" = "$HEAD_SHA" || exit 1
+git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA" || exit 1
+mkdir -p target || exit 1
+tar -xOzf "$archive" bad/bugs/open-term-cache-context.ndjson > target/cache.ndjson || exit 1
+tar -xOzf "$archive" good/tutorial/029_defEqLambda.ndjson > target/lambda.ndjson || exit 1
+for bin in "$BASE_BIN" "$HEAD_BIN"; do
+  status=0
+  "$bin" < target/cache.ndjson 2> target/cache.err || status=$?
+  test "$status" = 1 || exit 1
+  grep -q '^invalid:' target/cache.err || exit 1
+  "$bin" < target/lambda.ndjson || exit 1
+done
+python3 scripts/check-arena.py "$archive" "$BASE_BIN" "$HEAD_BIN"
+```
+
+Per P-2097, record both full SHAs, per-input changes, first declines and
+errors on the LEAN-44 board. Local checks do not cover full Mathlib. Keep
+AC-15/17 open until the independent 493-case and full Mathlib pair has no
+lost or wrong decisions, crashes, timeouts or execution errors, and CI, all
+proofs and independent review pass on that same published head.
