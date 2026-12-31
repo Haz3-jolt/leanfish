@@ -81,7 +81,12 @@ cargo test --locked --test nested_aux
 cargo test --locked --test cli inductives
 cargo build --release --locked
 bin=${CARGO_TARGET_DIR:-target}/release/leanfish
-"$bin" < target/nested-aux.ndjson  # expected exit 2: unsupported expression
+check_decline() {
+  status=0
+  "$bin" < "$1" 2> target/decline.log || status=$?
+  test "$status" = 2 && grep -Fx "unsupported: $2" target/decline.log
+}
+check_decline target/nested-aux.ndjson 'nested inductive recursors' || exit 1
 ```
 
 Lean accepted the positive source and replay. `Rose.rec_1` has major premise
@@ -91,7 +96,8 @@ constructor is `Π α : Type, Rose α → Aux α`. `Chain.rec_1` has major premi
 `Probe α (fun i => Chain α i)`. Under the `step` index, the lambda's domain
 is `#1` and its body is `Chain #2 #0`; without the index these become `#0`
 and `Chain #1 #0`. Tests check both representations, not just a round trip.
-The release checker stopped at the first `const` (line 10).
+The release checker reaches the nested inductive recursor boundary on this
+export. It does not run the isolated transformation.
 
 Lean rejected the literal `_nested` declaration as reserved, and separately
 rejected `captured` at kernel `addDecl`: `Lookalike.Parcel_1 (Rose Unit)`
@@ -126,33 +132,52 @@ semantics or end-to-end soundness.
 
 ## Frozen replay and integration
 
+Using `bin` and `check_decline` from the isolated replay, check the first
+diagnostic as well as the exit status. These observations are for the locked
+release on `d3372ab0ffbe` (P-4888) and the local refresh `e4829d5915c4`
+against `b37515c42d91` (R-827), not requirements to keep declining forever.
+
 ```sh
 archive=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
 for file in good/other/nested-{binder-index,pi-arg-nested,via-second-mutual}.ndjson \
             bad/bugs/nested-name-capture.ndjson; do
   tar -xOzf "$archive" "$file" > target/replay.ndjson || exit 1
   echo "$file"
-  leanchecker --from-export target/replay.ndjson || echo "Lean exit $?"
-  "$bin" < target/replay.ndjson || echo "leanfish exit $?"
+  status=0
+  leanchecker --from-export target/replay.ndjson || status=$?
+  case "$file" in
+    good/*) test "$status" = 0 || exit 1 ;;
+    bad/*) test "$status" = 1 || exit 1 ;;
+  esac
+  reason='structure shape'
+  if [[ $file == */nested-via-second-mutual.ndjson ]]; then reason='group size'; fi
+  check_decline target/replay.ndjson "$reason" || exit 1
 done
 ```
 
-| Unmodified case | Lean default kernel | Locked release stdin, first `const` |
+| Unmodified case | Lean default kernel | Locked release stdin (exit 2) |
 | --- | --- | --- |
-| `good/other/nested-binder-index` | accept 0 | unsupported: expression 2, line 7 |
-| `good/other/nested-pi-arg-nested` | accept 0 | unsupported: expression 2, line 19 |
-| `good/other/nested-via-second-mutual` | accept 0 | unsupported: expression 2, line 14 |
-| `bad/bugs/nested-name-capture` | reject 1, `boom` type mismatch | unsupported: expression 2, line 115 |
+| `good/other/nested-binder-index` | accept 0 | unsupported: structure shape |
+| `good/other/nested-pi-arg-nested` | accept 0 | unsupported: structure shape |
+| `good/other/nested-via-second-mutual` | accept 0 | unsupported: group size |
+| `bad/bugs/nested-name-capture` | reject 1, `boom` type mismatch | unsupported: structure shape |
 
-`Decoder::next_record` stops before these groups; even past that boundary,
-`Inductive::check_structure` checks references but declines nested recursors.
-Neither result exercised specialization.
+All four exports stop at earlier inductive checks. None exercises
+specialization or yields a whole-file decision.
 
 Per LEAN-44 board P-1161/P-1348, the checked adapters above, independent
 nested recursor construction and validation, and integration with the single
 checked environment remain outstanding.
 
 ## Paired verification
+
+For C-34 at `d3372ab0ffbe7c755ab569e8701ae9bfe378eed3`, Factory event
+15095 recorded passing checks after E-917 reported pending CI (event 15032).
+The workflow ran formatting, strict Clippy, locked tests, the release build,
+structure and release checks, and `bash scripts/test-kani-setup.sh` for the
+full proof suite. E-995 records the arbiter's resolution. P-4825 measured
+77 correct decisions, 416 declines and no changes against `dfda29fef86c`;
+full Mathlib still declined. These results do **not** cover a refreshed head.
 
 P-1954 compared divergent tips: `50868cc6` lacked the product-domain
 checker in `2181d3ce` and declined both product controls. P-2315 repeated
