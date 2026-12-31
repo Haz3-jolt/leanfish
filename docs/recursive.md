@@ -63,7 +63,7 @@ No `src/` code calls it. Success means the input fits the checked schema,
 not that a theorem was proved. It does not install constants, perform
 reduction, or supply a second declaration environment. The driver retains
 only a duplicate-name set and the latest checked family for its folds.
-It shares the field classifier, binder operations and eliminator derivation in
+It shares the direct field classifier, binder operations and direct eliminator derivation in
 `src/export/recursive/` with production, but not its decoder or fold templates.
 
 ## Checked schema
@@ -76,19 +76,19 @@ but ignored when comparing terms. No input metadata chooses a reduction.
 * One safe family in `Type` or `Type u`, with zero to two type parameters
   in that same universe. Infer their count from the telescope. Check each
   constructor's parameter prefix and require the exact family applied to
-  those variables in order as its result. A field can only be a type
-  parameter's element or that same fully applied family. Require at least
-  one direct recursive field. This whitelist suffices for strict positivity;
-  it is not a general positivity algorithm. In particular a direct occurrence
-  in a function domain fails even if `isRec` is false. Decline indexed,
-  nested, mutual and higher-order recursion outside the schema.
+  those variables in order as its result. A field is a type parameter's
+  element or the fully applied family. **Probe only:** the latter may occur
+  under up to four function binders whose domains are type parameters.
+  Require at least one recursive field.
+  Decline indexed, nested and mutual groups and higher-order folds.
 * Derive `motive : F params → Sort v` for fresh `v`. Each minor binds its
-  constructor fields, then one `motive field` per recursive field in order,
+  constructor fields, then one induction hypothesis per recursive field in order,
   and returns the motive at the fully applied constructor. The final major
   premise returns the motive at that premise. For each rule derive lambdas
   over parameters, motive, minors and fields, selecting the corresponding
   minor applied to all fields and the same recursor called on each recursive
-  field. Compare the full syntax with bound variables converted from slots
+  field (pointwise under lambdas for probe function fields). Compare the
+  full syntax with bound variables converted from slots
   to de Bruijn indices. Never evaluate a supplied RHS.
 * **Probe only:** a fold is a canonical safe definition immediately following its family
   (apart from table entries). It abstracts a result type, one algebra per
@@ -98,9 +98,40 @@ but ignored when comparing terms. No input metadata chooses a reduction.
   a verdict on arbitrary definitions. Exit 1 reports malformed input or a
   schema mismatch; exit 2 reports an unsupported shape or bound.
 * Limit constructors to 2–8 and fields to 0–8 per constructor. Only the probe
-  limits stdin to 1 MiB.
-  Classification walks at most two applications. Recursive comparisons follow
+  limits stdin to 1 MiB. Direct classification walks at most two applications.
+  Recursive comparisons follow
   only the bounded **derived** syntax, never unfolding an untrusted DAG.
+
+## Function fields (LEAN-35)
+
+`examples/recursive/occurrence.rs` consumes a checked family shape and the
+number of preceding fields. `parameters` records a type parameter as `None`
+and a unary type family `B : A → Type u` as `Some(slot_of_A)`. The group
+checker supplies only type parameters. The isolated classifier also handles
+`B x` for an earlier local `x : A`, and up to two indices (scoped variables
+or a variable applied to one variable). It assumes the parameter telescope
+and **does not check index types** or authorize an indexed declaration.
+
+Follow only Π codomains. Scan both children of applications and products in
+domains and indices for the owner, even under a second negative position:
+`(F A → A) → A` fails. Require exact universes, full arity and unchanged
+parameter variables at the new depth. A family-free neutral result gives
+no witness. Unknown constants, normalization, unproved domains, nested
+fields and bounds decline; the scan has 64 node reads per field, 16 pending
+siblings, at most four arguments and eight preceding fields.
+
+For `f : Π xs, F params (indices xs)` derive
+`Π xs, motive (indices xs) (f xs)`. Parameter slots stay fixed; previous
+fields are located relative to `f`, and local slots start **after** all
+fields and earlier hypotheses. For nonindexed groups the rule instead
+abstracts those locals over `rec params motive minors (f xs)`. Supplied
+minor types, rule annotations and RHSs must match exactly. General indexed
+typing (LEAN-47), shared function-rule validation (LEAN-46), checked constants
+and function-field registration are separate prerequisites. The probe keys
+witnesses by constructor name and field offset. Only groups with witnesses
+use `function_eliminator`; direct-only groups use the shared derivation.
+Production checks supported structures and direct recursion, but never
+uses this standalone occurrence result to register a family.
 
 ## Implementation proof boundary
 
@@ -119,7 +150,118 @@ classification of family heads and universe arguments by the adapter. It
 does not prove parsing, generation of whole minor/rule/fold terms, the
 substitution or reduction theorem, or end-to-end soundness.
 
+`examples/recursive/proofs.rs` runs two additional bounded implementation
+checks. `strictly_positive_function_fields` compares the actual walk with
+an independent case split for one Π, one parameter, 0–8 prior fields and
+one index. The parameter index, level match and presence of family
+applications in the domain and index vary symbolically. Four covers reach
+success, negative, recursive index and captured parameter. The proof starts
+at the `View` adapter, not JSON or level comparison.
+`occurrence::higher_order_ih_preserves_bindings` checks the complete boxed
+term from a scoped witness for `x : A, y : B x`, two indices (local and
+previous field), 1–7 prior fields, 0–7 preceding minors and up to one IH
+per prior field. It checks both arguments in order and covers two fields
+and one earlier IH. It excludes term destruction, classifier-to-witness
+composition and general typing. The Sprout differential exercises that
+composition against independently constructed syntax and Lean's actual IH.
+
 ## Reproduce the probe
+
+With the pinned `lean`, `leanchecker` and `leanexport` on `PATH`, run
+`bash scripts/check-recursive-occurrence.sh` (optional archive argument,
+then additional locked-release binaries for the same stdin comparisons).
+It regenerates `Branch.ndjson`, `Sprout.ndjson` and `Grove.ndjson`, checks the separate
+negative Lean source and runs the focused Rust tests and release binaries.
+Lean rejects the negative declaration, so its stdin case is **synthetic**:
+replace `A → Branch A` with `Branch A → A` in the constructor only.
+
+R-754 local locked-release replay: pinned base
+`dfda29fef86cda9d0dbb0bf8c4755e3fc09623de` versus the scratch merge of that
+base into `b951bd779cee522f93a37db3da449b4e5f0892a3` (C-43). The probe column
+is for the merge only. This is not an independent published-pair report.
+
+| Input | Lean 4.38.0-rc1 `leanchecker --from-export` | Release probe | Production stdin, both |
+|---|---|---|---|
+| Branch | 0 | 0 prerequisite | 2 unsupported: constructor field type |
+| Grove (direct and mixed branches) | 0 | 0 prerequisite | 2 unsupported: constructor field type |
+| Sprout | 0 | 2 indexed group; field and IH tested separately | 2 unsupported: inductive semantics |
+| Negative mutation | 1 non positive occurrence | 1 negative recursive occurrence | 1 invalid: negative recursive occurrence |
+| tutorial/044 | 0 | not used as rule evidence | 0 accepted |
+| tutorial/116 | 1 non positive occurrence | placeholder recursor is not rule evidence | 1 malformed: inconsistent recursor parameters |
+| tutorial/117 | 1 non valid occurrence | placeholder recursor is not rule evidence | 1 malformed: inconsistent recursor parameters |
+| tutorial/118, 119 | 0 | not used as rule evidence | 2 unsupported: structure elimination mode |
+| tutorial/120, 121 | 0 | not used as rule evidence | 2 unsupported: group size |
+| tutorial/122 | 0 | not used as rule evidence | 2 unsupported: structure shape |
+
+The pinned archive lacks `corner-cases/positivity-whnf` (P-813). No
+substitute is counted. Nine large valid cases outside the 493 public inputs
+are also unmeasured.
+
+| cb9adefe public suite | Base | Candidate |
+|---|---|---|
+| 258 good | 33 accepted, 225 declined | 33 accepted, 225 declined |
+| 235 bad | 21 invalid, 23 malformed, 191 declined | 21 invalid, 23 malformed, 191 declined |
+
+All 493 transitions were unchanged: zero false accepts, false rejects, lost
+decisions, crashes, timeouts or other errors. The independently built local
+production binaries were byte-identical: **0 newly fully checked declarations,
+0 complete decision gains**. The function-field and IH checks are standalone
+progress only. Of 416 declines on each side, 266 stopped at structure shape,
+104 at group size and eight at structure elimination mode. The three losses
+on the stale P-4643 pair (044, 116 and 117) did not recur locally. Independent
+cb9adefe and full Mathlib results are still required on the published merge.
+
+### Integrated evidence gate (LEAN-35 AC-15/16)
+
+P-2132 retained 49 decisions on `2181d3ce9077` → `8bd8af14841d`, but predates
+C-22. Pairing the same head with the newer base (P-2376) lost
+`good/perf/level-max-imax`: the old binary declined with `unsupported: too
+many universe parameters`. Both local binaries now accept it and
+`good/tutorial/029_defEqLambda` (exit 0), and reject
+`bad/bugs/open-term-cache-context` (exit 1, `invalid: product type mismatch`),
+matching Lean's decisions. These are retained decisions, not gains.
+
+Check ancestry and retention of the base's Kani lock, setup and concurrency
+tests in the provider checkout before publication:
+
+```bash
+set -euo pipefail
+git merge-base --is-ancestor origin/main HEAD
+git diff --exit-code origin/main HEAD -- scripts/kani-lock.sh scripts/setup-kani.sh \
+    scripts/test-kani-concurrency.sh scripts/test-kani-setup.sh
+bash scripts/test-kani-setup.sh
+```
+
+In a clean, full checkout of the published head with both remote-tracking
+refs refreshed, use the report's full SHAs. The script checks the refs,
+checkout and ancestry before and after replay, builds the base from its Git
+archive in a separate target directory, runs the six retention controls on both
+binaries and compares all public inputs with `scripts/check-arena.py`.
+
+```bash
+bash scripts/check-recursive-occurrence.sh --published-pair "$BASE_SHA" "$HEAD_SHA" "$ARCHIVE"
+```
+
+The public check cannot replace independent cb9adefe and full Mathlib reports
+on the draft. Require both for that exact pair, plus CI (including
+`export::v31::proofs::{exact_version,polymorphic_values}`, `wide_parameter_rules`,
+`strictly_positive_function_fields` and `occurrence::higher_order_ih_preserves_bindings`)
+and independent review on the published head. Record each
+suite's decisions, declines, omissions, newly fully checked declarations and
+complete decision gains separately. Require zero wrong or lost decisions and
+zero execution errors. At review, refresh both refs again and check the
+reported pair without substituting the local provider merge. If any check
+fails, refresh the draft and repeat the comparisons.
+
+```bash
+set -euo pipefail
+test "$BASE_SHA" = "$(git rev-parse origin/main)"
+test "$HEAD_SHA" = "$(git rev-parse origin/factory/lean-35)"
+test "$HEAD_SHA" = "$(git rev-parse HEAD)"
+git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA"
+```
+
+### Original direct-recursion replay (LEAN-18)
 
 Use Rust 1.100.0 and the [fixture toolchain](../tests/fixtures/README.md)
 (Lean 4.38.0-rc1 with bundled `leanexport`). The checked-in NDJSON is exporter
