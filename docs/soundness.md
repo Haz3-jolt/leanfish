@@ -2,14 +2,15 @@
 
 **Target, not a proved theorem:** exit 0 implies a completely decoded stream
 and a derivation for every declaration, in its actual context, with no imported
-axioms. Only the bounded lookup, application, level and prefix lemmas below,
+axioms. Only the [bounded export profile checks](export31.md), the bounded
+lookup, application, level and prefix lemmas below,
 the [definition lemmas](definitions.md) and the [inductive telescope
 lemma](inductives.md) are machine-checked.
 The rest of this document describes the implementation and its test obligations.
 
 ## From bytes to declarations
 
-The input profile is a subset of the Lean Language Reference, §28.1, *Lean
+The main input profile is a subset of the Lean Language Reference, §28.1, *Lean
 Export Format*, NDJSON 3.2.0. The [fixture](../tests/fixtures/README.md) pins
 the exporter. Its distribution includes `LeanExport/Basic.lean`,
 `LeanExport/Scan/Writer.lean` and `LeanExport/Parse.lean` under `src/lean`.
@@ -22,7 +23,8 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    line and even EOF; `read_error_after_valid` injects an error after each kind of declaration.
 2. `Line` and `Object` require the supported object shapes, not positional
    arrays, with no duplicate, missing or extra fields. The first and only
-   `meta` header must contain `format.version` equal to `3.2.0`, string
+   `meta` header must contain `format.version` equal to `3.2.0` or
+   [exactly `3.1.0` with a narrower record set](export31.md), string
    `lean.version`, `lean.githash`, `exporter.name` and `exporter.version`.
    The provenance strings are not evidence for acceptance.
 3. Table indices and de Bruijn indices must fit `u32` (losslessly convertible
@@ -223,7 +225,7 @@ bash scripts/check-proof.sh
 cargo test --locked lookup_lifts_dependent_binder
 ```
 
-The script checks the Kani version and runs eight harnesses sequentially
+The script checks the Kani version and runs the harnesses sequentially
 on inductive arity, context, level atoms and the library via `cargo kani`
 (4 GiB virtual memory per process, GNU `timeout` at 120 s
 per harness). Only the harnesses and arbitrary input generator need `cfg(kani)`;
@@ -318,7 +320,8 @@ See [inductive structure and its bounded telescope proof](inductives.md) for
 additional checks on the decline path; no group is registered or accepted.
 `bad_references` mutates these fields independently. A decline does not imply
 that non-reference fields, group semantics or typing were validated. Unknown
-record shapes are malformed. There is no support
+record shapes in 3.2.0 are malformed; out-of-profile 3.1.0 tags decline.
+There is no support
 yet for global dependencies, general term substitution, reduction or general
 definitional equality.
 

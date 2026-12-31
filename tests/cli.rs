@@ -6,6 +6,8 @@ use std::process::{Command, Stdio};
 mod definitions;
 #[path = "cli/inductives.rs"]
 mod inductives;
+#[path = "cli/v31.rs"]
+mod v31;
 
 const IDENTITY: &str = include_str!("fixtures/identity.ndjson");
 
@@ -702,7 +704,7 @@ fn invalid_header() {
     verdict(
         &mutated(
             "\"format\":{\"version\":\"3.2.0\"",
-            "\"format\":{\"version\":\"3.1.0\"",
+            "\"format\":{\"version\":\"3.1.1\"",
         ),
         "unsupported",
     );

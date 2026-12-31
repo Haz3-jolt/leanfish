@@ -10,6 +10,24 @@ use std::collections::HashMap;
 use std::io::BufRead;
 
 mod inductive;
+mod v31;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Version {
+    V31,
+    V32,
+}
+
+impl Version {
+    fn parse(bytes: &[u8]) -> Result<Self, CheckError> {
+        match bytes {
+            b"3.1.0" => Ok(Self::V31),
+            b"3.2.0" => Ok(Self::V32),
+            b"" => Err(Malformed("invalid metadata header")),
+            _ => Err(Unsupported("export format version")),
+        }
+    }
+}
 
 struct Object<T>(T);
 
@@ -465,7 +483,7 @@ pub enum Record {
 pub struct Decoder<R> {
     input: R,
     line: String,
-    header_seen: bool,
+    version: Option<Version>,
     names: Vec<NameId>,
     canonical: HashMap<(NameId, Component), NameId>,
 }
@@ -475,7 +493,7 @@ impl<R: BufRead> Decoder<R> {
         Self {
             input,
             line: String::new(),
-            header_seen: false,
+            version: None,
             names: vec![NameId(0)],
             canonical: HashMap::new(),
         }
@@ -595,21 +613,21 @@ impl<R: BufRead> Decoder<R> {
         {
             return Ok(None);
         }
-        let line = Line::canonical_binder(&self.line)
-            .map_or_else(|| serde_json::from_str(&self.line), Ok)
-            .map_err(|_| Malformed("invalid export record"))?;
-        if !self.header_seen && !matches!(line, Line::Header { .. }) {
+        let line = match self.version {
+            Some(Version::V31) => v31::decode(&self.line, arena)?,
+            None | Some(Version::V32) => Line::canonical_binder(&self.line)
+                .map_or_else(|| serde_json::from_str(&self.line), Ok)
+                .map_err(|_| Malformed("invalid export record"))?,
+        };
+        if self.version.is_none() && !matches!(line, Line::Header { .. }) {
             return Err(Malformed("missing metadata header"));
         }
         let record = match line {
             Line::Header { meta: Object(meta) } => {
-                if self.header_seen || meta.format.0.version.is_empty() {
+                if self.version.is_some() {
                     return Err(Malformed("invalid metadata header"));
                 }
-                if meta.format.0.version != "3.2.0" {
-                    return Err(Unsupported("export format version"));
-                }
-                self.header_seen = true;
+                self.version = Some(Version::parse(meta.format.0.version.as_bytes())?);
                 Record::Metadata
             }
             Line::Str {
