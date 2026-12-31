@@ -253,6 +253,41 @@ AC-2: Require all 493 public cases, no wrong decisions, lost correct decisions,
 crashes, timeouts or promotion of a malformed rejection to a typing claim.
 Test: `python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD"`
 
+### Independent operator comparison (C-9)
+
+See `factory board read --topic LEAN-9`, posts P-259 and P-260. The operator
+rebuilt base `a2d52e80cbe30dce4dd42e51a131f2f8afcb7b17` and measured head
+`c4f50c0840993083d150db6a1ec97fa2fe0f77a3` offline in image `9c31bcfff206`.
+These results apply to that pair, not to the later documentation revision,
+which needs its own paired run. For the local replay above, build each with
+`cargo build --release --locked` and use `cb9adefe/lean-arena-tests.tar.gz`
+(SHA-256 `724fa9f521ab5dfe29cae682312253dbb7eb2a58fb99bf2445771cd2145e5d6a`).
+The private run excluded nine other large valid inputs. No public submission
+was made.
+
+All 493 verdicts were unchanged. Both revisions declined all 258 valid inputs
+and rejected 5 of 235 invalid inputs (2 `invalid`, 3 `malformed`), declining
+the other 230. AC-2's regression checks passed for this pair: no wrong accepts
+or rejects, gained or lost decisions, malformed reclassifications, crashes,
+timeouts or other errors.
+
+| First reason for decline | Base | Measured head |
+| --- | ---: | ---: |
+| Universe level | 420 | 0 |
+| Expression | 57 | 414 |
+| Declaration | 8 | 70 |
+| Format | 2 | 2 |
+| Axiom | 0 | 1 |
+| Product domain | 1 | 1 |
+| Total | 488 | 488 |
+
+The 420 level stops moved to expressions (357), declarations (62) and an
+axiom (1). Of the 414 expression stops, 411 were `const` (212 valid, 199
+invalid) and 3 were `letE`. Separately, full Mathlib still declined: prefix
+checks moved the first blocker from a universe parameter on line 4 to the
+constant `Zero.{u}` on line 12, before the first inductive on line 81.
+This is prerequisite progress, not a new completed proof.
+
 ## Release stdin: dependent application
 
 Run from the repository root. The test constructs NDJSON with actual `app`
