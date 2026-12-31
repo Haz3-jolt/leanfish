@@ -154,8 +154,84 @@ fn definition_authority() {
                 definition(1, 4, 7),
             ],
         ),
-        "unsupported",
+        "invalid",
     );
+}
+
+#[test]
+fn checked_definition_references() {
+    let mut source = definition(1, 9, 10);
+    source["def"]["levelParams"] = json!([2]);
+    let prefix = append(
+        &sorts(),
+        &[
+            json!({"il":2,"param":2}),
+            json!({"ie":8,"sort":2}),
+            binder(9, "forallE", 8, 3),
+            binder(10, "lam", 8, 5),
+            source,
+        ],
+    );
+    for (levels, expected) in [
+        (json!([0]), ""),
+        (json!([1]), "invalid"),
+        (json!([2]), "invalid"),
+        (json!([]), "invalid"),
+        (json!([0, 0]), "invalid"),
+    ] {
+        let reference = json!({"ie":11,"const":{"name":1,"us":levels}});
+        for alias in [theorem(3, 4, 11), definition(3, 4, 11)] {
+            verdict(&append(&prefix, &[reference.clone(), alias]), expected);
+        }
+    }
+    let reference = json!({"ie":8,"const":{"name":1,"us":[]}});
+    let prefix = append(&sorts(), &[reference]);
+    let source = definition(1, 7, 0);
+    let alias = definition(3, 7, 8);
+    verdict(
+        &append(&prefix, &[alias.clone(), source.clone()]),
+        "invalid",
+    );
+    verdict(&append(&prefix, &[source.clone(), alias]), "");
+    verdict(&append(&prefix, &[source, definition(3, 0, 8)]), "invalid");
+
+    let proof = json!({"ie":7,"const":{"name":1,"us":[]}});
+    let prefix = append(primitives(), &[proof]);
+    let alias = definition(3, 4, 7);
+    verdict(&append(&prefix, &[theorem(1, 4, 6), alias.clone()]), "");
+    verdict(
+        &append(&prefix, &[theorem(1, 4, 5), alias.clone()]),
+        "invalid",
+    );
+    let mut unsafe_source = definition(1, 4, 6);
+    unsafe_source["def"]["safety"] = json!("unsafe");
+    verdict(&append(&prefix, &[unsafe_source, alias]), "unsupported");
+}
+
+#[test]
+fn validate_constants_before_declining_type_aliases() {
+    let mut source = definition(1, 7, 0);
+    source["def"]["levelParams"] = json!([2]);
+    let prefix = append(&sorts(), &[json!({"il":2,"param":2}), source]);
+    for (name, levels, expected) in [
+        (1, json!([0]), "unsupported"),
+        (1, json!([]), "invalid"),
+        (1, json!([2]), "invalid"),
+        (3, json!([0]), "invalid"),
+    ] {
+        let input = append(
+            &prefix,
+            &[
+                json!({"ie":8,"const":{"name":name,"us":levels}}),
+                binder(9, "forallE", 8, 3),
+            ],
+        );
+        for decl in [definition(3, 8, 4), theorem(3, 9, 6)] {
+            verdict(&append(&input, &[decl]), expected);
+        }
+    }
+    let proof = json!({"ie":7,"const":{"name":1,"us":[]}});
+    verdict(&append(IDENTITY, &[proof, theorem(3, 7, 6)]), "invalid");
 }
 
 #[test]
