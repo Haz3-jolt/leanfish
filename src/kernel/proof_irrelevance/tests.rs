@@ -17,7 +17,7 @@ impl Conversion for Simple<'_> {
     type Ty = Vec<BinderType>;
 
     fn infer(&mut self, term: ExprId) -> Result<Self::Ty, CheckError> {
-        infer(self.arena, term, self.locals.clone(), &mut self.scope)
+        infer::<false>(self.arena, term, self.locals.clone(), &mut self.scope)
     }
 
     fn is_prop(&mut self, ty: &Self::Ty) -> Result<bool, CheckError> {
