@@ -11,6 +11,7 @@ timeout -k 10s 120s kani src/export/inductive/arity.rs --target-dir target/proof
 for harness in lookup_selection_and_lift application_and_substitution; do
     timeout -k 10s 120s kani src/context.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
+timeout -k 10s 120s kani src/level/atom.rs --target-dir target/proof --harness wide_parameter_rules --exact --output-format terse
 timeout -k 10s 120s kani src/level/atom.rs --target-dir target/proof --harness guarded_level_rules --exact --output-format terse
 for harness in export::string::proofs::scalar_and_typing export::string::proofs::hex_and_typing \
                kernel::prefix_reuse_matches_validation kernel::borrowed_tail_checks_both_variables \
