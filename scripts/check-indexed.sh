@@ -51,6 +51,49 @@ cat >> "$work/seed-conversion.ndjson" <<'EOF'
 {"ie":67,"lam":{"binderInfo":"implicit","body":66,"name":3,"type":0}}
 {"def":{"all":[15],"hints":{"regular":1},"levelParams":[2,16],"name":15,"safety":"safe","type":52,"value":67}}
 EOF
+sed '/"ie":62/,$d' "$work/calls.ndjson" > "$work/point-conversion.ndjson"
+cat >> "$work/point-conversion.ndjson" <<'EOF'
+{"ie":62,"lam":{"binderInfo":"default","body":1,"name":3,"type":0}}
+{"ie":63,"app":{"fn":62,"arg":1}}
+{"ie":64,"lam":{"binderInfo":"default","body":61,"name":4,"type":63}}
+{"ie":65,"lam":{"binderInfo":"implicit","body":64,"name":3,"type":0}}
+{"def":{"all":[15],"hints":{"regular":1},"levelParams":[2,16],"name":15,"safety":"safe","type":52,"value":65}}
+EOF
+sed '/"ie":53/,$d' "$work/calls.ndjson" > "$work/seed-carrier.ndjson"
+cat >> "$work/seed-carrier.ndjson" <<'EOF'
+{"ie":53,"const":{"name":10,"us":[3,3]}}
+{"ie":54,"app":{"fn":53,"arg":48}}
+{"ie":55,"app":{"fn":54,"arg":1}}
+{"ie":56,"const":{"name":1,"us":[3]}}
+{"ie":57,"app":{"fn":13,"arg":25}}
+{"ie":58,"app":{"fn":21,"arg":26}}
+{"ie":59,"app":{"fn":58,"arg":25}}
+{"ie":60,"app":{"fn":57,"arg":59}}
+{"ie":61,"app":{"fn":56,"arg":60}}
+{"ie":62,"app":{"fn":61,"arg":2}}
+{"ie":63,"app":{"fn":62,"arg":1}}
+{"ie":64,"bvar":5}
+{"ie":65,"app":{"fn":25,"arg":26}}
+{"ie":66,"app":{"fn":21,"arg":64}}
+{"ie":67,"app":{"fn":66,"arg":26}}
+{"ie":68,"app":{"fn":65,"arg":67}}
+{"ie":69,"lam":{"binderInfo":"default","body":68,"name":13,"type":63}}
+{"ie":70,"lam":{"binderInfo":"default","body":69,"name":18,"type":48}}
+{"ie":71,"app":{"fn":55,"arg":70}}
+{"ie":72,"app":{"fn":71,"arg":1}}
+{"ie":73,"app":{"fn":72,"arg":1}}
+{"ie":74,"const":{"name":9,"us":[3]}}
+{"ie":75,"app":{"fn":74,"arg":48}}
+{"ie":76,"app":{"fn":75,"arg":1}}
+{"ie":77,"app":{"fn":73,"arg":76}}
+{"ie":78,"lam":{"binderInfo":"default","body":77,"name":19,"type":24}}
+{"ie":79,"lam":{"binderInfo":"default","body":78,"name":17,"type":44}}
+{"ie":80,"lam":{"binderInfo":"default","body":79,"name":4,"type":1}}
+{"ie":81,"lam":{"binderInfo":"implicit","body":80,"name":3,"type":0}}
+{"def":{"all":[15],"hints":{"regular":1},"levelParams":[2,16],"name":15,"safety":"safe","type":52,"value":81}}
+EOF
+sed '/"ie":53}/s/"us":\[3,1\]/"us":[1,3]/' "$work/calls.ndjson" > "$work/swapped-universes.ndjson"
+sed '/"ie":62,/s/"body":61,"name":4,"type":1/"body":61,"name":4,"type":0/' "$work/calls.ndjson" > "$work/bad-point.ndjson"
 sed 's/"arg":13,"fn":57/"arg":2,"fn":57/' "$work/calls.ndjson" > "$work/index.ndjson"
 sed 's/"body":1,"name":14/"body":2,"name":14/' "$work/minimal.ndjson" > "$work/rule.ndjson"
 sed 's/"arg":1,"fn":9}/"arg":2,"fn":9}/' "$work/minimal.ndjson" > "$work/constructor.ndjson"
@@ -71,11 +114,13 @@ compare() {
 for input in eq minimal calls; do
     compare "$input" 0 0
 done
-for input in index rule constructor large; do
+for input in index rule constructor large swapped-universes bad-point; do
     compare "$input" 1 1
 done
 compare weak 0 2
 compare conversion 0 2
 compare seed-conversion 0 2
+compare point-conversion 0 2
+compare seed-carrier 0 2
 compare export 0 2
 LEANFISH_TEST_BIN="$binary" cargo test --locked --test cli indexed::

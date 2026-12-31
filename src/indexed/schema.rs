@@ -112,6 +112,20 @@ impl Terms<'_> {
     fn parameters(self, domains: [u32; 2], level: u32) -> Check<()> {
         require(self.get(domains[0])? == Sort(level) && self.get(domains[1])? == Var(0))
     }
+
+    // The expected domains have already passed the fixed-depth schema.
+    // Descend only with that template, never through an arbitrary redex.
+    fn annotation(self, actual: u32, expected: u32) -> Check<()> {
+        match (self.get(actual)?, self.get(expected)?) {
+            (App(function, _), _) if matches!(self.get(function)?, Lam(..)) => Err(Unsupported),
+            (Pi(left, right), Pi(domain, body)) | (App(left, right), App(domain, body)) => {
+                self.annotation(left, domain)?;
+                self.annotation(right, body)
+            }
+            (App(..), _) => Err(Unsupported),
+            (actual, expected) => require(actual == expected),
+        }
+    }
 }
 
 struct Schema {
@@ -260,9 +274,16 @@ impl Eliminator {
             .premises(terms, probe.ty, target, false)
             .map_err(|_| Unsupported)?;
         schema.at_refl(terms, result, 1).map_err(|_| Unsupported)?;
-        let call = schema.premises(terms, value, target, true)?;
+        let (expected, _) = terms.telescope::<4>(probe.ty, false)?;
+        let (annotations, call) = terms.telescope::<4>(value, true)?;
+        for (actual, domain) in annotations.into_iter().zip(expected) {
+            terms.annotation(actual, domain)?;
+        }
         let (head, [carrier, point, motive, seed, index, major]) = terms.spine(call)?;
-        require(head == Rec(self.rec, target, level))?;
+        // A different carrier can legitimately instantiate other universes.
+        if !matches!(terms.get(carrier)?, Var(_)) {
+            return Err(Unsupported);
+        }
         if matches!(terms.get(major)?, Var(_)) {
             return Err(Invalid);
         }
@@ -284,6 +305,7 @@ impl Eliminator {
             };
             require(actual == expected)?;
         }
+        require(head == Rec(self.rec, target, level))?;
         Ok(seed)
     }
 }
