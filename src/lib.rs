@@ -5,6 +5,8 @@ mod context;
 mod export;
 mod kernel;
 mod level;
+#[cfg_attr(not(any(test, kani)), allow(dead_code))]
+mod nat_eligibility;
 mod term;
 
 #[derive(Debug, PartialEq, Eq)]
