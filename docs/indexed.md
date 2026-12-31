@@ -22,8 +22,12 @@ rule for c : fun A a M s => s
 `src/indexed.rs` projects only requested nodes of the same decoded arena.
 Zero and canonical parameter names are distinct; compound levels are outside
 this schema. `Candidate::derive` checks the two uniform parameters and one
-index, including the repeated point in the constructor result. A fieldless
-singleton in Prop has no recursive occurrences or hidden data. Require both
+index, including the repeated point in the constructor result. Lean compares
+constructor parameter domains by conversion. For `Sort u` and `A`, the checker
+rejects rigid mismatches but declines applications and constants that may
+require reduction. Generated recursor and rule annotations remain syntactic.
+
+A fieldless singleton in Prop has no recursive occurrences or hidden data. Require both
 K flags and large elimination, with no impredicativity flag, projections or
 eta. A Prop-only recursor without rules is outside the fragment, not evidence
 of invalidity. A constructor with an extra data field `secret : A` cannot
@@ -75,7 +79,9 @@ Build with `cargo build --release --locked` on x86-64 Linux, Rust 1.100.0.
 `leanchecker --from-export` and the release binary separately accept the
 60-record `TraceAt` export, the 60-record prelude equality export and both
 renamed computations. Both reject a wrong index, forged rule, wrong constructor
-result and unauthorized large elimination. Lean accepts `SmallAt` from
+result, wrong constructor carrier or point domain, and unauthorized large
+elimination. Lean accepts beta-equivalent identity applications in either
+constructor domain; leanfish declines both. Lean accepts `SmallAt` from
 `WeakIndexed.lean`, the extra-field `HiddenAt` and a witness at the
 beta-equivalent point `(fun x => x) a`; leanfish declines all three.
 `BadIndexed.lean` also exercises Lean kernel declarations and term diagnostics.
@@ -83,17 +89,17 @@ Only tests invoke Lean.
 
 Local `cb9adefe` replay with `ARCHIVE` set to the frozen
 `lean-arena-tests.tar.gz`, `BASE` the locked release executable at
-`f95da56cb891e13eedb0128c895e811a95b1e4a8` and `HEAD` the R-689 merge
-of that base into `043c51f59d50f74571d84c880874ffde803e8668`:
+`dfda29fef86cda9d0dbb0bf8c4755e3fc09623de` and `HEAD` the R-786 constructor
+domain fix on `52e7f9f21daf807f928d5ce3014fe0176b532700`:
 
 | Binary | Valid accepted / 258 | Invalid rejected / 235 | Declined | Wrong | Errors |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Base | 32 | 42 | 419 | 0 | 0 |
-| Head | 34 | 43 | 416 | 0 | 0 |
+| Base | 33 | 44 | 416 | 0 | 0 |
+| Head | 35 | 45 | 413 | 0 | 0 |
 
-Two valid accepts and one invalid rejection gained, none lost. Both binaries
-accept `066_PBox`; the earlier comparison against a head without the structure
-validator did not preserve it. The mixed Zero/Add/Eq fixture now checks all
+Two valid accepts and one invalid rejection gained, none lost. The constructor
+domain fix changed no verdicts relative to `52e7f9f2` on these inputs.
+The mixed Zero/Add/Eq fixture now checks all
 nine signatures through record 122. Both minimal 60-record exports changed
 from `unsupported: structure shape`
 (exit 2) to silent exit 0 on the same binaries with cleared environments.

@@ -26,6 +26,25 @@ for message in '(kernel) application type mismatch' 'WrongIndex a A' \
 done
 leanexport Init.Prelude -- Eq > "$work/eq.ndjson"
 leanexport Indexed -- TraceAt > "$work/minimal.ndjson"
+constructor_domains() {
+    local carrier=$1 point=$2
+    sed '$d' "$work/minimal.ndjson"
+    cat <<EOF
+{"il":3,"succ":1}
+{"ie":42,"sort":3}
+{"ie":43,"lam":{"binderInfo":"default","body":1,"name":3,"type":42}}
+{"ie":44,"app":{"fn":43,"arg":0}}
+{"ie":45,"lam":{"binderInfo":"default","body":1,"name":3,"type":0}}
+{"ie":46,"app":{"fn":45,"arg":1}}
+{"ie":47,"forallE":{"binderInfo":"implicit","body":10,"name":4,"type":$point}}
+{"ie":48,"forallE":{"binderInfo":"implicit","body":47,"name":3,"type":$carrier}}
+EOF
+    tail -n 1 "$work/minimal.ndjson" | sed 's/"type":12}/"type":48}/'
+}
+constructor_domains 44 1 > "$work/ctor-carrier-conversion.ndjson"
+constructor_domains 0 46 > "$work/ctor-point-conversion.ndjson"
+constructor_domains 3 1 > "$work/bad-ctor-carrier.ndjson"
+constructor_domains 0 0 > "$work/bad-ctor-point.ndjson"
 leanexport Indexed -- compute Compass.follow > "$work/calls.ndjson"
 sed '/"ie":59/,$d' "$work/calls.ndjson" > "$work/conversion.ndjson"
 cat >> "$work/conversion.ndjson" <<'EOF'
@@ -114,9 +133,11 @@ compare() {
 for input in eq minimal calls; do
     compare "$input" 0 0
 done
-for input in index rule constructor large swapped-universes bad-point; do
+for input in index rule constructor large swapped-universes bad-point bad-ctor-carrier bad-ctor-point; do
     compare "$input" 1 1
 done
+compare ctor-carrier-conversion 0 2
+compare ctor-point-conversion 0 2
 compare weak 0 2
 compare conversion 0 2
 compare seed-conversion 0 2

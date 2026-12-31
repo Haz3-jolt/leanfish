@@ -109,8 +109,11 @@ impl Terms<'_> {
         Ok(())
     }
 
-    fn parameters(self, domains: [u32; 2], level: u32) -> Check<()> {
-        require(self.get(domains[0])? == Sort(level) && self.get(domains[1])? == Var(0))
+    fn constructor_domain(self, id: u32, expected: Term) -> Check<()> {
+        match self.get(id)? {
+            App(..) | Const(..) | Rec(..) => Err(Unsupported),
+            actual => require(actual == expected),
+        }
     }
 }
 
@@ -133,7 +136,7 @@ impl Schema {
 
     fn premises(&self, terms: Terms<'_>, root: u32, target: u32, lambda: bool) -> Check<u32> {
         let ([carrier, point, motive, minor], body) = terms.telescope(root, lambda)?;
-        terms.parameters([carrier, point], self.level)?;
+        require(terms.get(carrier)? == Sort(self.level) && terms.get(point)? == Var(0))?;
         let ([index, proof], sort) = terms.telescope(motive, false)?;
         require(terms.get(index)? == Var(1) && terms.get(sort)? == Sort(target))?;
         terms.application(proof, self.family, [Var(2), Var(1), Var(0)])?;
@@ -177,8 +180,9 @@ impl Candidate {
             family: Const(self.family.name, level),
             ctor: Const(self.ctor.name, level),
         };
-        let (params, result) = terms.telescope(self.ctor.ty, false)?;
-        terms.parameters(params, level)?;
+        let ([carrier, point], result) = terms.telescope(self.ctor.ty, false)?;
+        terms.constructor_domain(carrier, Sort(level))?;
+        terms.constructor_domain(point, Var(0))?;
         if let Pi(domain, _) = terms.get(result)? {
             if terms.get(domain)? == Var(1) {
                 require(
