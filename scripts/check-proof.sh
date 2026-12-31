@@ -11,3 +11,6 @@ for harness in lookup_selection_and_lift application_and_substitution; do
     timeout -k 10s 120s kani src/context.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
 timeout -k 10s 120s kani src/level/atom.rs --target-dir target/proof --harness guarded_level_rules --exact --output-format terse
+for harness in prefix_reuse_matches_validation borrowed_tail_checks_both_variables; do
+    timeout -k 10s 120s cargo kani --lib --target-dir target/proof --harness "kernel::$harness" --exact --output-format terse
+done

@@ -391,6 +391,31 @@ fn universe_domains() {
 }
 
 #[test]
+fn prefix_cache_universe_isolation() {
+    let warm = append(
+        IDENTITY,
+        &[
+            json!({"il":1,"param":2}),
+            json!({"il":2,"imax":[1,0]}),
+            json!({"ie":7,"sort":2}),
+            binder(8, "forallE", 7, 3),
+            binder(9, "lam", 7, 5),
+            binder(10, "forallE", 0, 8),
+            binder(11, "lam", 0, 9),
+        ],
+    );
+    let mut bound = theorem(2, 10, 11);
+    bound["thm"]["levelParams"] = json!([2]);
+    let valid = append(&warm, &[bound]);
+    verdict(&valid, "");
+    for params in [json!([]), json!([3])] {
+        let mut unbound = theorem(3, 10, 11);
+        unbound["thm"]["levelParams"] = params;
+        assert!(verdict(&append(&valid, &[unbound]), "invalid").contains("unbound universe"));
+    }
+}
+
+#[test]
 fn universe_scope_and_references() {
     let prefix = append(
         primitives(),

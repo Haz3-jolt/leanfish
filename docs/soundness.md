@@ -2,7 +2,7 @@
 
 **Target, not a proved theorem:** exit 0 implies a completely decoded stream
 and a derivation for every declaration, in its actual context, with no imported
-axioms. Only the bounded lookup, application and level lemmas below are machine-checked.
+axioms. Only the bounded lookup, application, level and prefix lemmas below are machine-checked.
 The rest of this document describes the implementation and its test obligations.
 
 ## From bytes to declarations
@@ -39,7 +39,8 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    validate the binder's name and one of `default`, `implicit`, `strictImplicit`,
    `instImplicit` before discarding both. `bvar` stores a relative index, not
    a typing judgment. Even unused nodes must decode; open syntax need not be
-   closed in isolation. Every use in a declaration is checked anew.
+   closed in isolation. Each use must be checked in its context, including
+   the exact prefix match described below.
 5. For `thm`, the name is non-anonymous, `type` and `value` already exist,
    `levelParams` lists distinct non-anonymous names and `all` contains
    exactly the theorem's own name.
@@ -135,7 +136,7 @@ of `h` was stored as `Var(0)` and becomes `Var(1)` in the body.
 ### Paired binders (LEAN-5)
 
 The two walks would start empty. While the next product and lambda have
-the same domain ID, `check_theorem` checks that domain once before extending
+the same domain ID, `check_theorem` validates or reuses that domain once before extending
 their common context. Inductively, both separate walks would see the same
 arena node in exactly this context and push the same entry. A failure here
 is the type walk's own error. No proof-only check moves ahead of formation.
@@ -145,7 +146,7 @@ type, returning only the reversed suffix and restoring the shared context.
 `infer` checks the remaining proof there, including any applications. The
 full vectors would append the same reversed prefix to both results, so
 comparing the residual vectors is equivalent. Different IDs can still give
-equal types. No context survives the theorem.
+equal types. Only the restricted chain below can survive the theorem.
 
 `paired_binders_match_separate_walks` compares exact results against starting
 both walks separately on 4,096 combinations of domains and tails, including
@@ -154,6 +155,59 @@ This is a differential test, not a formal proof of the traversal.
 
 AC-1: Check shared domains once and preserve formation, inference, diagnostics
 and stream validation. Test: `cargo test --locked --workspace`
+
+### Binder-prefix reuse (LEAN-10)
+
+`check_export` creates one append-only chain for this stream. Every theorem
+still creates a fresh `Scope` before using it. Only the empty universe binding
+list is eligible, and the only keys are literal `Sort 0` and `BVar(j)` with
+the exact index. Even a nonzero level ID normalizing to zero falls back:
+the checker must validate all parameter references and charge the usual
+normalization budget. `Scope::sort` on literal zero returns zero without
+changing that budget, memo or sort interner. No theorem-local IDs are stored.
+
+Each theorem starts at the empty prefix. Slot `p` represents the unique
+parent `rows[..p]` **only** because the walk reached it through `p` exact
+matches or validated extensions. All domains at that slot collide. The
+stored entry is itself the complete domain key: `Sort(0)` or `Var(j)`.
+Only `check_domain` success at the end of the chain can append a row. No
+replacement is allowed. A different key, ineligible domain or full chain
+on extension copies just the matched rows into local storage. This domain
+and all remaining binders then use ordinary validation, never rejoining
+at an equal depth. The cache reserves at most 1,024 rows (16 KiB on x86-64)
+plus the vector header and limit; this does not bound local checking memory.
+
+The historical cache also copied the prefix at the end of every successful
+paired walk. When both tails are variables we can instead borrow `rows[..p]`:
+neither lookup mutates the context. Check the goal is a proposition first,
+then infer the proof variable with lifting and compare the two singleton
+types directly. This avoids replay and allocating two result vectors, not
+either judgment. All other tails still use `check_prop` then `infer` on
+private storage. No theorem verdict or proof suffix is cached.
+
+`paired_binders_match_separate_walks` compares enabled, disabled and separate
+walks, including exact errors. `prefix_cache_*` tests exercise collisions,
+shorter prefixes, scope changes, invalid tails, capacity and stream isolation.
+For test-only counts run `LEANFISH_DIAGNOSTIC_INPUT=tests/fixtures/identity.ndjson
+cargo test --locked --lib prefix_cache_diagnostics -- --ignored --nocapture`.
+On the local v1.0.0 shared and projections streams, disabled → enabled domain
+checks were 382,976 → 33 and 732,160 → 64 respectively; each borrowed 16,896
+tails. These are not frozen-workload instruction results.
+
+AC-2: On the published draft require `git merge-base --is-ancestor "$BASE" "$HEAD"`
+with the current PR base and published head. A moved base requires a fresh
+provider checkout. Fail on missing or stale CI, VF-6 or operator-relayed VF-9
+and VF-8 reports for this pair. Require the same VM and frozen release recipe,
+revision, executable, input and protocol hashes, all six controls on each arm,
+12 interleaved retired user instruction samples per arm per workload, medians,
+time, peak RSS and verdicts. Refresh on either revision change; do not dispatch
+duplicates. Test: LEAN-10 published ancestry and matched-head instruction guard
+
+AC-3: Apply the [independent guard](performance.md#ac-3-matched-head-instruction-guard)
+separately to genuine and synthetic results. Require a supported VF-9 gain,
+no supported VF-8 regression, unchanged coverage and correct verdicts including
+paired Arena replay. Hold incomplete evidence; report and discard a losing
+candidate. No timing substitution or pooling. Test: LEAN-10 VF-9/VF-8 retention review
 
 ## Machine-checked obligations
 
@@ -167,11 +221,12 @@ bash scripts/check-proof.sh
 cargo test --locked lookup_lifts_dependent_binder
 ```
 
-The script checks the Kani version and runs three harnesses sequentially
-on `src/context.rs` and `src/level/atom.rs` (4 GiB virtual memory per process, GNU `timeout` at 120 s
+The script checks the Kani version and runs five harnesses sequentially
+on `src/context.rs`, `src/level/atom.rs` and the library via `cargo kani`
+(4 GiB virtual memory per process, GNU `timeout` at 120 s
 per harness). Only the harnesses and arbitrary input generator need `cfg(kani)`;
 they call production code. Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
-failed checks and four satisfied covers per context harness, three for levels.
+failed checks and four satisfied covers per context and kernel harness, three for levels.
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
@@ -214,6 +269,26 @@ and that guarding the left atom by the right and keeping the right gives
 natural-number `imax`. The evaluation specification uses `u64`. This does
 not verify entire normal forms, set minimization, substitution, interning,
 or completeness of equality.
+
+### `prefix_reuse_matches_validation`
+
+For arbitrary rows of length 1–8, any occupied slot and two independently
+chosen eligible domains (including arbitrary `usize` indices), run production
+`PrefixCache::step` first at the end of the parent prefix, then on the
+occupied slot after storing the validated result. An invalid first domain
+cannot append. A probe hits exactly when fresh `check_domain` in the same
+prefix succeeds with that entry; otherwise it falls back. The sort callback
+asserts literal zero and returns zero, modeling only that branch of `Scope::sort`.
+Covers witness invalid insertion, collision, zero and a depth-eight variable hit.
+
+### `borrowed_tail_checks_both_variables`
+
+For arbitrary rows of length 0–8 and arbitrary goal and proof indices,
+`check_variable_tail` succeeds exactly when lookup gives `Sort(0)` for the
+goal and `Var(goal)` for the proof. Covers witness depth-eight success, an
+unbound proof, a wrong type and a matching proof with an invalid goal.
+Neither lemma proves the traversal maintains the parent invariant, cache
+lifetime, eligibility dispatch or allocation behavior.
 
 ## Limits and trust
 
