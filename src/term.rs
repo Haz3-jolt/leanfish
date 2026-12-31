@@ -7,6 +7,7 @@ pub struct NameId(pub u32);
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ExprId(u32);
 
+#[cfg_attr(test, derive(Clone))]
 #[derive(Debug, Eq, PartialEq)]
 pub enum Expr {
     #[cfg(test)]
