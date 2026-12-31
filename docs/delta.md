@@ -1,6 +1,6 @@
 # Checked definition heads (LEAN-26)
 
-**Prerequisite only.** Base `f12a9b2ba103` checks the first definition in
+**Prerequisite only.** Base `74fd6f0b068d` checks the first definition in
 both isolated exports (LEAN-14), but retains only the checked name. It lacks
 LEAN-12's `Expr::Const` and `Scope::with_arguments`. The executable declines
 both exports at `const`, before conversion. The delta module is compiled for
@@ -57,8 +57,10 @@ same exports against Lean and the locked release binary. The replay also
 checks the five frozen perf inputs. Use `--blocked` on this base; omit it
 after integration to require actual acceptance and typing rejection on the
 isolated pair, and update `tests/cli/delta.rs` accordingly. In local replay
-Lean accepted the valid alias and three valid perf exports and rejected all
-three invalid companions with declaration type mismatches. The locked release
+Lean accepted the valid alias and three valid perf exports. For the invalid
+companions the replay requires exit 1 and a kernel declaration type mismatch
+naming `deltaUse`, `loop_unfolded_once_bad` or `unfold_before_literal_bad`,
+respectively. A parser error does not count as a rejection. The locked release
 checker declined all seven. From the repository root set:
 
 ```sh
@@ -69,11 +71,13 @@ archive=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
 
 Test: `python3 scripts/check-delta.py --blocked "$head" "$archive"`
 
-AC-3: The local locked release pair versus `f12a9b2ba103` is unchanged on all 493
-downloadable cases: 28/258 valid accepted, 19/235 invalid rejected, 446 declines,
-zero gains, losses, wrong decisions or errors. All five perf inputs stop at
-`const` (`unsupported: expression`). This does not measure the nine omitted
-large cases or Mathlib. Require independent replay on the integrated revision,
+AC-3: The local locked release pair versus `74fd6f0b068d` is unchanged on all 493
+downloadable cases: 30/258 valid accepted, 20/235 invalid rejected, 443 declines,
+zero gains, losses, wrong decisions or errors. Both accept `perf/level-max-imax`;
+`bash scripts/check-wide.sh "$archive"` also checks its invalid mutation against
+Lean. All five delta perf inputs stop at `const` (`unsupported: expression`).
+This does not measure the nine omitted large cases or Mathlib.
+Require independent replay on the integrated revision,
 including full Mathlib, CI and review. With `base` and `head` the paired
 release binaries and `mathlib` the operator's full export, require no wrong
 decisions, lost decisions or errors. A decline is not a gain.

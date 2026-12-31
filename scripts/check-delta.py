@@ -10,14 +10,14 @@ def exports(archive):
     invalid = valid.replace(b'"us":[2]', b'"us":[1]')
     if invalid == valid:
         raise SystemExit("missing universe argument")
-    yield "deltaSort", valid, 0
-    yield "deltaSort-bad", invalid, 1
+    yield "deltaSort", valid, None
+    yield "deltaSort-bad", invalid, "deltaUse"
     remaining = {
-        "good/perf/args-before-unfold.ndjson": 0,
-        "good/perf/loop-unfolded-once.ndjson": 0,
-        "bad/perf/loop-unfolded-once-bad.ndjson": 1,
-        "good/perf/unfold-before-literal.ndjson": 0,
-        "bad/perf/unfold-before-literal-bad.ndjson": 1,
+        "good/perf/args-before-unfold.ndjson": None,
+        "good/perf/loop-unfolded-once.ndjson": None,
+        "bad/perf/loop-unfolded-once-bad.ndjson": "loop_unfolded_once_bad",
+        "good/perf/unfold-before-literal.ndjson": None,
+        "bad/perf/unfold-before-literal-bad.ndjson": "unfold_before_literal_bad",
     }
     with tarfile.open(archive, "r|gz") as cases:
         for case in cases:
@@ -45,7 +45,8 @@ def main():
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "input.ndjson"
-        for name, data, expected in exports(args.archive):
+        for name, data, mismatch in exports(args.archive):
+            expected = int(mismatch is not None)
             allowed = [expected, 2] if "/perf/" in name else [expected]
             actual = checker(args.binary, data, [2] if args.blocked else allowed)
             path.write_bytes(data)
@@ -54,9 +55,12 @@ def main():
             )
             if lean.returncode != expected:
                 raise SystemExit(f"{name}: expected Lean {expected}, got {lean}")
+            if mismatch is not None:
+                diagnostic = f"(kernel) declaration type mismatch, '{mismatch}'"
+                if diagnostic.encode() not in lean.stdout + lean.stderr:
+                    raise SystemExit(f"{name}: expected {diagnostic}, got {lean}")
+                print(diagnostic)
             print(f"{name}: Lean {lean.returncode}, leanfish {actual}")
-            if expected:
-                print((lean.stdout + lean.stderr).decode(errors="replace")[:500])
 
 
 if __name__ == "__main__":
