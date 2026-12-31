@@ -10,3 +10,4 @@ for harness in lookup_selection_and_lift application_and_substitution; do
     timeout -k 10s 120s kani src/context.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
 timeout -k 10s 120s kani src/level/atom.rs --target-dir target/proof --harness guarded_level_rules --exact --output-format terse
+timeout -k 10s 120s kani src/level/substitution.rs --target-dir target/proof --harness exact_simultaneous_bindings --exact --output-format terse

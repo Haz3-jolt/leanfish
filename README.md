@@ -4,13 +4,14 @@ Build an independent proof checker for Lean 4 and compete in the [Lean Kernel Ar
 
 ## First working fragment
 
-`leanfish` reads Lean NDJSON **3.2.0** from stdin. It checks independent
+`leanfish` reads Lean NDJSON **3.2.0** from stdin. It checks
 theorems over propositions, including `theorem propId (P : Prop) (h : P) : P := h`.
 It supports universe-polymorphic theorems with `Sort` levels built from
 zero, parameters, successor, `max` and `imax`, dependent products with simple
 domains, annotated lambdas, bound variables and restricted dependent application.
-The conclusion must be a proposition. Global constant references and Mathlib
-remain unsupported.
+The conclusion must be a proposition. Proofs can reference earlier checked
+theorems at exactly their declared universe arity. Definitions, unfolding
+and Mathlib remain unsupported.
 
 From the repository root on x86-64 Linux, use Rust 1.100.0 with Cargo,
 rustfmt and Clippy, Bash and the default Cargo target directory:
@@ -32,7 +33,8 @@ empty. No Lean installation, solver or external verdict is used by the checker.
 See [fixture provenance](tests/fixtures/README.md) for optional regeneration.
 
 The machine-checked results cover **bounded context lookup, lifting, argument
-type comparison, codomain substitution and guarded level operations**. For the separate proof check,
+type comparison, codomain substitution, universe argument pairing and guarded
+level operations**. For the separate proof check,
 with rustup, GNU `timeout` and Cargo's bin directory on `PATH`:
 
 ```sh

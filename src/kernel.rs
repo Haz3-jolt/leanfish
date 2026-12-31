@@ -1,9 +1,16 @@
 use crate::CheckError::{self, Invalid, Unsupported};
 use crate::context::{BinderType, LocalContext, apply, lookup};
 use crate::level::Scope;
-use crate::term::{Arena, Expr, ExprId, Theorem};
+use crate::term::{Arena, Expr, ExprId, NameId, Theorem};
+use std::collections::HashMap;
 
-pub fn check_theorem(arena: &Arena, theorem: &Theorem) -> Result<(), CheckError> {
+type Declarations = HashMap<NameId, Theorem>;
+
+pub fn check_theorem(
+    arena: &Arena,
+    theorem: &Theorem,
+    declarations: &Declarations,
+) -> Result<(), CheckError> {
     let mut scope = Scope::new(&arena.levels, &theorem.params)?;
     let mut context = LocalContext::new();
     let mut ty = theorem.ty;
@@ -14,17 +21,18 @@ pub fn check_theorem(arena: &Arena, theorem: &Theorem) -> Result<(), CheckError>
             domain: annotation,
             body: proof,
         },
-    ) = (*arena.get(ty), *arena.get(value))
+    ) = (arena.get(ty), arena.get(value))
     {
         if domain != annotation {
             break;
         }
-        context.push(check_domain(&context, arena.get(domain), &mut scope)?);
-        ty = body;
-        value = proof;
+        let binder = check_domain(arena, &mut context, *domain, &mut scope)?;
+        context.push(binder);
+        ty = *body;
+        value = *proof;
     }
     let expected = check_prop(arena, ty, &mut context, &mut scope)?;
-    if infer(arena, value, context, &mut scope)? != expected {
+    if infer(arena, value, context, &mut scope, declarations)? != expected {
         return Err(Invalid("proof type mismatch"));
     }
     Ok(())
@@ -33,7 +41,7 @@ pub fn check_theorem(arena: &Arena, theorem: &Theorem) -> Result<(), CheckError>
 fn type_universe(context: &LocalContext, index: usize) -> Result<usize, CheckError> {
     match lookup(context, index) {
         Some(BinderType::Sort(universe)) => Ok(universe),
-        Some(BinderType::Var(_)) => Err(Invalid("term used as a type")),
+        Some(_) => Err(Invalid("term used as a type")),
         None => Err(Invalid("unbound proposition variable")),
     }
 }
@@ -44,19 +52,38 @@ thread_local! {
 }
 
 fn check_domain(
-    context: &LocalContext,
-    expr: &Expr,
+    arena: &Arena,
+    context: &mut LocalContext,
+    expr: ExprId,
     scope: &mut Scope,
 ) -> Result<BinderType, CheckError> {
     #[cfg(test)]
     DOMAIN_CHECKS.set(DOMAIN_CHECKS.get() + 1);
-    match *expr {
+    match *arena.get(expr) {
         Expr::Sort(level) => Ok(BinderType::Sort(scope.sort(level)?)),
         Expr::BVar(index) => {
             type_universe(context, index)?;
             Ok(BinderType::Var(index))
         }
-        Expr::Pi { .. } => Err(Unsupported("product as a binder domain")),
+        Expr::Pi { domain, body } => {
+            let (&Expr::BVar(from), &Expr::BVar(to)) = (arena.get(domain), arena.get(body)) else {
+                return Err(Unsupported("general product domain"));
+            };
+            if type_universe(context, from)? != 0 {
+                return Err(Unsupported("non-propositional product domain"));
+            }
+            context.push(BinderType::Var(from));
+            let universe = type_universe(context, to);
+            context.pop();
+            if universe? != 0 {
+                return Err(Unsupported("non-propositional product body"));
+            }
+            Ok(BinderType::Arrow(
+                from,
+                to.checked_sub(1).ok_or(Invalid("dependent proof"))?,
+            ))
+        }
+        Expr::Const { .. } => Err(Invalid("theorem used as a type")),
         Expr::App { .. } => Err(Unsupported("application in a type")),
         Expr::Lam { .. } => Err(Invalid("lambda used as a type")),
     }
@@ -72,7 +99,8 @@ fn check_prop(
     loop {
         match *arena.get(ty) {
             Expr::Pi { domain, body } => {
-                context.push(check_domain(context, arena.get(domain), scope)?);
+                let binder = check_domain(arena, context, domain, scope)?;
+                context.push(binder);
                 ty = body;
             }
             Expr::BVar(index) => {
@@ -88,22 +116,36 @@ fn check_prop(
     }
 }
 
+fn expand_result(ty: &mut Vec<BinderType>) -> Result<(), CheckError> {
+    if let BinderType::Arrow(from, to) = ty[0] {
+        ty[0] = BinderType::Var(from);
+        ty.insert(
+            0,
+            BinderType::Var(to.checked_add(1).ok_or(Invalid("index overflow"))?),
+        );
+    }
+    Ok(())
+}
+
 fn infer(
     arena: &Arena,
     mut value: ExprId,
     mut context: LocalContext,
     scope: &mut Scope,
+    declarations: &Declarations,
 ) -> Result<Vec<BinderType>, CheckError> {
     enum Frame {
         Lambda,
         Function(ExprId),
-        Argument(Vec<BinderType>, Option<usize>),
+        Argument(Vec<BinderType>),
     }
     let mut pending = Vec::new();
     'visit: loop {
+        let mut replacement = None;
         let mut ty = match *arena.get(value) {
             Expr::Lam { domain, body } => {
-                context.push(check_domain(&context, arena.get(domain), scope)?);
+                let binder = check_domain(arena, &mut context, domain, scope)?;
+                context.push(binder);
                 pending.push(Frame::Lambda);
                 value = body;
                 continue;
@@ -113,8 +155,22 @@ fn infer(
                 value = function;
                 continue;
             }
-            Expr::BVar(index) => vec![lookup(&context, index).ok_or(Invalid("unbound variable"))?],
-            Expr::Pi { .. } => return Err(Unsupported("product as a term")),
+            Expr::BVar(index) => {
+                replacement = Some(BinderType::Var(index));
+                let mut ty = vec![lookup(&context, index).ok_or(Invalid("unbound variable"))?];
+                expand_result(&mut ty)?;
+                ty
+            }
+            Expr::Const { name, ref levels } => {
+                let theorem = declarations.get(&name).ok_or(Invalid("unknown theorem"))?;
+                scope.with_arguments(&theorem.params, levels, |instance| {
+                    check_prop(arena, theorem.ty, &mut LocalContext::new(), instance)
+                })?
+            }
+            Expr::Pi { .. } => {
+                replacement = Some(check_domain(arena, &mut context, value, scope)?);
+                vec![BinderType::Sort(0)]
+            }
             Expr::Sort(level) => vec![BinderType::Sort(scope.sort_type(level)?)],
         };
         while let Some(frame) = pending.pop() {
@@ -124,27 +180,32 @@ fn infer(
                     if ty.len() < 2 {
                         return Err(Invalid("expected a function"));
                     }
-                    let variable = match *arena.get(argument) {
-                        Expr::BVar(index) => Some(index),
-                        _ => None,
-                    };
-                    pending.push(Frame::Argument(ty, variable));
+                    pending.push(Frame::Argument(ty));
                     value = argument;
                     continue 'visit;
                 }
-                Frame::Argument(mut function, variable) => {
+                Frame::Argument(mut function) => {
                     if let [domain @ BinderType::Sort(_)] = ty.as_slice()
                         && function.last() == Some(domain)
-                        && variable.is_none()
+                        && replacement.is_none()
                     {
                         return Err(Unsupported("computed type argument"));
                     }
-                    let length = apply(&mut function, &ty, variable)
+                    if matches!(replacement, Some(BinderType::Arrow(..)))
+                        && function
+                            .iter()
+                            .any(|entry| matches!(entry, BinderType::Arrow(..)))
+                    {
+                        return Err(Unsupported("nested product substitution"));
+                    }
+                    let length = apply(&mut function, &ty, replacement)
                         .ok_or(Invalid("argument type mismatch"))?;
                     function.truncate(length);
+                    expand_result(&mut function)?;
                     ty = function;
                 }
             }
+            replacement = None;
         }
         return Ok(ty);
     }
@@ -153,7 +214,6 @@ fn infer(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::term::NameId;
 
     #[test]
     fn shared_domains_checked_once() {
@@ -165,7 +225,14 @@ mod tests {
     fn separate(arena: &Arena, theorem: &Theorem) -> Result<(), CheckError> {
         let mut scope = Scope::new(&arena.levels, &theorem.params)?;
         let expected = check_prop(arena, theorem.ty, &mut LocalContext::new(), &mut scope)?;
-        if infer(arena, theorem.value, LocalContext::new(), &mut scope)? != expected {
+        if infer(
+            arena,
+            theorem.value,
+            LocalContext::new(),
+            &mut scope,
+            &Declarations::new(),
+        )? != expected
+        {
             return Err(Invalid("proof type mismatch"));
         }
         Ok(())
@@ -224,7 +291,7 @@ mod tests {
                     value,
                 };
                 assert_eq!(
-                    check_theorem(&arena, &theorem),
+                    check_theorem(&arena, &theorem, &Declarations::new()),
                     separate(&arena, &theorem),
                     "{theorem:?}"
                 );

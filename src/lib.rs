@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::io::BufRead;
 
 mod context;
@@ -17,7 +17,7 @@ pub enum CheckError {
 pub fn check_export<R: BufRead>(input: R) -> Result<(), CheckError> {
     let mut decoder = export::Decoder::new(input);
     let mut arena = term::Arena::default();
-    let mut declarations = HashSet::new();
+    let mut declarations = HashMap::new();
     while let Some(record) = decoder.next_record(&mut arena)? {
         match record {
             export::Record::Metadata
@@ -25,10 +25,11 @@ pub fn check_export<R: BufRead>(input: R) -> Result<(), CheckError> {
             | export::Record::Expr(_)
             | export::Record::Level(_) => {}
             export::Record::Theorem(theorem) => {
-                if !declarations.insert(theorem.name) {
+                if declarations.contains_key(&theorem.name) {
                     return Err(CheckError::Invalid("duplicate theorem name"));
                 }
-                kernel::check_theorem(&arena, &theorem)?;
+                kernel::check_theorem(&arena, &theorem, &declarations)?;
+                declarations.insert(theorem.name, theorem);
             }
         }
     }

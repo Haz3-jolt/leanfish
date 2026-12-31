@@ -68,17 +68,18 @@ fn simultaneous_universe_substitution() {
         IMax(LevelId(1), LevelId(2)),
     ]);
     let mut outer = Scope::new(&levels, &PARAMS).unwrap();
-    outer.normalize(LevelId(3)).unwrap();
-    outer.normalize(LevelId(2)).unwrap();
-    let arguments = [
-        outer.memo[&LevelId(2)].clone(),
-        outer.memo[&LevelId(3)].clone(),
-    ];
-    let mut inner = Scope::instantiate(&levels, &PARAMS, arguments.into_iter()).unwrap();
-    inner.normalize(LevelId(4)).unwrap();
+    let initial = outer.sort(LevelId(4)).unwrap();
+    let expected_first = outer.sort(LevelId(2)).unwrap();
+    let substituted = outer
+        .with_arguments(&PARAMS, &[LevelId(2), LevelId(3)], |inner| {
+            assert_eq!(inner.sort(LevelId(1)), Ok(expected_first));
+            inner.normalize(LevelId(4))?;
+            Ok(inner.memo[&LevelId(4)].clone())
+        })
+        .unwrap();
     for first in 0..=4 {
         for second in 0..=4 {
-            let result = inner.memo[&LevelId(4)]
+            let result = substituted
                 .0
                 .iter()
                 .map(|atom| atom.eval([first, second]))
@@ -86,15 +87,13 @@ fn simultaneous_universe_substitution() {
             assert_eq!(result, Some(u64::from(second.max(first + 1))));
         }
     }
-    let mut zero = Scope::instantiate(
-        &levels,
-        &PARAMS,
-        [outer.memo[&LevelId(3)].clone(), Normal::default()].into_iter(),
-    )
-    .unwrap();
-    assert_eq!(zero.sort(LevelId(4)), Ok(0));
+    let zero = outer.with_arguments(&PARAMS, &[LevelId(3), LevelId::ZERO], |inner| {
+        inner.sort(LevelId(4))
+    });
+    assert_eq!(zero, Ok(0));
+    assert_eq!(outer.sort(LevelId(4)), Ok(initial));
     assert!(matches!(
-        Scope::instantiate(&levels, &PARAMS, std::iter::empty()),
+        outer.with_arguments(&PARAMS, &[], |_| Ok(())),
         Err(Invalid(_))
     ));
 }

@@ -1,4 +1,5 @@
 mod atom;
+mod substitution;
 #[cfg(test)]
 mod tests;
 
@@ -103,30 +104,47 @@ impl<'a> Scope<'a> {
             return Err(Unsupported("too many universe parameters"));
         }
         let arguments = (0..params.len()).map(|slot| Normal(vec![Atom::parameter(1 << slot)]));
-        Self::instantiate(levels, params, arguments)
-    }
-
-    fn instantiate(
-        levels: &'a Levels,
-        params: &[NameId],
-        arguments: impl ExactSizeIterator<Item = Normal>,
-    ) -> Result<Self, CheckError> {
-        if params.len() != arguments.len() {
-            return Err(Invalid("universe arity mismatch"));
-        }
-        let mut substitution = HashMap::new();
-        for (&name, argument) in params.iter().zip(arguments) {
-            if name == NameId(0) || substitution.insert(name, argument).is_some() {
-                return Err(Malformed("invalid universe parameter list"));
-            }
-        }
         Ok(Self {
             levels,
-            substitution,
+            substitution: Self::bind(params, arguments.map(Ok))?,
             memo: HashMap::new(),
             sorts: HashMap::new(),
             budget: 4_000_000,
         })
+    }
+
+    fn bind(
+        params: &[NameId],
+        arguments: impl ExactSizeIterator<Item = Result<Normal, CheckError>>,
+    ) -> Result<HashMap<NameId, Normal>, CheckError> {
+        let bindings =
+            substitution::bindings(params, arguments).ok_or(Invalid("universe arity mismatch"))?;
+        let mut substitution = HashMap::new();
+        for (name, argument) in bindings {
+            if name == NameId(0) || substitution.insert(name, argument?).is_some() {
+                return Err(Malformed("invalid universe parameter list"));
+            }
+        }
+        Ok(substitution)
+    }
+
+    pub fn with_arguments<T>(
+        &mut self,
+        params: &[NameId],
+        levels: &[LevelId],
+        check: impl FnOnce(&mut Self) -> Result<T, CheckError>,
+    ) -> Result<T, CheckError> {
+        let arguments = levels.iter().map(|&level| {
+            self.normalize(level)?;
+            Ok(self.memo[&level].clone())
+        });
+        let substitution = Self::bind(params, arguments)?;
+        let caller = std::mem::replace(&mut self.substitution, substitution);
+        let memo = std::mem::take(&mut self.memo);
+        let result = check(self);
+        self.memo = memo;
+        self.substitution = caller;
+        result
     }
 
     fn normalize(&mut self, root: LevelId) -> Result<(), CheckError> {

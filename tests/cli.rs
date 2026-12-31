@@ -485,20 +485,205 @@ fn universe_application() {
 fn polymorphic_constant_boundary() {
     let prefix = append(
         &mutated("\"levelParams\":[]", "\"levelParams\":[2]"),
-        &[json!({"il":1,"succ":0})],
+        &[
+            json!({"il":1,"succ":0}),
+            json!({"il":2,"param":2}),
+            json!({"il":3,"imax":[2,0]}),
+        ],
     );
-    for (level, category) in [(1, "unsupported"), (2, "malformed")] {
-        let input = append(
-            &prefix,
-            &[
-                json!({"ie":7,"const":{"name":1,"us":[level]}}),
-                theorem(3, 4, 7),
-            ],
+    for (args, category) in [
+        (json!([1]), ""),
+        (json!([]), "invalid"),
+        (json!([1, 0]), "invalid"),
+        (json!([2]), "invalid"),
+        (json!([3]), "invalid"),
+        (json!([4]), "malformed"),
+    ] {
+        let reference = json!({"ie":7,"const":{"name":1,"us":args}});
+        verdict(&append(&prefix, &[reference, theorem(3, 4, 7)]), category);
+    }
+}
+
+#[test]
+fn checked_constant_order_and_stream() {
+    let reference = json!({"ie":7,"const":{"name":1,"us":[]}});
+    let alias = theorem(3, 4, 7);
+    let source = theorem(1, 4, 6);
+    let prefix = append(primitives(), &[reference]);
+    verdict(
+        &append(&prefix, &[alias.clone(), source.clone()]),
+        "invalid",
+    );
+    verdict(&append(&prefix, &[theorem(1, 4, 7)]), "invalid");
+    verdict(
+        &append(&prefix, &[theorem(1, 4, 1), alias.clone()]),
+        "invalid",
+    );
+    let valid = append(&prefix, &[source, alias]);
+    verdict(&valid, "");
+    verdict(&append(&valid, &[theorem(2, 4, 1)]), "invalid");
+    verdict(&format!("{valid}{{"), "malformed");
+    for constant in [
+        json!({"name":4,"us":[]}),
+        json!({"name":1,"us":[1]}),
+        json!({"name":1,"us":[],"extra":0}),
+    ] {
+        verdict(
+            &append(IDENTITY, &[json!({"ie":7,"const":constant})]),
+            "malformed",
         );
-        let error = verdict(&input, category);
-        if level == 1 {
-            assert!(error.contains("expression"));
+    }
+}
+
+#[test]
+fn constant_matches_inline_proof_under_simultaneous_substitution() {
+    let mut source = theorem(1, 10, 12);
+    source["thm"]["levelParams"] = json!([2, 3]);
+    let prefix = append(
+        primitives(),
+        &[
+            json!({"il":1,"param":2}),
+            json!({"il":2,"param":3}),
+            json!({"il":3,"succ":1}),
+            json!({"ie":7,"sort":1}),
+            json!({"ie":8,"sort":2}),
+            binder(9, "forallE", 8, 4),
+            binder(10, "forallE", 7, 9),
+            binder(11, "lam", 8, 6),
+            binder(12, "lam", 7, 11),
+            source,
+            json!({"ie":13,"sort":3}),
+            json!({"ie":14,"const":{"name":1,"us":[2,3]}}),
+            binder(15, "lam", 13, 6),
+            binder(16, "lam", 8, 15),
+        ],
+    );
+    for (outer, inner, expected) in [
+        (8, 13, ""),
+        (7, 13, "invalid"),
+        (8, 8, "invalid"),
+        (13, 8, "invalid"),
+    ] {
+        for proof in [14, 16] {
+            let mut target = theorem(2, 18, proof);
+            target["thm"]["levelParams"] = json!([2, 3]);
+            verdict(
+                &append(
+                    &prefix,
+                    &[
+                        binder(17, "forallE", inner, 4),
+                        binder(18, "forallE", outer, 17),
+                        target,
+                    ],
+                ),
+                expected,
+            );
         }
+    }
+}
+
+#[test]
+fn checked_poly_id_reference() {
+    let mut poly_id = theorem(1, 14, 18);
+    poly_id["thm"]["levelParams"] = json!([2, 3, 4]);
+    let prefix = append(
+        primitives(),
+        &[
+            json!({"in":4,"str":{"pre":0,"str":"w"}}),
+            json!({"il":1,"param":2}),
+            json!({"il":2,"param":3}),
+            json!({"il":3,"param":4}),
+            json!({"il":4,"max":[2,3]}),
+            json!({"il":5,"imax":[1,4]}),
+            json!({"il":6,"succ":1}),
+            json!({"il":7,"succ":0}),
+            json!({"ie":7,"sort":5}),
+            json!({"ie":8,"sort":6}),
+            json!({"ie":9,"sort":2}),
+            json!({"ie":10,"sort":7}),
+            binder(11, "forallE", 9, 4),
+            binder(12, "forallE", 8, 11),
+            binder(13, "forallE", 1, 12),
+            binder(14, "forallE", 7, 13),
+            binder(15, "lam", 9, 6),
+            binder(16, "lam", 8, 15),
+            binder(17, "lam", 1, 16),
+            binder(18, "lam", 7, 17),
+            poly_id,
+            binder(19, "forallE", 10, 4),
+            json!({"ie":20,"bvar":2}),
+        ],
+    );
+    for (level, expected) in [(0, ""), (7, "invalid"), (1, "invalid")] {
+        verdict(
+            &append(
+                &prefix,
+                &[
+                    json!({"ie":21,"const":{"name":1,"us":[level,0,0]}}),
+                    app(22, 21, 2),
+                    app(23, 22, 1),
+                    app(24, 23, 20),
+                    app(25, 24, 2),
+                    app(26, 25, 2),
+                    app(27, 26, 1),
+                    binder(28, "lam", 1, 27),
+                    binder(29, "lam", 0, 28),
+                    binder(30, "lam", 10, 29),
+                    theorem(2, 19, 30),
+                ],
+            ),
+            expected,
+        );
+    }
+}
+
+#[test]
+fn checked_constant_proposition_argument() {
+    for (domain, body, expected) in [(1, 2, ""), (1, 1, "invalid"), (2, 2, "invalid")] {
+        verdict(
+            &append(
+                IDENTITY,
+                &[
+                    json!({"ie":7,"bvar":2}),
+                    binder(8, "forallE", 2, 7),
+                    binder(9, "forallE", 3, 8),
+                    binder(10, "forallE", 0, 9),
+                    json!({"ie":11,"const":{"name":1,"us":[]}}),
+                    binder(12, "forallE", domain, body),
+                    app(13, 11, 12),
+                    binder(14, "lam", 0, 13),
+                    theorem(3, 10, 14),
+                ],
+            ),
+            expected,
+        );
+    }
+}
+
+#[test]
+fn proposition_arrow_lifts_both_endpoints() {
+    for (result, expected) in [(7, ""), (8, "invalid")] {
+        verdict(
+            &append(
+                primitives(),
+                &[
+                    json!({"ie":7,"bvar":2}),
+                    json!({"ie":8,"bvar":3}),
+                    binder(9, "forallE", 2, 2),
+                    binder(10, "forallE", 7, result),
+                    binder(11, "forallE", 9, 10),
+                    binder(12, "forallE", 0, 11),
+                    binder(13, "forallE", 0, 12),
+                    app(14, 2, 1),
+                    binder(15, "lam", 7, 14),
+                    binder(16, "lam", 9, 15),
+                    binder(17, "lam", 0, 16),
+                    binder(18, "lam", 0, 17),
+                    theorem(1, 13, 18),
+                ],
+            ),
+            expected,
+        );
     }
 }
 
@@ -551,10 +736,6 @@ fn truncated_stream() {
 #[test]
 fn bad_references() {
     let cases: &[(Value, &[&str])] = &[
-        (
-            json!({"ie":7,"const":{"name":1,"us":[0]}}),
-            &["/const/name", "/const/us/0"],
-        ),
         (
             json!({"ie":7,"letE":{"name":2,"type":4,"value":6,"body":1,"nondep":false}}),
             &["/letE/name", "/letE/type", "/letE/value", "/letE/body"],

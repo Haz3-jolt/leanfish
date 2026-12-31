@@ -115,11 +115,10 @@ struct App {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Constant {
     name: u32,
     us: Vec<u32>,
-    #[serde(flatten)]
-    _extra: IgnoredAny,
 }
 
 #[derive(Deserialize)]
@@ -149,7 +148,6 @@ struct MetadataExpr {
 }
 
 enum OtherExpr {
-    Const(Object<Constant>),
     LetE(Object<Let>),
     Proj(Object<Projection>),
     Mdata(Object<MetadataExpr>),
@@ -255,6 +253,7 @@ enum Line {
     Pi { ie: u32, forall_e: Object<Binder> },
     Lam { ie: u32, lam: Object<Binder> },
     App { ie: u32, app: Object<App> },
+    Const { ie: u32, constant: Object<Constant> },
     Theorem { thm: Object<Thm> },
     Axiom { axiom: Object<Axiom> },
     Succ { il: u32, succ: u32 },
@@ -381,6 +380,7 @@ impl Line {
             (Field::Ie(ie), Field::ForallE(forall_e)) => Self::Pi { ie, forall_e },
             (Field::Ie(ie), Field::Lam(lam)) => Self::Lam { ie, lam },
             (Field::Ie(ie), Field::App(app)) => Self::App { ie, app },
+            (Field::Ie(ie), Field::Const(constant)) => Self::Const { ie, constant },
             (Field::Il(il), Field::Succ(succ)) => Self::Succ { il, succ },
             (Field::Il(il), Field::Max(max)) => Self::Max { il, max },
             (Field::Il(il), Field::Imax(imax)) => Self::Imax { il, imax },
@@ -388,7 +388,6 @@ impl Line {
             (Field::Ie(ie), field) => Self::OtherExpr {
                 ie,
                 expr: match field {
-                    Field::Const(value) => OtherExpr::Const(value),
                     Field::LetE(value) => OtherExpr::LetE(value),
                     Field::Proj(value) => OtherExpr::Proj(value),
                     Field::Mdata(value) => OtherExpr::Mdata(value),
@@ -473,12 +472,6 @@ impl<R: BufRead> Decoder<R> {
 
     fn expr_refs(&self, arena: &Arena, expr: OtherExpr) -> Result<(), CheckError> {
         match expr {
-            OtherExpr::Const(Object(constant)) => {
-                self.name(constant.name)?;
-                for level in constant.us {
-                    arena.levels.resolve(level)?;
-                }
-            }
             OtherExpr::LetE(Object(binding)) => {
                 self.name(binding.name)?;
                 arena.resolve(binding.r#type)?;
@@ -592,6 +585,21 @@ impl<R: BufRead> Decoder<R> {
                 let function = arena.resolve(app.r#fn)?;
                 let argument = arena.resolve(app.arg)?;
                 Record::Expr(arena.push(ie, Expr::App { function, argument })?)
+            }
+            Line::Const {
+                ie,
+                constant: Object(constant),
+            } => {
+                let name = self.name(constant.name)?;
+                if name == NameId(0) {
+                    return Err(Malformed("anonymous constant"));
+                }
+                let levels = constant
+                    .us
+                    .into_iter()
+                    .map(|level| arena.levels.resolve(level))
+                    .collect::<Result<_, _>>()?;
+                Record::Expr(arena.push(ie, Expr::Const { name, levels })?)
             }
             Line::Theorem { thm: Object(thm) } => {
                 let name = self.name(thm.name)?;
