@@ -85,3 +85,7 @@ Track the scope of each theorem from the internal representation through parsing
 Use the [Arena checker interface](https://github.com/leanprover/lean-kernel-arena#contributing-checkers). The checker receives the export through standard input. Use exit code 0 for acceptance, 1 for rejection and 2 for a deliberate decline. Keep the verdict independent of test names, expected outputs and benchmark-specific shortcuts.
 
 Passing tests alone does not establish formal consistency. Any claim of verification must link to a proof and state exactly what it covers.
+
+## License
+
+Leanfish is available under the [MIT License](LICENSE).
