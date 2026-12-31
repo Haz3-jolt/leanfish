@@ -10,18 +10,20 @@ theorems over propositions, including `theorem propId (P : Prop) (h : P) : P := 
 It supports universe-polymorphic theorems with `Sort` levels built from
 zero, parameters, successor, `max` and `imax`, dependent products including
 [scoped product domains](docs/products.md), annotated lambdas, bound variables
-and restricted dependent application.
+and dependent applications, including applications in types. The shared
+[inference path](docs/products.md) also checks ordinary lets and infers
+[projections](docs/projections.md) from verified structure signatures.
 Theorem conclusions must be propositions. [Standalone definitions](docs/definitions.md)
 can also have non-propositional types, for example `def propAtType : Type := Prop`.
-In 3.2.0 the simple checker can reference earlier checked theorems and safe definitions
+In 3.2.0 both inference paths can reference earlier checked theorems and safe definitions
 at exactly their declared universe arity. It also checks [one-field structures](docs/structures.md),
 [empty types and enumerations](docs/enumerations.md) and
 [indexed reflexivity families](docs/indexed.md), with restricted recursor use.
 For a bounded fragment of [directly recursive families](docs/recursive.md),
 it checks recursor signatures and computation rules without executing them.
-The scoped product fallback still declines constant references. Other indexed families,
-nested and mutual groups,
-unfolding and Mathlib remain unsupported.
+Other indexed families, nested and mutual groups, general unfolding and
+full Mathlib remain unsupported. The shared comparison currently handles
+normalized syntax, products, lets and checked single-argument sort identities.
 
 From the repository root on x86-64 Linux, use Rust 1.100.0 with Cargo,
 rustfmt and Clippy, Bash and the default Cargo target directory:

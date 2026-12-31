@@ -1,4 +1,75 @@
-use super::{IDENTITY, verdict};
+use super::{
+    IDENTITY, app, append, binder, definitions::definition, json, lets::binding, theorem, verdict,
+};
+
+#[test]
+fn dependent_projection_under_binders() {
+    let prefix = append(
+        include_str!("../fixtures/nbox.ndjson"),
+        &[
+            binder(28, "forallE", 2, 4),
+            binder(29, "forallE", 0, 28),
+            binder(30, "lam", 2, 2),
+            binder(31, "lam", 0, 30),
+            definition(4, 29, 31),
+            json!({"ie":32,"const":{"name":4,"us":[]}}),
+            json!({"ie":33,"sort":0}),
+            app(34, 3, 33),
+        ],
+    );
+    for (owner, index, source, expected) in [
+        (1, 0, 2, ""),
+        (1, 1, 2, "invalid"),
+        (1, 0, 4, "invalid"),
+        (3, 0, 2, "unsupported"),
+    ] {
+        let terms = append(
+            &prefix,
+            &[
+                json!({"ie":35,"proj":{"typeName":owner,"idx":index,"struct":source}}),
+                app(36, 32, 33),
+                app(37, 36, 35),
+                binding(38, 33, 37, 28),
+                binder(39, "forallE", 34, 38),
+                binding(40, 33, 37, 30),
+                binder(41, "lam", 34, 40),
+            ],
+        );
+        for declaration in [theorem(8, 39, 41), definition(8, 39, 41)] {
+            verdict(&append(&terms, &[declaration]), expected);
+        }
+    }
+}
+
+#[test]
+fn projection_checks_the_constructor_argument() {
+    let prefix = include_str!("../fixtures/nbox.ndjson");
+    for (value, expected) in [(2, ""), (28, "invalid"), (4, "invalid")] {
+        let input = append(
+            prefix,
+            &[
+                json!({"ie":28,"sort":0}),
+                app(29, 11, 28),
+                app(30, 29, value),
+                json!({"ie":31,"proj":{"typeName":1,"idx":0,"struct":30}}),
+                binder(32, "lam", 28, 31),
+                binder(33, "forallE", 28, 28),
+                definition(8, 33, 32),
+            ],
+        );
+        verdict(&input, expected);
+        if expected.is_empty() {
+            verdict(
+                &input.replace("\"hasProjections\":true", "\"hasProjections\":false"),
+                "unsupported",
+            );
+            verdict(
+                &input.replace("\"numFields\":1", "\"numFields\":2"),
+                "malformed",
+            );
+        }
+    }
+}
 
 #[test]
 fn projection_payload_is_exact() {
@@ -26,14 +97,20 @@ fn projection_requires_verified_declarations() {
     for index in [0, 1, u32::MAX] {
         let input =
             format!(r#"{IDENTITY}{{"ie":7,"proj":{{"typeName":1,"idx":{index},"struct":6}}}}"#);
-        assert_eq!(verdict(&input, "unsupported"), "unsupported: expression\n");
+        assert_eq!(
+            verdict(&input, "unsupported"),
+            "unsupported: unchecked projection\n"
+        );
     }
 }
 
 #[test]
-fn checked_structure_does_not_enable_projections() {
+fn projection_requires_a_checked_use() {
     let prefix = include_str!("../fixtures/nbox.ndjson");
     verdict(prefix, "");
     let input = format!(r#"{prefix}{{"ie":28,"proj":{{"typeName":1,"idx":0,"struct":2}}}}"#);
-    assert_eq!(verdict(&input, "unsupported"), "unsupported: expression\n");
+    assert_eq!(
+        verdict(&input, "unsupported"),
+        "unsupported: unchecked projection\n"
+    );
 }

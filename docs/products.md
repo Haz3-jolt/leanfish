@@ -1,7 +1,11 @@
-# Scoped product domains (LEAN-22)
+# Shared dependent inference (LEAN-60)
 
 When the [format profile](export31.md) permits it, `check_declaration` restarts
-both walks on `product::DOMAIN` or a later `Unsupported` after a product binder.
+both walks after `Unsupported` from the compact checker. Both theorem and
+definition checking use `kernel::product::Checker`. Checked inductive groups
+use its `ensure_sort` before atomic publication, in addition to the separate
+formation, positivity and eliminator checks. `push_type` extends the same
+context for clients checking telescopes.
 `arrow_binder_then_quantified_argument` exercises a `P → P` binder followed
 by an ignored quantified argument: the argument still has to be a proposition,
 not a product ending in a proof. The retry in `src/kernel/product.rs` starts
@@ -10,10 +14,11 @@ single `BinderType::Var` or `Sort`. Instead, intern syntax with normalized
 sort IDs per declaration. Equal IDs mean identical syntax modulo binder
 names, binder info and level normalization. They **never** cache typing:
 infer both uses of an open expression in their own contexts.
-The fallback shares only the earlier verified declarations with the simple
-walk. On a constant, `with_constant` checks lookup, arity and caller scope;
-even a valid reference then declines because `Node` cannot represent it.
-`product_fallback_checks_constant_arguments` exercises this boundary.
+`lower` reads the existing arena. For each constant, resolve the canonical
+name and check arity and caller scope. Intern the entire vector of normalized
+level IDs, not raw wire IDs. Infer by lowering the verified signature under
+that simultaneous substitution. `Scope::restore` reinstates the caller's
+bindings and level memo; all instances share the normal form interner.
 
 * Infer `Sort u : Sort (succ u)`. Look up `#i` in the prefix before its
   binder, lifting the stored type by `i + 1` when using it here.
@@ -23,18 +28,25 @@ even a valid reference then declines because `Node` cannot represent it.
   For a lambda with the same domain, infer the body type in that context
   and build the corresponding product. No proposition shortcut skips a
   domain, even when `v = 0`.
-* For `f a`, require a product type of `f` and exact equality of the
+* For `f a`, expose a product type of `f` and require conversion of the
   inferred argument type and domain. Substitute **a**, not its type, in
   the codomain. At cutoff `d`, keep smaller indices, replace `#d` by
   `a` lifted by `d`, and lower larger indices by one. Lifting shifts only
   indices at or above the cutoff. Only a binder body increases the cutoff.
+* For an ordinary `let`, form the annotation and check the value even if
+  unused. Substitute that value capture-free in the body before inference.
+  A let binds only in its body, not its annotation or value. `nondep: true`
+  is unsupported. [Projections](projections.md) use the same substitution
+  on the checked constructor telescope.
 * Require the declared type to inhabit a sort, specifically `Prop` for a
-  theorem. For both theorems and safe definitions, compare its whole syntax
-  with the inferred type of the value. A mismatch at an
-  application may require conversion, so decline it. There is no rule for
-  proof irrelevance, eta, beta reduction or constant unfolding here. Exceeding
-  128 recursive steps per descent or 100,000 combined inference and rewrite
-  visits per declaration also declines. The level budget applies separately.
+  theorem. Compare the entire inferred type of the value with that declaration.
+  The conservative `whnf`/`defeq` interface here handles identical interned
+  nodes, products, let substitution and applied, previously checked definitions
+  of the form `fun (X : Sort u) => X`. It is not general conversion. Unresolved
+  applications, projections or constants decline rather than being assumed
+  equal. The shared conversion workstream owns broader reduction, eta and
+  proof irrelevance. Depth 128 and 100,000 work units bound each checker's
+  recursive traversals and universe arguments; normalization has a separate budget.
 
 ## Proof boundary
 
@@ -43,17 +55,22 @@ even a valid reference then declines because `Node` cannot represent it.
 * `scoped_lookup`: every index in every prefix of eight arbitrary IDs,
   including overflow, yields precisely the selected ID and required lift
   or an error.
-* `formation`: arbitrary domain and body types must both be sorts; using a
+* `formation`: only a sort permits appending the original domain to a
+  one-entry context. Arbitrary domain and body types must both be sorts; using a
   numeric `imax` callback yields zero exactly for a zero body. The shared
   LEAN-14 `level::product_universes` checks the fold up to four domains over
   three numeric levels. Actual sort IDs are **not** numbers to maximize:
   production uses the guarded level join, not the proof callback.
 * `application`: arbitrary inputs select the codomain and substitution of
-  the supplied term exactly for a product and matching domain ID.
+  the supplied term exactly for a product whose comparison callback succeeds.
+  The callback models identical IDs or a successful conversion.
 * `binder_cutoffs` checks child selection, binder depth and reconstruction
   for arbitrary children and all reachable cutoffs. `variable_edits` checks
   the index laws, overflow and replacement callback arguments for arbitrary
   machine indices.
+* `let_and_projection_cutoffs` checks all three let operands and the
+  projection receiver. `projection_selection` checks family, head, arity
+  and field bounds, assuming verified descriptor and receiver judgments.
 
 These are local implications, not an induction over the recursive walks.
 They assume correct subjudgments, interning, scoped sort IDs, callback
@@ -61,6 +78,25 @@ implementations and context construction. They do not verify the whole
 normalizer, recursion, parser, dispatch, final comparison or executable.
 
 ## Verification and integration
+
+LEAN-60 AC-1: Check universes, constants, dependent application and binder
+scope across products, lambdas, lets and verified projections; reject invalid
+arguments, unverified bodies, forward references and forged fields.
+Test: `cargo test --locked --workspace && bash scripts/check-release.sh target/release/leanfish`
+
+LEAN-60 AC-2: `paired_binders_match_separate_walks` compares the compact
+decisions with shared checking on 4,096 generated type/value pairs in each
+declaration mode. `dependent_projection_under_binders` uses an earlier definition,
+a projected proposition and a let in both declaration kinds. The pinned
+release differential includes `recover`, `transportProof`, `recoverAlias`
+and five mutations. With general structure dependencies, `--structures`
+additionally checks `instHAdd`, `chooseRight` on a newly constructed renamed
+pair and forged companions (including changing just the return field type). Set
+`MATHLIB_PREFIX` to the private 512-record prefix to test through record 244.
+`--combined` also requires the projection equation after conversion integration.
+Test: `bash scripts/check-inference.sh` and, on the integrated release, `bash scripts/check-inference.sh --combined`
+
+### Original scoped product regressions (LEAN-22)
 
 AC-1: Accept nested and dependent products; reject escaped variables,
 non-sort components, wrong arguments, wrong universes and forward references.

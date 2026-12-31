@@ -1,7 +1,7 @@
 use super::{Arena, Decoder, Expr, ExprId, Inductive, Level, LevelId, NameId, Object};
 use crate::CheckError::{self, Invalid, Unsupported};
 use crate::Declarations;
-use crate::term::{Recursor, Signature, StructureRecursor};
+use crate::term::{ConstructorInfo, InductiveInfo, Recursor, Signature, StructureRecursor};
 use std::collections::HashSet;
 use std::io::BufRead;
 use std::iter::once;
@@ -33,6 +33,7 @@ fn project(arena: &Arena, id: ExprId) -> Option<Node<NameId, ExprId>> {
             },
         ),
         Expr::BVar(index) => Node::Var(index),
+        Expr::Proj { .. } | Expr::Let { .. } => return None,
         Expr::Pi { domain, body } => Node::Pi(domain, body),
         Expr::Lam { domain, body } => Node::Lam(domain, body),
         Expr::App { function, argument } => Node::App(function, argument),
@@ -77,7 +78,7 @@ impl Inductive {
         let [Object(rule)] = &*rec.rules else {
             return Err(Unsupported("rule count"));
         };
-        let family = owner.decl.signature(decoder, arena)?;
+        let mut family = owner.decl.signature(decoder, arena)?;
         let constructor = ctor.decl.signature(decoder, arena)?;
         let mut recursor = rec.decl.signature(decoder, arena)?;
         let universe = match family.params.as_slice() {
@@ -104,6 +105,16 @@ impl Inductive {
         schema
             .elimination(&read, field_arity, recursor.ty, arena.resolve(rule.rhs)?)
             .ok_or(Invalid("structure eliminator or rule"))?;
+        family.inductive = Some(Box::new(InductiveInfo {
+            family: family.name,
+            num_params: 1,
+            num_indices: 0,
+            has_projections: owner.has_projections,
+            constructors: vec![ConstructorInfo {
+                name: constructor.name,
+                num_fields: 1,
+            }],
+        }));
         recursor.recursor = Some(Recursor::Structure(StructureRecursor {
             family: family.name,
             constructor: constructor.name,
@@ -123,14 +134,22 @@ impl CheckedGroup {
         Self(members.collect())
     }
 
-    pub fn publish(self, declarations: &mut Declarations) -> Result<(), CheckError> {
+    pub fn publish(self, arena: &Arena, declarations: &mut Declarations) -> Result<(), CheckError> {
         let mut names = HashSet::with_capacity(self.0.len());
         for member in &self.0 {
             if !names.insert(member.name) || declarations.contains_key(&member.name) {
                 return Err(Invalid("duplicate declaration name"));
             }
         }
-        declarations.extend(self.0.into_iter().map(|member| (member.name, member)));
+        let mut families = Declarations::with_capacity(self.0.len());
+        for member in self.0 {
+            let mut checker =
+                crate::kernel::product::Checker::new(arena, declarations, &member.params)?;
+            checker.families = Some(&families);
+            checker.ensure_sort(member.ty)?;
+            families.insert(member.name, member);
+        }
+        declarations.extend(families);
         Ok(())
     }
 }
@@ -144,6 +163,8 @@ mod tests {
             name: NameId(name),
             params: Vec::new(),
             ty: Arena::default().push(0, Expr::Sort(LevelId::ZERO)).unwrap(),
+            body: None,
+            inductive: None,
             recursor: None,
         }
     }
@@ -157,7 +178,9 @@ mod tests {
             assert_eq!(group.0, expected);
 
             let mut declarations = Declarations::new();
-            group.publish(&mut declarations).unwrap();
+            let mut arena = Arena::default();
+            arena.push(0, Expr::Sort(LevelId::ZERO)).unwrap();
+            group.publish(&arena, &mut declarations).unwrap();
             assert_eq!(declarations.len(), expected.len());
             for member in expected {
                 assert_eq!(declarations.get(&member.name), Some(&member));
@@ -170,7 +193,7 @@ mod tests {
         let group = CheckedGroup::new(signature(1), [signature(2), signature(2)], signature(3));
         let mut declarations = Declarations::new();
         assert_eq!(
-            group.publish(&mut declarations),
+            group.publish(&Arena::default(), &mut declarations),
             Err(Invalid("duplicate declaration name"))
         );
         assert!(declarations.is_empty());
@@ -183,7 +206,7 @@ mod tests {
         existing.params.push(NameId(5));
         let mut declarations = Declarations::from([(existing.name, existing)]);
         assert_eq!(
-            group.publish(&mut declarations),
+            group.publish(&Arena::default(), &mut declarations),
             Err(Invalid("duplicate declaration name"))
         );
         assert_eq!(declarations.len(), 1);

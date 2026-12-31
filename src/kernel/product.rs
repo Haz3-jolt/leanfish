@@ -1,9 +1,10 @@
-use super::{Declarations, with_constant};
+use super::Declarations;
 use crate::CheckError::{self, Invalid, Unsupported};
 use crate::level::Scope;
-use crate::term::{Arena, Expr, ExprId, Theorem};
+use crate::term::{Arena, Expr, ExprId, NameId, Signature, Theorem};
 use std::collections::HashMap;
 
+mod projection;
 #[cfg(kani)]
 mod proofs;
 #[cfg(test)]
@@ -12,26 +13,29 @@ mod tests;
 pub(super) const DOMAIN: CheckError = Unsupported("product as a binder domain");
 const LIMIT: CheckError = Unsupported("scoped product limit");
 const CONVERSION: CheckError = Unsupported("product requires conversion");
-const DEPTH: usize = 128;
+pub(crate) const DEPTH: usize = 128;
 
-type Id = usize;
-type Checked<T> = Result<T, CheckError>;
+pub(crate) type Id = usize;
+pub(crate) type Checked<T> = Result<T, CheckError>;
 
 #[cfg_attr(kani, derive(kani::Arbitrary))]
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-enum Node {
+pub(crate) enum Node {
     Sort(usize),
     Var(usize),
     Pi(Id, Id),
     Lam(Id, Id),
     App(Id, Id),
+    Const(NameId, usize),
+    Let(Id, Id, Id),
+    Proj(NameId, usize, Id),
 }
 
 impl Node {
     fn universe(self) -> Checked<usize> {
         match self {
             Self::Sort(level) => Ok(level),
-            Self::App(..) => Err(CONVERSION),
+            Self::App(..) | Self::Const(..) | Self::Proj(..) => Err(CONVERSION),
             _ => Err(Invalid("expected a type")),
         }
     }
@@ -44,16 +48,24 @@ impl Node {
         Ok(Self::Sort(imax(domain_level, self.universe()?)?))
     }
 
+    fn bind_domain(self, domain: Id, context: &mut Vec<Id>) -> Checked<usize> {
+        let level = self.universe()?;
+        context.push(domain);
+        Ok(level)
+    }
+
     fn application(
         self,
         argument: Id,
         actual: Id,
-        mismatch: impl FnOnce(Id, Id) -> CheckError,
+        convert: impl FnOnce(Id, Id) -> Checked<()>,
     ) -> Checked<(Id, Edit)> {
         match self {
-            Self::Pi(domain, body) if domain == actual => Ok((body, Edit::Substitute(argument))),
-            Self::Pi(domain, _) => Err(mismatch(actual, domain)),
-            Self::App(..) => Err(CONVERSION),
+            Self::Pi(domain, body) => {
+                convert(actual, domain)?;
+                Ok((body, Edit::Substitute(argument)))
+            }
+            Self::App(..) | Self::Const(..) | Self::Proj(..) => Err(CONVERSION),
             _ => Err(Invalid("expected a function")),
         }
     }
@@ -69,7 +81,13 @@ impl Node {
             Self::App(function, argument) => {
                 Self::App(visit(function, depth)?, visit(argument, depth)?)
             }
-            Self::Sort(_) | Self::Var(_) => self,
+            Self::Let(ty, value, body) => Self::Let(
+                visit(ty, depth)?,
+                visit(value, depth)?,
+                visit(body, depth + 1)?,
+            ),
+            Self::Proj(owner, index, receiver) => Self::Proj(owner, index, visit(receiver, depth)?),
+            Self::Sort(_) | Self::Var(_) | Self::Const(..) => self,
         })
     }
 }
@@ -105,17 +123,48 @@ impl Edit {
     }
 }
 
-struct Checker<'a> {
+pub(crate) struct Checker<'a> {
     arena: &'a Arena,
     declarations: &'a Declarations,
-    scope: Scope<'a>,
+    pub(crate) families: Option<&'a Declarations>,
+    pub(crate) scope: Scope<'a>,
+    levels: Vec<Vec<usize>>,
+    instances: HashMap<Vec<usize>, usize>,
+    projections: Vec<ExprId>,
     nodes: Vec<Node>,
     ids: HashMap<Node, Id>,
     context: Vec<Id>,
     remaining: usize,
 }
 
-impl Checker<'_> {
+impl<'a> Checker<'a> {
+    pub(crate) fn new(
+        arena: &'a Arena,
+        declarations: &'a Declarations,
+        params: &[NameId],
+    ) -> Checked<Self> {
+        Ok(Self {
+            arena,
+            declarations,
+            families: None,
+            scope: Scope::new(&arena.levels, params)?,
+            levels: Vec::new(),
+            instances: HashMap::new(),
+            projections: Vec::new(),
+            nodes: Vec::new(),
+            ids: HashMap::new(),
+            context: Vec::new(),
+            remaining: 100_000,
+        })
+    }
+
+    fn lookup(&self, name: NameId) -> Checked<&'a Signature> {
+        self.families
+            .and_then(|table| table.get(&name))
+            .or_else(|| self.declarations.get(&name))
+            .ok_or(Invalid("unknown constant"))
+    }
+
     fn intern(&mut self, node: Node) -> Id {
         *self.ids.entry(node).or_insert_with(|| {
             let id = self.nodes.len();
@@ -132,7 +181,7 @@ impl Checker<'_> {
     fn rewrite(&mut self, id: Id, edit: Edit, depth: usize, fuel: usize) -> Checked<Id> {
         let fuel = self.step(fuel)?;
         let node = match self.nodes[id] {
-            Node::Sort(_) => return Ok(id),
+            Node::Sort(_) | Node::Const(..) => return Ok(id),
             Node::Var(index) => edit.variable(index, depth, |argument, shift| {
                 let lifted = self.rewrite(argument, Edit::Lift(shift), 0, fuel)?;
                 Ok(self.nodes[lifted])
@@ -144,69 +193,204 @@ impl Checker<'_> {
         Ok(self.intern(node))
     }
 
-    fn mismatch(&self, mut actual: Id, mut expected: Id) -> CheckError {
-        loop {
-            match (self.nodes[actual], self.nodes[expected]) {
-                (Node::App(..), _) | (_, Node::App(..)) => return CONVERSION,
-                (Node::Pi(left, body), Node::Pi(right, other)) => {
-                    (actual, expected) = if left != right {
-                        (left, right)
-                    } else {
-                        (body, other)
-                    };
+    fn lift(&mut self, term: Id, shift: usize) -> Checked<Id> {
+        self.rewrite(term, Edit::Lift(shift), 0, DEPTH)
+    }
+
+    fn instantiate(&mut self, body: Id, argument: Id) -> Checked<Id> {
+        self.rewrite(body, Edit::Substitute(argument), 0, DEPTH)
+    }
+
+    pub(crate) fn lower(&mut self, expr: ExprId, fuel: usize) -> Checked<Id> {
+        let fuel = self.step(fuel)?;
+        let node = match *self.arena.get(expr) {
+            Expr::Sort(level) => Node::Sort(self.scope.sort(level)?),
+            Expr::BVar(index) => Node::Var(index),
+            Expr::Const { name, ref levels } => {
+                if self.lookup(name)?.params.len() != levels.len() {
+                    return Err(Invalid("universe arity mismatch"));
                 }
-                _ => return Invalid("product type mismatch"),
+                self.remaining = self.remaining.checked_sub(levels.len()).ok_or(LIMIT)?;
+                let sorts = levels
+                    .iter()
+                    .map(|&level| self.scope.sort(level))
+                    .collect::<Checked<Vec<_>>>()?;
+                let instance = self.instances.entry(sorts).or_insert_with_key(|sorts| {
+                    self.levels.push(sorts.clone());
+                    self.levels.len() - 1
+                });
+                Node::Const(name, *instance)
             }
+            Expr::Pi { domain, body } => {
+                Node::Pi(self.lower(domain, fuel)?, self.lower(body, fuel)?)
+            }
+            Expr::Lam { domain, body } => {
+                Node::Lam(self.lower(domain, fuel)?, self.lower(body, fuel)?)
+            }
+            Expr::App { function, argument } => {
+                Node::App(self.lower(function, fuel)?, self.lower(argument, fuel)?)
+            }
+            Expr::Let { ty, value, body } => Node::Let(
+                self.lower(ty, fuel)?,
+                self.lower(value, fuel)?,
+                self.lower(body, fuel)?,
+            ),
+            Expr::Proj {
+                owner,
+                index,
+                receiver,
+            } => {
+                self.projections.push(expr);
+                Node::Proj(owner, index, self.lower(receiver, fuel)?)
+            }
+        };
+        Ok(self.intern(node))
+    }
+
+    fn instance(&mut self, expr: ExprId, params: &[NameId], levels: usize) -> Checked<Id> {
+        let caller = self.scope.enter_sorts(params, &self.levels[levels])?;
+        let result = self.lower(expr, DEPTH);
+        self.scope.restore(caller);
+        result
+    }
+
+    fn whnf(&mut self, term: Id, fuel: usize) -> Checked<Id> {
+        if let Node::App(function, argument) = self.nodes[term]
+            && let Node::Const(name, _) = self.nodes[function]
+            && let Some(value) = self.lookup(name)?.body
+            && let Expr::Lam { domain, body } = *self.arena.get(value)
+            && matches!(self.arena.get(domain), Expr::Sort(_))
+            && self.arena.get(body) == &Expr::BVar(0)
+        {
+            let fuel = self.step(fuel)?;
+            return self.whnf(argument, fuel);
+        }
+        if let Node::Let(_, value, body) = self.nodes[term] {
+            let fuel = self.step(fuel)?;
+            let reduced = self.instantiate(body, value)?;
+            return self.whnf(reduced, fuel);
+        }
+        Ok(term)
+    }
+
+    fn defeq(&mut self, left: Id, right: Id, fuel: usize) -> Checked<bool> {
+        if left == right {
+            return Ok(true);
+        }
+        let fuel = self.step(fuel)?;
+        let left = self.whnf(left, fuel)?;
+        let right = self.whnf(right, fuel)?;
+        if left == right {
+            return Ok(true);
+        }
+        match (self.nodes[left], self.nodes[right]) {
+            (Node::Pi(domain, body), Node::Pi(other, result)) => {
+                Ok(self.defeq(domain, other, fuel)? && self.defeq(body, result, fuel)?)
+            }
+            (Node::App(..) | Node::Const(..) | Node::Proj(..), _)
+            | (_, Node::App(..) | Node::Const(..) | Node::Proj(..)) => Err(CONVERSION),
+            _ => Ok(false),
         }
     }
 
-    fn infer(&mut self, expr: ExprId, fuel: usize) -> Checked<(Id, Id)> {
+    fn convert(&mut self, actual: Id, expected: Id, fuel: usize) -> Checked<()> {
+        if !self.defeq(actual, expected, fuel)? {
+            return Err(Invalid("product type mismatch"));
+        }
+        Ok(())
+    }
+
+    fn type_head(&mut self, term: Id, fuel: usize) -> Checked<Node> {
+        let ty = self.infer(term, fuel)?;
+        let head = self.whnf(ty, fuel)?;
+        Ok(self.nodes[head])
+    }
+
+    pub(crate) fn infer(&mut self, term: Id, fuel: usize) -> Checked<Id> {
         let fuel = self.step(fuel)?;
-        let (term, ty) = match *self.arena.get(expr) {
-            Expr::Sort(level) => {
-                let sort = self.scope.sort(level)?;
-                let successor = self.scope.sort_type(level)?;
-                (Node::Sort(sort), self.intern(Node::Sort(successor)))
+        match self.nodes[term] {
+            Node::Sort(sort) => {
+                let successor = self.scope.successor(sort)?;
+                Ok(self.intern(Node::Sort(successor)))
             }
-            Expr::BVar(index) => {
+            Node::Var(index) => {
                 let (stored, shift) = binding(&self.context, index)?;
-                (
-                    Node::Var(index),
-                    self.rewrite(stored, Edit::Lift(shift), 0, DEPTH)?,
-                )
+                self.lift(stored, shift)
             }
-            Expr::Const { name, ref levels } => {
-                return with_constant(self.declarations, name, levels, &mut self.scope, |_, _| {
-                    Err(Unsupported("constant in scoped product"))
-                });
+            Node::Const(name, levels) => {
+                let signature = self.lookup(name)?;
+                self.instance(signature.ty, &signature.params, levels)
             }
-            ref binder @ (Expr::Pi { domain, body } | Expr::Lam { domain, body }) => {
-                let (domain, ty) = self.infer(domain, fuel)?;
-                let level = self.nodes[ty].universe()?;
-                self.context.push(domain);
-                let (body, ty) = self.infer(body, fuel)?;
+            Node::Pi(domain, body) => {
+                let level = self.bind(domain, fuel)?;
+                let result = self.type_head(body, fuel);
                 self.context.pop();
-                if matches!(binder, Expr::Pi { .. }) {
-                    let sort = self.nodes[ty].product_sort(level, |left, right| {
-                        self.scope.product_sort(&[left], right)
-                    })?;
-                    (Node::Pi(domain, body), self.intern(sort))
-                } else {
-                    (Node::Lam(domain, body), self.intern(Node::Pi(domain, ty)))
-                }
+                let sort = result?
+                    .product_sort(level, |left, right| self.scope.product_sort(&[left], right))?;
+                Ok(self.intern(sort))
             }
-            Expr::App { function, argument } => {
-                let (function, function_ty) = self.infer(function, fuel)?;
-                let (argument, ty) = self.infer(argument, fuel)?;
-                let (body, edit) =
-                    self.nodes[function_ty].application(argument, ty, |actual, expected| {
-                        self.mismatch(actual, expected)
-                    })?;
-                let result = self.rewrite(body, edit, 0, DEPTH)?;
-                (Node::App(function, argument), result)
+            Node::Lam(domain, body) => {
+                self.bind(domain, fuel)?;
+                let result = self.infer(body, fuel);
+                self.context.pop();
+                Ok(self.intern(Node::Pi(domain, result?)))
             }
-        };
-        Ok((self.intern(term), ty))
+            Node::App(function, argument) => {
+                let head = self.type_head(function, fuel)?;
+                let actual = self.infer(argument, fuel)?;
+                let (body, edit) = head.application(argument, actual, |ty, domain| {
+                    self.convert(ty, domain, fuel)
+                })?;
+                self.rewrite(body, edit, 0, DEPTH)
+            }
+            Node::Let(ty, value, body) => {
+                self.type_head(ty, fuel)?.universe()?;
+                self.check_value(value, ty, fuel)?;
+                let body = self.instantiate(body, value)?;
+                self.infer(body, fuel)
+            }
+            Node::Proj(owner, index, receiver) => self.project(owner, index, receiver, fuel),
+        }
+    }
+
+    fn bind(&mut self, domain: Id, fuel: usize) -> Checked<usize> {
+        self.type_head(domain, fuel)?
+            .bind_domain(domain, &mut self.context)
+    }
+
+    fn check_value(&mut self, value: Id, expected: Id, fuel: usize) -> Checked<()> {
+        let actual = self.infer(value, fuel)?;
+        self.convert(actual, expected, fuel)
+    }
+
+    fn complete(&mut self) {
+        for id in self.projections.drain(..) {
+            self.arena.checked_projection(id);
+        }
+    }
+
+    pub(crate) fn push_type(&mut self, domain: ExprId) -> Checked<usize> {
+        self.projections.clear();
+        let domain = self.lower(domain, DEPTH)?;
+        let level = self.bind(domain, DEPTH)?;
+        self.complete();
+        Ok(level)
+    }
+
+    pub(crate) fn ensure_sort(&mut self, ty: ExprId) -> Checked<usize> {
+        let level = self.push_type(ty)?;
+        self.context.pop();
+        Ok(level)
+    }
+
+    pub(crate) fn check(&mut self, value: ExprId, ty: ExprId) -> Checked<()> {
+        self.projections.clear();
+        let expected = self.lower(ty, DEPTH)?;
+        self.type_head(expected, DEPTH)?.universe()?;
+        let term = self.lower(value, DEPTH)?;
+        self.check_value(term, expected, DEPTH)?;
+        self.complete();
+        Ok(())
     }
 }
 
@@ -216,23 +400,9 @@ pub(super) fn check(
     declarations: &Declarations,
     theorem: bool,
 ) -> Checked<()> {
-    let mut checker = Checker {
-        arena,
-        declarations,
-        scope: Scope::new(&arena.levels, &declaration.params)?,
-        nodes: Vec::new(),
-        ids: HashMap::new(),
-        context: Vec::new(),
-        remaining: 100_000,
-    };
-    let (expected, ty) = checker.infer(declaration.ty, DEPTH)?;
-    let level = checker.nodes[ty].universe()?;
-    if theorem && level != 0 {
+    let mut checker = Checker::new(arena, declarations, &declaration.params)?;
+    if theorem && checker.ensure_sort(declaration.ty)? != 0 {
         return Err(Invalid("expected a proposition"));
     }
-    let (_, actual) = checker.infer(declaration.value, DEPTH)?;
-    if actual != expected {
-        return Err(checker.mismatch(actual, expected));
-    }
-    Ok(())
+    checker.check(declaration.value, declaration.ty)
 }

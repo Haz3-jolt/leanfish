@@ -3,6 +3,24 @@ use crate::level::LevelId;
 use crate::term::NameId;
 
 #[test]
+fn lowering_does_not_authorize_a_projection() {
+    let mut arena = Arena::default();
+    let prop = arena.push(0, Expr::Sort(LevelId::ZERO)).unwrap();
+    let projection = arena.push_projection(1, NameId(1), 0, prop).unwrap();
+    let declarations = Declarations::new();
+    let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
+    checker.lower(projection, DEPTH).unwrap();
+    checker.ensure_sort(prop).unwrap();
+    assert!(arena.has_unchecked_projections());
+    assert!(matches!(
+        checker.ensure_sort(projection),
+        Err(Unsupported(_))
+    ));
+    checker.ensure_sort(prop).unwrap();
+    assert!(arena.has_unchecked_projections());
+}
+
+#[test]
 fn definition_mode_still_checks_the_entire_type() {
     let mut arena = Arena::default();
     let prop = arena.push(0, Expr::Sort(LevelId::ZERO)).unwrap();

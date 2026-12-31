@@ -1,6 +1,9 @@
 use crate::CheckError;
 use crate::level::{LevelId, Levels};
+use std::cell::RefCell;
+use std::collections::BTreeSet;
 
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct NameId(pub u32);
 
@@ -39,6 +42,16 @@ pub enum Expr {
         function: ExprId,
         argument: ExprId,
     },
+    Let {
+        ty: ExprId,
+        value: ExprId,
+        body: ExprId,
+    },
+    Proj {
+        owner: NameId,
+        index: usize,
+        receiver: ExprId,
+    },
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -54,7 +67,45 @@ pub struct Signature {
     pub name: NameId,
     pub params: Vec<NameId>,
     pub ty: ExprId,
+    pub body: Option<ExprId>,
+    pub inductive: Option<Box<InductiveInfo>>,
     pub recursor: Option<Recursor>,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub struct InductiveInfo {
+    pub family: NameId,
+    pub num_params: usize,
+    pub num_indices: usize,
+    pub has_projections: bool,
+    pub constructors: Vec<ConstructorInfo>,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub struct ConstructorInfo {
+    pub name: NameId,
+    pub num_fields: usize,
+}
+
+pub(crate) fn projection_field(
+    owner: NameId,
+    family: NameId,
+    head: NameId,
+    parameters: usize,
+    arguments: usize,
+    fields: usize,
+    index: usize,
+) -> Result<(), CheckError> {
+    if owner != family || head != owner {
+        return Err(CheckError::Invalid("projection receiver type mismatch"));
+    }
+    if arguments != parameters {
+        return Err(CheckError::Unsupported("projection instance mismatch"));
+    }
+    if index >= fields {
+        return Err(CheckError::Invalid("projection index out of range"));
+    }
+    Ok(())
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -81,6 +132,7 @@ pub struct EnumerationRecursor {
 #[derive(Default)]
 pub struct Arena {
     expressions: Vec<Expr>,
+    pending_projections: RefCell<BTreeSet<u32>>,
     pub levels: Levels,
 }
 
@@ -89,7 +141,7 @@ impl Arena {
     pub(crate) fn model(expressions: Vec<Expr>) -> Self {
         Self {
             expressions,
-            levels: Levels::default(),
+            ..Self::default()
         }
     }
 
@@ -104,6 +156,33 @@ impl Arena {
         self.check_next(index)?;
         self.expressions.push(expr);
         Ok(ExprId(index))
+    }
+
+    pub fn push_projection(
+        &mut self,
+        ie: u32,
+        owner: NameId,
+        index: usize,
+        receiver: ExprId,
+    ) -> Result<ExprId, CheckError> {
+        let id = self.push(
+            ie,
+            Expr::Proj {
+                owner,
+                index,
+                receiver,
+            },
+        )?;
+        self.pending_projections.get_mut().insert(ie);
+        Ok(id)
+    }
+
+    pub fn checked_projection(&self, id: ExprId) {
+        self.pending_projections.borrow_mut().remove(&id.0);
+    }
+
+    pub fn has_unchecked_projections(&self) -> bool {
+        !self.pending_projections.borrow().is_empty()
     }
 
     pub fn resolve(&self, index: u32) -> Result<ExprId, CheckError> {

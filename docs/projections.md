@@ -1,18 +1,28 @@
 # Projection boundary (LEAN-19)
 
-**Prerequisite only.** Release builds decode exactly `typeName`, `idx` and
+**Release typing (LEAN-60).** Decode exactly `typeName`, `idx` and
 `struct` as unsigned 32-bit indices, resolving the name and the earlier
-expression. Bad payloads are malformed. Even a well-shaped projection after
-a valid theorem still returns `Unsupported`. The semantic module is compiled
-only for tests and Kani. There is no projection registration or second
-declaration environment.
+expression. Bad payloads are malformed. The retained LEAN-57 pending set
+keeps a projection unsupported at EOF until a successful typing walk uses
+it. This is not a cache of receiver types: every use is checked again.
+
+After the one-field data schema verifies the family, constructor and rule,
+record its constructor and verified arities on the family. The projection
+flag alone never provides a descriptor. `kernel/product/projection.rs`
+infers the receiver (including **all** constructor arguments), exposes the
+family application, checks the common `projection_field` predicate and
+instantiates the checked constructor with the receiver's normalized levels.
+Substitute each actual parameter, then projections of earlier fields, into
+the telescope. Select the next domain. The standalone schema publishes only
+one-field descriptors; multi-field coverage needs general group validation.
+This path infers a type; it does not execute a projection reduction.
 
 **AC-1.** Check the instantiated receiver, select an existing field, substitute
 the receiver's parameters, and reduce only on a matching, fully applied and
 type-checked constructor. Decline unsupported dependencies and opaque types.
 Test: `cargo test --locked projection`
 
-## Conditional rule
+## Original conditional rule (LEAN-19)
 
 `DataStructure` is a private borrowed view constructed **only by the fixtures
 and proof**, not a verifier for declarations. Activation requires LEAN-15's
@@ -105,6 +115,7 @@ declarations and zero decisions.
 With LEAN-15 (`f95da56cb891`), both `084` and the regenerated pair export
 decline at `structure shape` on line 64, before the first projection on
 line 70. Both have two parameters and two fields; the checked fragment
-requires one of each. The CLI accepts the `NBox` group but declines a
-subsequent `proj` as `unsupported: expression`. Mathlib record 197 is still
-a target, not measured progress.
+requires one of each. That earlier CLI declined even a `proj` after `NBox`.
+The shared checker now tests successful and forged uses via `cargo test
+--locked --test cli projections::`. The two-field fixture remains unsupported
+without the general structure validator.

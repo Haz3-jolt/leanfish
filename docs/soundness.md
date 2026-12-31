@@ -58,7 +58,9 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    structural validation and one of the [one-field](structures.md),
    [enumeration](enumerations.md), [indexed](indexed.md) or
    [direct recursion](recursive.md) schemas. `CheckedGroup::publish` preflights
-   the family, all constructors and the recursor before inserting any signature. Metadata,
+   the family, all constructors and the recursor. The shared checker requires
+   a sort for each signature in order, with only preceding members in a
+   group-local overlay. Only the complete group becomes visible globally. Metadata,
    names and expressions never count as declarations. Success requires clean
    EOF and a nonempty declaration set. Any error propagates immediately;
    there is no second route to exit 0. Tests include multiple theorems, an
@@ -113,11 +115,13 @@ at **use**: allocating syntax does not introduce a declaration. In `infer`,
 the current declaration and all later ones are absent from the environment.
 Only signatures of checked theorems, safe definitions and complete inductive
 groups are available, never an axiom, opaque declaration or a provisional member.
-The table stores no bodies. Checked recursor descriptors authorize only
+Only checked safe definitions have stored bodies. Theorem proofs do not
+unfold. Checked recursor descriptors authorize only
 [structure elimination](structures.md#publication-and-downstream-use) in a definition,
 [restricted enumeration use](enumerations.md#downstream-use) or
 [reflexivity computation](indexed.md) in a definition. The direct recursion
-marker does not authorize reduction. There is no unfolding path.
+marker does not authorize reduction. Typing a reference to the recursor's
+checked signature is distinct from executing its rules.
 
 `Scope::with_arguments` checks exact arity and normalizes every actual in
 the caller, including arguments for unused parameters. `bind` pairs results
@@ -127,10 +131,10 @@ a fresh level memo but the caller's sort interner and work budget. Thus
 identically spelled parameters cannot capture actuals, unrelated sort IDs
 cannot compare equal, and the caller's substitution and memo are restored
 before checking the next operand. No body is rechecked or assumed valid
-from its type alone. The result is reversed into inference order. At a constant
-type head, `type_head` uses the same lookup and argument checks. A closed
-signature here is either a product (not a sort) or a sort. Reject the former
-as a type and decline the latter because type aliases are not represented.
+from its type alone. The result is reversed into inference order. A constant
+in a type goes through [shared inference](products.md) instead. `enter_sorts`
+binds normalized arguments with the same arity and simultaneous substitution
+rule; `Checker::instance` restores caller bindings even when lowering fails.
 
 `constant_matches_inline_proof_under_simultaneous_substitution` compares a
 reference at `(v, succ u)` with the explicit lambda on matching and mismatched
@@ -156,18 +160,14 @@ self, arity and scope errors. Test: `bash scripts/check-release.sh target/releas
 
 ## Typing rules in `src/kernel.rs`
 
-The rules below describe `check_simple`. A product-domain decline from
-this walk or [simple definition typing](definitions.md) restarts the entire
-judgment under the [scoped product rules](products.md). `Simple::binder`
-remembers a product domain even when the compact proposition-arrow rule
-succeeds, so a later decline also triggers the restart. Neither successful
-checks nor invalid judgments are retried.
+The rules below describe the compact fast path. A decline from this walk or
+[definition typing](definitions.md) restarts the entire judgment under the
+[shared inference rules](products.md). Neither successful checks nor invalid
+judgments are retried.
 For [polymorphic 3.1.0 declarations](export31.md), the simple walk's
 decline is final: the retry could introduce an incompatible implicit `imax`.
 The scoped retry does not reuse the prefix cache or a partial typing result.
-It validates constant lookups and universe arguments but declines rather than
-interning a constant. A product used only as a theorem term does not by
-itself trigger this fallback.
+It validates lookup, universe arguments and applications even in annotations.
 
 Contexts list binder types oldest first; `#0` is the newest variable. A
 stored type is relative to the context **before** its binder. The context is
@@ -329,7 +329,8 @@ failed checks and four satisfied covers for lookup and each prefix harness,
 five for application, three each for `guarded_level_rules`,
 `exact_simultaneous_bindings` and `complete_signature`, and two each
 for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
-The five [scoped product harnesses](products.md) have fifteen covers in total.
+The [shared inference harnesses](products.md) also check let and projection
+cutoffs, conversion-dependent application and projection selection.
 The three [structure harnesses](structures.md) have six covers.
 The four [enumeration harnesses](enumerations.md) have eleven covers.
 The two eta harnesses have seven covers and the two recursive-field
@@ -435,8 +436,9 @@ sufficient memory. No consistency, resource bound or full Lean result follows.
 Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
 mutual groups, axioms, unsafe or partial definitions, opaque declarations,
-quotients, inductives outside the three schemas, recursive reduction, type aliases, lets, projections,
-literals and expression metadata. Outside the scoped product fragment the
+quotients, unsupported inductive schemas, recursive reduction, general unfolding,
+`nondep: true` lets, unchecked projections, literals and expression metadata.
+Outside the scoped product fragment the
 checker also declines applications in types, general products as theorem terms and
 computed types as `Sort` arguments. Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the

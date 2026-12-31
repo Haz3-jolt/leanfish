@@ -8,6 +8,8 @@ mod definitions;
 mod indexed;
 #[path = "cli/inductives.rs"]
 mod inductives;
+#[path = "cli/lets.rs"]
+mod lets;
 #[path = "cli/products.rs"]
 mod products;
 #[path = "cli/projections.rs"]
@@ -247,8 +249,8 @@ fn application_operands() {
         (7, 2, "invalid"),
         (7, 6, "invalid"),
         (7, 10, "invalid"),
-        (6, 10, "unsupported"),
-        (6, 4, "unsupported"),
+        (6, 10, "invalid"),
+        (6, 4, "invalid"),
     ] {
         let stream = append(
             &prefix,
@@ -516,7 +518,7 @@ fn universe_application() {
         (1, 10, ""),
         (2, 10, "invalid"),
         (2, 0, "invalid"),
-        (3, 0, "unsupported"),
+        (3, 0, "invalid"),
     ] {
         verdict(
             &append(
@@ -757,7 +759,7 @@ fn proposition_arrow_lifts_both_endpoints() {
 fn unsupported_rules() {
     verdict(&mutated("\"all\":[1]", "\"all\":[1,2]"), "unsupported");
     let product_argument = append(primitives(), &[app(7, 6, 4), theorem(1, 4, 7)]);
-    assert!(verdict(&product_argument, "unsupported").contains("product as a term"));
+    verdict(&product_argument, "invalid");
 }
 
 #[test]
@@ -878,7 +880,12 @@ fn bad_references() {
         } else {
             (IDENTITY, 7)
         };
-        verdict(&append(prefix, std::slice::from_ref(record)), "unsupported");
+        let expected = if record.get("letE").is_some() {
+            ""
+        } else {
+            "unsupported"
+        };
+        verdict(&append(prefix, std::slice::from_ref(record)), expected);
         for path in *references {
             let mut broken = record.clone();
             *broken.pointer_mut(path).unwrap() = json!(missing);

@@ -51,6 +51,7 @@ done
 for pid in "${pids[@]:2}"; do
     [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 32 ]]
     for harness in kernel::structure::structure_application lifted_field structure_rule \
+                   kernel::product::proofs::{let_and_projection_cutoffs,projection_selection} \
                    enumeration_telescope enumeration_elimination \
                    kernel::enumeration::{enumeration_application,enumeration_forwarding} \
                    proof::indexed_{constructor,elimination,computation} export::recursive::direct_call_operand; do

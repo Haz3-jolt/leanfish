@@ -30,6 +30,7 @@ jobs:
           bash scripts/check-indexed.sh
           export PATH="$(lean --print-prefix)/bin:$PATH"
           bash scripts/check-enumerations.sh
+          bash scripts/check-inference.sh
       - run: bash scripts/check-release.sh target/release/leanfish
       - run: bash scripts/test-release-paths.sh
       - run: bash scripts/test-kani-setup.sh

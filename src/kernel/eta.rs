@@ -36,6 +36,7 @@ fn lift(
     let expr = ctx.view(term);
     let lifted = match expr {
         Expr::Sort(_) | Expr::Const { .. } => return Ok(term),
+        Expr::Let { .. } | Expr::Proj { .. } => return Err(Unsupported("complex eta operand")),
         Expr::BVar(index) => Expr::BVar(lift_index(index, cutoff)?),
         Expr::App { function, argument } => Expr::App {
             function: lift(ctx, function, cutoff, remaining)?,

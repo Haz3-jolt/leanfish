@@ -18,6 +18,7 @@ fn project(arena: &Arena, index: u32) -> Result<Term, Error> {
         match *arena.get(arena.resolve(index).map_err(|_| Error::Invalid)?) {
             Sort(id) => Term::Sort(level(id)?),
             BVar(index) => Term::Var(index as u32),
+            Let { .. } | Proj { .. } => return Err(Error::Unsupported),
             Const { name, ref levels } => match &**levels {
                 [source] => Term::Const(name.0, level(*source)?),
                 [target, source] => Term::Rec(name.0, level(*target)?, level(*source)?),

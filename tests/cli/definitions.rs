@@ -40,7 +40,7 @@ fn standalone_definitions() {
     verdict(&append(&prefix, &[theorem(1, 7, 0)]), "invalid");
     verdict(
         &append(&prefix, &[app(8, 6, 0), definition(1, 8, 0)]),
-        "unsupported",
+        "invalid",
     );
 }
 

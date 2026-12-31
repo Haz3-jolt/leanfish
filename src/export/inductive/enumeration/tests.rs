@@ -338,12 +338,12 @@ fn reduction_checks_every_minor_and_substitutes_the_selected_type() {
         (
             r#""fn":30,"arg":3"#,
             r#""fn":30,"arg":1"#,
-            Unsupported("not an enumeration constructor"),
+            Unsupported("product requires conversion"),
         ),
         (
             r#""fn":30,"arg":3"#,
             r#""fn":30,"arg":5"#,
-            Unsupported("neutral or computed enumeration major"),
+            Unsupported("product requires conversion"),
         ),
         (
             r#""us":[1]"#,
@@ -358,7 +358,7 @@ fn reduction_checks_every_minor_and_substitutes_the_selected_type() {
         (
             r#""fn":26,"arg":31"#,
             r#""fn":26,"arg":30"#,
-            Unsupported("partial enumeration recursor"),
+            Unsupported("product requires conversion"),
         ),
     ] {
         assert_eq!(run(&APPLICATION.replace(from, to)), Err(error), "{to}");

@@ -112,7 +112,13 @@ pub struct Scope<'a> {
     substitution: HashMap<NameId, Normal>,
     memo: HashMap<LevelId, Normal>,
     sorts: HashMap<Normal, usize>,
+    forms: Vec<Normal>,
     budget: usize,
+}
+
+pub(crate) struct Bindings {
+    substitution: HashMap<NameId, Normal>,
+    memo: HashMap<LevelId, Normal>,
 }
 
 impl<'a> Scope<'a> {
@@ -126,6 +132,7 @@ impl<'a> Scope<'a> {
             substitution: Self::bind(params, arguments.map(Ok))?,
             memo: HashMap::new(),
             sorts: HashMap::new(),
+            forms: Vec::new(),
             budget: 4_000_000,
         })
     }
@@ -156,12 +163,41 @@ impl<'a> Scope<'a> {
             Ok(self.memo[&level].clone())
         });
         let substitution = Self::bind(params, arguments)?;
-        let caller = std::mem::replace(&mut self.substitution, substitution);
-        let memo = std::mem::take(&mut self.memo);
+        let caller = self.enter(substitution);
         let result = check(self);
-        self.memo = memo;
-        self.substitution = caller;
+        self.restore(caller);
         result
+    }
+
+    fn enter(&mut self, substitution: HashMap<NameId, Normal>) -> Bindings {
+        Bindings {
+            substitution: std::mem::replace(&mut self.substitution, substitution),
+            memo: std::mem::take(&mut self.memo),
+        }
+    }
+
+    pub(crate) fn enter_sorts(
+        &mut self,
+        params: &[NameId],
+        sorts: &[usize],
+    ) -> Result<Bindings, CheckError> {
+        let zero = Normal::default();
+        let arguments = sorts.iter().map(|&sort| {
+            let normal = if sort == 0 {
+                &zero
+            } else {
+                &self.forms[sort - 1]
+            };
+            self.budget = self.budget.checked_sub(normal.0.len() + 1).ok_or(LIMIT)?;
+            Ok(normal.clone())
+        });
+        let substitution = Self::bind(params, arguments)?;
+        Ok(self.enter(substitution))
+    }
+
+    pub(crate) fn restore(&mut self, caller: Bindings) {
+        self.memo = caller.memo;
+        self.substitution = caller.substitution;
     }
 
     fn normalize(&mut self, root: LevelId) -> Result<(), CheckError> {
@@ -224,22 +260,32 @@ impl<'a> Scope<'a> {
 
     pub fn product_sort(&mut self, domains: &[usize], body: usize) -> Result<usize, CheckError> {
         let zero = Normal::default();
-        let mut forms = vec![&zero; self.sorts.len() + 1];
-        for (normal, &index) in &self.sorts {
-            forms[index] = normal;
-        }
+        let forms: Vec<_> = std::iter::once(&zero).chain(&self.forms).collect();
         let result = product(&forms, domains, body, |domain, result| {
             domain.join(result, true, &mut self.budget)
         })?;
         Ok(self.intern(result))
     }
 
+    pub(crate) fn successor(&mut self, sort: usize) -> Result<usize, CheckError> {
+        let zero = Normal::default();
+        let normal = if sort == 0 {
+            &zero
+        } else {
+            &self.forms[sort - 1]
+        };
+        let successor = normal.successor(&mut self.budget)?;
+        Ok(self.intern(successor))
+    }
+
     fn intern(&mut self, normal: Normal) -> usize {
         if normal.0.is_empty() {
             return 0;
         }
-        let next = self.sorts.len() + 1;
-        *self.sorts.entry(normal).or_insert(next)
+        *self.sorts.entry(normal).or_insert_with_key(|key| {
+            self.forms.push(key.clone());
+            self.forms.len()
+        })
     }
 }
 
