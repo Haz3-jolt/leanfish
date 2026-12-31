@@ -8,15 +8,18 @@ if [[ ${1:-} == --fixtures ]]; then
     exec cargo test --release --locked --lib structures::
 fi
 [[ $# == 0 ]]
+bin=$(lean --print-prefix)/bin
+[[ $("$bin/lean" --githash) == 4b0b4e960f459d46bcc702df65fcda065cba602f ]]
+"$bin/lean" --version
 mkdir -p target
 directory=$(mktemp -d target/structures.XXXXXXXX)
 trap 'rm -rf "$directory"' EXIT
-lean -R tests/fixtures -o "$directory/Structures.olean" tests/fixtures/Structures.lean
-LEAN_PATH="$directory" leanexport Structures -- Parcel Combine unpack prefer > "$directory/structures.ndjson"
+"$bin/lean" -R tests/fixtures -o "$directory/Structures.olean" tests/fixtures/Structures.lean
+LEAN_PATH="$directory" "$bin/leanexport" Structures -- Parcel Combine unpack prefer > "$directory/structures.ndjson"
 cmp tests/fixtures/structures.ndjson "$directory/structures.ndjson"
-LEAN_PATH="$directory" leanexport Structures -- Zero Add Eq > "$directory/zero-add-eq.ndjson"
+LEAN_PATH="$directory" "$bin/leanexport" Structures -- Zero Add Eq > "$directory/zero-add-eq.ndjson"
 cmp tests/fixtures/zero-add-eq.ndjson "$directory/zero-add-eq.ndjson"
-if lean tests/fixtures/BadStructures.lean > "$directory/errors" 2>&1; then
+if "$bin/lean" tests/fixtures/BadStructures.lean > "$directory/errors" 2>&1; then
     echo 'Lean accepted the invalid structures' >&2
     exit 1
 fi

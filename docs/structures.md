@@ -1,7 +1,7 @@
 # One-field structures: test-only integration
 
-**Release authorization is disabled.** P-1689 keeps T-117 prerequisite-only.
-Provider merge `852b6e7751b6` includes `8dbedd9c043f` but not landed LEAN-12
+**Release authorization is disabled.** P-2354 keeps T-158 prerequisite-only.
+Provider merge `f3590d7de0ee` includes `74fd6f0b068d` but not landed LEAN-12
 constants or scoped substitution. The wire checks run in the default decoder;
 structure semantics and publication remain test-only. There is no CLI flag,
 input metadata or runtime environment setting to authorize a structure.
@@ -85,8 +85,12 @@ projection, recursive or indexed groups, or unrestricted constant references.
 
 ## Evidence and limits
 
-Lean v4.38.0-rc1 (`4b0b4e96`, lean4export 3.2.0) and Kani 0.69.0 were run
-locally. With the pinned `lean` and `leanexport` on `PATH`, the script compiles
+R-445 ran `bash scripts/check-structures.sh` on `f3590d7de0ee` and again
+with the CI pin check. Both runs passed with Lean v4.38.0-rc1 (`4b0b4e96`,
+lean4export 3.2.0). The CI `check` job installs this toolchain with elan
+and runs the no-argument script in addition to the optimized fixture tests.
+The script checks the full Lean commit, uses `leanexport` from the same
+installation as `lean` on `PATH`, compiles
 `tests/fixtures/Structures.lean` including both `rfl` examples, compares both
 exports byte-for-byte and requires **both** `BadStructures.lean` diagnostics:
 nonpositive occurrence in `Hidden.mk` and invalid universe in `Small.mk`.
@@ -98,8 +102,8 @@ Lean exit code or diagnostics.
 `Parcel` and `Combine`, then `unpack` at 105 and `prefer` at 138. The latter
 returns a distinct type in a different universe. Mutations of universe slots,
 motive, branch, payload, constructor, recursor and declaration type must not
-publish the affected definition. CI runs the fixtures in debug and optimized
-tests (`bash scripts/check-structures.sh --fixtures`) without Lean or Git history.
+publish the affected definition. `bash scripts/check-structures.sh --fixtures`
+alone runs only the optimized Rust tests, not the Lean differential.
 
 `nbox.ndjson` and `magma.ndjson` are unedited prefixes of the frozen archive:
 `good/renovation/101_NBTree.ndjson` through 41 and
@@ -117,23 +121,18 @@ arbitrary graph shapes or consistency. All earlier proof gates remain required.
 
 ## Frozen comparison and hold
 
-Independent P-1574 compared `8dbedd9c043f664f938124f93e33b2882ec64991`
-with `7c7415035200460fe5d98e04d2b58941e12a1df8`: 28 valid accepts, 19
-invalid rejects and 446 declines on each side, no gains, losses, wrong
-answers or errors. The old 42 losses were not reproduced. Both declined full
-Mathlib on an expression; that report supplied neither record nor declaration
-counts. It predates the provider refresh and the strict decoder changes.
-
-R-362 compared a locked release build of that exact `8dbedd9c043f` base
-with the edited working tree on `852b6e7751b676c3d9f476bbc5e9d1eb6acf126c`.
-These are **local prerequisite results**, not independent measurements of
-the next published SHA or of an integrated LEAN-12 base.
+P-2283 reported a lost `good/perf/level-max-imax` decision when comparing
+the LEAN-29 base against the older `a7bfce0223c5`. R-445 compared locked
+release builds of `74fd6f0b068da805deb7e387ddc551c0035cd406` and its
+provider refresh `f3590d7de0ee7adc262eb74b0a201af36f2572f7`. Both accepted
+that case. These are **local prerequisite results**, not independent
+measurements of an integrated LEAN-12 base or the next published SHA.
 
 | cb9adefe, 493 inputs | Valid accepted / 258 | Invalid rejected / 235 | Declines | Gained / lost / wrong / errors |
 | --- | ---: | ---: | ---: | ---: |
-| Refreshed baseline | 28 | 19 | 446 | — |
-| Edited release | 28 | 19 | 446 | 0 / 0 / 0 / 0 |
-| Test-only integration vs edited release | 29 | 38 | 426 | 20 / 0 / 0 / 0 |
+| Base `74fd6f0b068d` | 30 | 20 | 443 | — |
+| Release `f3590d7de0ee` | 30 | 20 | 443 | 0 / 0 / 0 / 0 |
+| Test-only vs release `f3590d7de0ee` | 31 | 39 | 423 | 20 / 0 / 0 / 0 |
 
 All release outcome categories matched. Test-only gains include one
 valid structure and 19 rejections by existing group validation now reachable
@@ -145,12 +144,16 @@ group contributes three declarations, not one. Each input starts empty.
 
 | Mode | Parsed lines | Verified declarations | Of which structure members | First unsupported record tags |
 | --- | ---: | ---: | ---: | --- |
-| Default | 7,130 | 58 | 0 | 433 const, 3 letE, 6 def, 1 thm, 2 meta, 1 axiom |
-| Test-only | 21,124 | 70 | 12 | 398 inductive, 14 def, 5 thm, 3 letE, 2 meta, 2 axiom, 1 natVal, 1 proj |
+| Default | 7,136 | 63 | 0 | 436 const, 3 letE, 1 def, 2 meta, 1 axiom |
+| Test-only | 21,172 | 75 | 12 | 398 inductive, 12 def, 4 thm, 3 letE, 2 meta, 2 axiom, 1 natVal, 1 proj |
 
-First unsupported positions range from 1 to 607 in both modes. The default
-436 expression stops are 433 `const` (221 valid, 212 invalid) and three
-`letE` (all valid). To reproduce, supply the two release executables and the
+First unsupported positions range from 1 to 115 by default and 1 to 204
+in test-only mode. To cross-check the default counts, R-445 also replayed
+successive prefixes against each release binary until its first error other
+than `no checked declaration`. Count only accepted `def` and `thm` prefixes
+as verified, and exclude unreadable or unparseable lines from parsed counts.
+Neither binary reached a successful group. To reproduce the paired verdicts
+and the refreshed head's counters, supply the two release executables and the
 frozen archive. The diagnostic prints each first unsupported record and tag.
 
 ```sh
@@ -160,20 +163,21 @@ tar xzf "$archive" -C target/frozen
 find target/frozen -name '*.ndjson' -type f | cargo test --locked --lib structures::frozen_progress -- --ignored --exact --nocapture
 ```
 
-**Full Mathlib was not mounted in R-362.** The following measurements are
+**Full Mathlib was not mounted in R-445.** The following measurements are
 only for the regenerated Lean export `zero-add-eq.ndjson`:
 
 | Mode | Parsed records | Verified declarations | First unsupported record and variant |
 | --- | ---: | ---: | --- |
-| Default | 12 | 0 | 12 `const` |
+| Both release binaries | 12 | 0 | 12 `const` |
 | Test-only | 122 | 6 | 122 `inductive` (indexed Eq) |
 
-`semantic_frontier` reads the actual stop tag rather than assuming the
-default decoder stops at a constant. The prerequisite path checks three
+Neither release binary reaches Zero or Add: each reports no checked
+declaration through record 11 and declines the expression at 12.
+`semantic_frontier` reads the actual stop tag. The prerequisite path checks three
 members at 43 (Zero), six at 81 (Add), then checks that the indexed group
 leaves all six signatures unchanged. No benchmark names enter the checker.
 
-P-1689 requires a provider refresh against the landed LEAN-12 SHA, then
+P-2354 requires a provider refresh against the landed LEAN-12 SHA, then
 production wiring to the shared checked environment. After publication the
 operator must independently replay both exact revisions on cb9adefe and full
 Mathlib, reporting parsed records, verified declarations, first unsupported
