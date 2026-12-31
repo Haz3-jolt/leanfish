@@ -31,8 +31,8 @@ safe** `String` and `ByteArray` identities in the current declaration prefix,
 with the distinguished prelude definitions, not just well-formed references
 or declarations with those names. Before using the UTF-8 payload as a
 projection result, also check the projection's identity, type and semantics
-against that same prelude. Base `7a013c839447` checks references to prior
-declarations but does not establish these identities. `checked_definitions_do_not_authorize_literals`
+against that same prelude. Base `f95da56cb891` checks prior references and
+one-field structures but does not establish these identities. `checked_definitions_do_not_authorize_literals`
 checks that defining either name as `Prop : Type` succeeds and that the
 corresponding literal still declines.
 
@@ -65,11 +65,13 @@ before the literal. The isolated tests exercise the gate directly.
 
 ## Frozen comparison
 
-Local locked release stdin replay against `7a013c839447` on the `cb9adefe`
-public archive: identical outcomes, 31/258 valid accepted, 42/235 invalid
-rejected (21 invalid, 21 malformed), 420 declines, no wrong answers, losses
-or errors. **No fully checked gain.** The three renovation streams stop at
-`inductive` on record 60; `bad-prelude/unsafe-string-false` stops on record 19.
+Local locked release stdin replay against `f95da56cb891` on the `cb9adefe`
+public archive: identical outcomes, 32/258 valid accepted, 42/235 invalid
+rejected (21 invalid, 21 malformed), 419 declines, no wrong answers, losses
+or errors. The additional acceptance of `066_PBox` relative to `84dddcb3d36e`
+comes from the base's structure rule. **No fully checked string gain.**
+The three renovation streams stop at `inductive` on record 60 (structure
+shape); `bad-prelude/unsafe-string-false` stops on record 19 (group size).
 With each literal isolated after identity:
 
 | Case | Payloads | Result |
