@@ -20,6 +20,4 @@ jobs:
       - run: bash scripts/check-structures.sh --fixtures
       - run: bash scripts/check-release.sh target/release/leanfish
       - run: bash scripts/test-release-paths.sh
-      - run: cargo install kani-verifier --version 0.69.0 --locked
-      - run: kani setup
-      - run: bash scripts/check-proof.sh
+      - run: bash scripts/test-kani-setup.sh
