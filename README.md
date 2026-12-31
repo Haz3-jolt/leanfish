@@ -16,8 +16,11 @@ Theorem conclusions must be propositions. [Standalone definitions](docs/definiti
 can also have non-propositional types, for example `def propAtType : Type := Prop`.
 In 3.2.0 the simple checker can reference earlier checked theorems and safe definitions
 at exactly their declared universe arity. It also checks [one-field structures](docs/structures.md)
-and a restricted use of their recursors in definitions. The scoped product fallback still
-declines constant references. Indexed and recursive groups, unfolding and Mathlib remain unsupported.
+and a restricted use of their recursors in definitions. For a bounded fragment of
+[directly recursive families](docs/recursive.md), it checks the derived recursor
+signature and computation rules without executing the rules. The scoped product
+fallback still declines constant references. Indexed, nested and mutual groups,
+unfolding and Mathlib remain unsupported.
 
 From the repository root on x86-64 Linux, use Rust 1.100.0 with Cargo,
 rustfmt and Clippy, Bash and the default Cargo target directory:

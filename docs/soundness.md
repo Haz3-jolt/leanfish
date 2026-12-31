@@ -7,9 +7,8 @@ lookup, application, parameter pairing, level, prefix and let lemmas below,
 the [definition lemmas](definitions.md), [scoped product steps](products.md),
 the [inductive telescope lemma](inductives.md) and selected
 [structure rules](structures.md) are machine-checked.
-Separate bounded proofs cover [recursive fields](recursive.md) in the
-standalone example and [function eta](eta.md) in the test/Kani-only module.
-Neither extends release acceptance.
+Separate bounded proofs cover [recursive fields and operands](recursive.md)
+in production and [function eta](eta.md) in the test/Kani-only module.
 The rest of this document describes the implementation and its test obligations.
 
 ## From bytes to declarations
@@ -58,8 +57,9 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    a theorem or definition signature to the shared environment **only after**
    `check_declaration` succeeds. Polymorphic 3.1.0 declarations use only the
    simple checker, without product retry. A 3.2.0 inductive must independently pass
-   structural validation and the [one-field schema](structures.md) before
-   `CheckedGroup::publish` preflights and inserts all three signatures. Metadata,
+   structural validation and either the [one-field schema](structures.md) or
+   the [direct recursion schema](recursive.md) before `CheckedGroup::publish`
+   preflights and inserts the family, all constructors and the recursor. Metadata,
    names and expressions never count as declarations. Success requires clean
    EOF and a nonempty declaration set. Any error propagates immediately;
    there is no second route to exit 0. Tests include multiple theorems, an
@@ -111,9 +111,9 @@ checks table references even in unused syntax. The 3.1.0 profile declines
 constants after these checks. In 3.2.0, declaration order is checked
 at **use**: allocating syntax does not introduce a declaration. In `infer`,
 the current declaration and all later ones are absent from the environment.
-Only checked theorem, safe definition and complete structure signatures are
-available, never an axiom, opaque declaration or a provisional member.
-The table stores no bodies. A checked recursor additionally carries a derived
+Only signatures of checked theorems, safe definitions and complete inductive
+groups are available, never an axiom, opaque declaration or a provisional member.
+The table stores no bodies. Only a structure recursor carries a derived
 descriptor for [restricted elimination](structures.md#publication-and-downstream-use)
 in a definition body. There is no unfolding path.
 
@@ -247,6 +247,10 @@ enclosing bindings, not by restarting at the root of the value.
 The compact proposition-arrow rule reads the two variable indices directly,
 so it declines under active let bindings. Otherwise `let X : Type := Prop; X → X`
 could be mistaken for `P → P` under `P : Prop` (`proposition_arrow_cannot_capture_a_let`).
+The direct recursion schema matches syntax without zeta reduction. Both
+the checker and pinned Lean reject a let wrapped around `Tally.start`'s
+result or the `Tally.tick` computation rule
+(`recursive_schema_rejects_let_wrapped_results_and_rules`).
 The structure schema declines let nodes. Structure elimination also reads
 raw argument indices, so all four argument frames must have been saved at
 let depth zero (`structure_rules_do_not_skip_let_bindings`).
@@ -363,12 +367,13 @@ LEAN-50 AC-1: With a read-only default rustup home, setup and proofs use
 Test: `bash scripts/test-kani-setup.sh`
 
 `scripts/check-proof.sh` checks the Kani version and runs harnesses sequentially with
-`kani` on inductive arity, context, level atoms, universe bindings and the
-[recursive field example](recursive.md), and with `cargo kani` on the library
-(4 GiB virtual memory per process, GNU `timeout` at 120 s per harness).
+`kani` on inductive arity, context, level atoms, universe bindings, the structure
+schema and recursive fields, and with `cargo kani` on the library (4 GiB virtual memory per
+process, GNU `timeout` at 120 s per harness).
 The [eta harnesses](eta.md) exercise a test/Kani-only module; the recursive
 field checks (`only_uniform_direct_fields`, `recursive_calls_in_field_order`)
-exercise `examples/recursive/field.rs`, not release dispatch.
+exercise `src/export/recursive/field.rs`; `direct_call_operand` exercises
+the production matcher for a recursive argument.
 Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
 failed checks and four satisfied covers for lookup and each prefix and let harness,
 five for application, three each for `guarded_level_rules`,
@@ -377,7 +382,8 @@ for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
 The five [scoped product harnesses](products.md) have fifteen covers in total.
 The three [structure harnesses](structures.md) have six covers.
 The two eta harnesses have seven covers and the two recursive-field
-harnesses have three. The two [export profile harnesses](export31.md) have five.
+harnesses have three. The operand harness has three more.
+The two [export profile harnesses](export31.md) have five.
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
@@ -489,7 +495,7 @@ sufficient memory. No consistency, resource bound or full Lean result follows.
 Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
 mutual groups, axioms, unsafe or partial definitions, opaque declarations,
-quotients, inductives and recursors outside the one-field fragment,
+quotients, inductives outside the two schemas, recursive reduction,
 type aliases, lets outside the fragment above, projections,
 literals and expression metadata. Outside the scoped product fragment the
 checker also declines applications in types, general products as theorem terms and
@@ -555,14 +561,16 @@ This is prerequisite progress, not a new completed proof.
 
 ### Local let replay (LEAN-20)
 
-With one-field structures on `f95da56cb891` as `BASE`, adding checked lets
+With direct recursion on `dfda29fef86c` as `BASE`, adding checked lets
 changes only three verdicts on `cb9adefe`: the following valid definitions
-move from expression declines to acceptance. Valid accepts rise from 32 to
-35 of 258, rejections stay at 42 of 235 (21 invalid and 21 malformed) and
-declines fall from 419 to 416. There were no wrong or lost decisions or
-errors. Both builds accept `066_PBox` and reject `014_selfProof` as an unknown
-constant. The largest remaining decline reason is `structure shape` (148
-valid, 90 invalid). Independent paired measurement and full Mathlib are
+move from expression declines to acceptance. Valid accepts rise from 33 to
+36 of 258, rejections stay at 44 of 235 (21 invalid and 23 malformed) and
+declines fall from 416 to 413. There were no wrong or lost decisions or
+errors. Both builds accept `066_PBox` and `044_natDef`, reject `014_selfProof`
+as an unknown constant and report inconsistent recursor parameters on
+`116_reflOccLeft` and `117_reflOccInIndex`. The largest remaining decline
+reason is `structure shape` (165 valid, 101 invalid).
+Independent paired measurement and full Mathlib are
 separate operator checks.
 
 ```sh
@@ -570,6 +578,12 @@ set -euo pipefail
 let_replay() {
     python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD"
     tar xOzf "$ARCHIVE" good/renovation/066_PBox.ndjson | "$HEAD"
+    tar xOzf "$ARCHIVE" good/tutorial/044_natDef.ndjson | "$HEAD"
+    for case in 116_reflOccLeft 117_reflOccInIndex; do
+        status=0
+        reason=$(tar xOzf "$ARCHIVE" "bad/tutorial/$case.ndjson" | "$HEAD" 2>&1) || status=$?
+        [[ $status == 1 && $reason == 'malformed: inconsistent recursor parameters' ]]
+    done
     for case in 033_letType 034_letTypeDep 035_letRed; do
         status=0
         reason=$(tar xOzf "$ARCHIVE" "good/tutorial/$case.ndjson" | "$BASE" 2>&1) || status=$?
