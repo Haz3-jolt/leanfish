@@ -392,6 +392,8 @@ that non-reference fields, group semantics or typing were validated. Unknown
 record shapes are malformed. There is no support
 yet for general term substitution, reduction or general
 definitional equality.
+The [typed function eta step](eta.md) is a tested prerequisite, not a
+release conversion path.
 
 ## Paired Arena replay (LEAN-9)
 

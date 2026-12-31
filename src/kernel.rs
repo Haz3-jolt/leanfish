@@ -7,6 +7,8 @@ use std::collections::HashMap;
 type Declarations = HashMap<NameId, Theorem>;
 
 mod definition;
+#[cfg(any(test, kani))]
+mod eta;
 pub use definition::check_definition;
 
 const PREFIX_LIMIT: usize = 1024;
