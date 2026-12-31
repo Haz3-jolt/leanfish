@@ -54,11 +54,12 @@ fn check_records<R: BufRead>(
         if declarations.contains_key(&declaration.name) {
             return Err(CheckError::Invalid("duplicate declaration name"));
         }
-        if is_definition {
-            kernel::check_definition(&arena, &declaration, declarations)?;
-        } else {
-            kernel::check_theorem(&arena, &declaration, cache)?;
-        }
+        match (is_definition, decoder.allows_scoped_products(&declaration)) {
+            (true, true) => kernel::check_definition(&arena, &declaration, declarations),
+            (true, false) => kernel::check_simple_definition(&arena, &declaration, declarations),
+            (false, true) => kernel::check_theorem(&arena, &declaration, cache),
+            (false, false) => kernel::check_simple(&arena, &declaration, cache),
+        }?;
         declarations.insert(
             declaration.name,
             term::Signature {
