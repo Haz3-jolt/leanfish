@@ -39,7 +39,7 @@ The machine-checked results cover **bounded context lookup, lifting, argument
 type comparison, codomain substitution, guarded level operations, definition
 signature comparison, product formation steps and product universe folding**.
 For the separate proof check,
-with rustup, GNU `timeout` and Cargo's bin directory on `PATH`:
+with rustup, `flock`, GNU `timeout` and Cargo's bin directory on `PATH`:
 
 ```sh
 bash scripts/setup-kani.sh
@@ -47,7 +47,9 @@ bash scripts/check-proof.sh
 ```
 
 Setup installs Kani 0.69.0 in `target/kani` and its Rust toolchain in
-`target/rustup`. Ordinary Cargo commands keep using your existing toolchain.
+`target/rustup`. Setup and proof scripts share `target/kani.lock` so waiting
+for another run does not count against a harness's 120-second limit.
+Ordinary Cargo commands keep using your existing toolchain.
 
 See [the acceptance and proof boundary](docs/soundness.md) for the exact
 rules, assumptions, unsupported features and release application tests.
