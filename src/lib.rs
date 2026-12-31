@@ -23,22 +23,26 @@ fn check_stream<R: BufRead>(input: R, cache: &mut kernel::PrefixCache) -> Result
     let mut arena = term::Arena::default();
     let mut declarations = HashMap::new();
     while let Some(record) = decoder.next_record(&mut arena)? {
-        match record {
+        let (declaration, is_definition) = match record {
             export::Record::Metadata
             | export::Record::Name(_)
             | export::Record::Expr(_)
-            | export::Record::Level(_) => {}
-            export::Record::Theorem(theorem) => {
-                if declarations.contains_key(&theorem.name) {
-                    return Err(CheckError::Invalid("duplicate theorem name"));
-                }
-                kernel::check_theorem(&arena, &theorem, &declarations, cache)?;
-                declarations.insert(theorem.name, theorem);
-            }
+            | export::Record::Level(_) => continue,
+            export::Record::Theorem(decl) => (decl, false),
+            export::Record::Definition(decl) => (decl, true),
+        };
+        if declarations.contains_key(&declaration.name) {
+            return Err(CheckError::Invalid("duplicate declaration name"));
         }
+        if is_definition {
+            kernel::check_definition(&arena, &declaration, &declarations)?;
+        } else {
+            kernel::check_theorem(&arena, &declaration, &declarations, cache)?;
+        }
+        declarations.insert(declaration.name, declaration);
     }
     if declarations.is_empty() {
-        return Err(CheckError::Malformed("no theorem"));
+        return Err(CheckError::Malformed("no checked declaration"));
     }
     Ok(())
 }
@@ -64,7 +68,14 @@ fn read_error_after_valid() {
             Err(io::Error::other("injected failure"))
         }
     }
-    let valid = &include_bytes!("../tests/fixtures/identity.ndjson")[..];
-    let input = io::BufReader::new(valid.chain(Failed));
-    assert!(matches!(check_export(input), Err(CheckError::Malformed(_))));
+    let theorem = include_str!("../tests/fixtures/identity.ndjson");
+    let definition = theorem.replace(r#""thm":{"#, r#""def":{"safety":"safe","hints":"opaque","#);
+    for valid in [theorem, &definition] {
+        check_export(valid.as_bytes()).unwrap();
+        let input = io::BufReader::new(valid.as_bytes().chain(Failed));
+        assert_eq!(
+            check_export(input),
+            Err(CheckError::Malformed("input read failure"))
+        );
+    }
 }

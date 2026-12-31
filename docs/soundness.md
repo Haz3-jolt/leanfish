@@ -2,8 +2,10 @@
 
 **Target, not a proved theorem:** exit 0 implies a completely decoded stream
 and a derivation for every declaration, in its actual context, with no imported
-axioms. Only the bounded lookup, application, parameter pairing, level and prefix
-lemmas below are machine-checked.
+axioms. Only the bounded lookup, application, parameter pairing, level and
+prefix lemmas below,
+the [definition lemmas](definitions.md) and the [inductive telescope
+lemma](inductives.md) are machine-checked.
 The rest of this document describes the implementation and its test obligations.
 
 ## From bytes to declarations
@@ -18,7 +20,7 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    It accepts a complete final JSON object without a trailing newline. Only a
    zero-byte read yields `None`; blank lines, broken JSON, extra values and
    read errors are malformed. `incremental_shared_decode` withholds the next
-   line and even EOF; `read_error_after_valid` injects an error after a proof.
+   line and even EOF; `read_error_after_valid` injects an error after each kind of declaration.
 2. `Line` and `Object` require the supported object shapes, not positional
    arrays, with no duplicate, missing or extra fields. The first and only
    `meta` header must contain `format.version` equal to `3.2.0`, string
@@ -41,12 +43,13 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    `instImplicit` before discarding both. `bvar` stores a relative index, not
    a typing judgment. Even unused nodes must decode; open syntax need not be
    closed in isolation. Each use must be checked in its context, including
-   the exact prefix match described below.
-5. For `thm`, the name is non-anonymous, `type` and `value` already exist,
+   the exact prefix match described below for theorems only.
+5. For `thm` and `def`, the name is non-anonymous, `type` and `value` already exist,
    `levelParams` lists distinct non-anonymous names and `all` contains
-   exactly the theorem's own name.
-   `check_export` rejects repeated canonical declaration names. It adds a
-   theorem to the environment **only after** `check_theorem` succeeds. Metadata,
+   exactly the declaration's own name.
+   `check_export` rejects repeated canonical names across both kinds. It adds
+   a declaration to the shared environment **only after** `check_theorem` or
+   `check_definition` succeeds. Metadata,
    names and expressions never count as declarations. Success requires clean
    EOF and a nonempty declaration set. Any error propagates immediately;
    there is no second route to exit 0. Tests include multiple theorems, an
@@ -55,7 +58,7 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
 
 ## Universes in `src/level.rs`
 
-Each theorem has a fresh `Scope`. Formal parameters are simultaneously
+Each declaration has a fresh `Scope`. Formal parameters are simultaneously
 substituted by distinct symbolic variables in declaration order. The general
 substitution takes exactly one normal form per formal; actual arguments are
 not recursively resubstituted. The iterative walk memoizes raw
@@ -77,7 +80,7 @@ in its guard. Thus activation and positive value coincide.
   No finite sampling is used for acceptance. For necessity, activate just
   the tested guard: a constant must be covered with all active variables at
   one; a variable must be covered as it grows arbitrarily above the others.
-- Intern equal forms as one sort identifier within this theorem; zero is
+- Intern equal forms as one sort identifier within this declaration; zero is
   reserved for `Prop`. This identifier is **not** a numeric universe height.
   More than 64 formal parameters, checked offset overflow or exhaustion of
   4,000,000 work units (one plus current atom count per insertion attempt
@@ -89,26 +92,28 @@ classes. `simultaneous_universe_substitution` checks non-recursive replacement,
 zero and arity. `deep_shared_levels_and_limits` exercises a 50,000-node DAG.
 The [Lean comparison](../tests/fixtures/README.md) checks a real export.
 
-## Checked theorem references (LEAN-12)
+## Checked constant references (LEAN-12)
 
 `const` contains exactly a non-anonymous name and a list `us`. The decoder
 checks table references even in unused syntax. Declaration order is checked
 at **use**: allocating syntax does not introduce a declaration. In `infer`,
-the current theorem and all later ones are absent from the environment.
-Only earlier checked theorem types are available, never an axiom, definition
-or an inductive group's provisional signature. Theorems are proofs here, not
-types. There is no unfolding path: neither a body nor a reduction can bypass
-the reference check. Definitions and opaque declarations still decline.
+the current declaration and all later ones are absent from the environment.
+Only checked theorems and safe definitions are available, never an axiom,
+opaque declaration or an inductive group's provisional signature. `with_constant`
+exposes only the declared type, not the body. There is no unfolding path.
 
 `Scope::with_arguments` checks exact arity and normalizes every actual in
 the caller, including arguments for unused parameters. `bind` pairs results
-with the callee's distinct formals in order. `check_prop` then reads the
+with the callee's distinct formals in order. `definition::signature` reads the
 callee's closed type in an empty term context under that substitution, with
 a fresh level memo but the caller's sort interner and work budget. Thus
 identically spelled parameters cannot capture actuals, unrelated sort IDs
 cannot compare equal, and the caller's substitution and memo are restored
 before checking the next operand. No body is rechecked or assumed valid
-from its type alone.
+from its type alone. The result is reversed into inference order. At a constant
+type head, `type_head` uses the same lookup and argument checks. A closed
+signature here is either a product (not a sort) or a sort. Reject the former
+as a type and decline the latter because type aliases are not represented.
 
 `constant_matches_inline_proof_under_simultaneous_substitution` compares a
 reference at `(v, succ u)` with the explicit lambda on matching and mismatched
@@ -117,14 +122,16 @@ invalid suffixes. `checked_constant_proposition_argument` checks the type of
 the identity applied to `P → P` and rejects both ill-scoped endpoints.
 `callback_error_restores_caller_scope_and_memo` checks the saved memo and
 an uncached parameter after a callee fails under a nonidentity substitution.
+`checked_definition_references` and `validate_constants_before_declining_type_aliases`
+exercise mixed declarations, non-propositional signatures and type positions.
 
 AC-1: Check differential and adversarial cases, complete streams and bounded
 implementation obligations. Test: `cargo test --locked --workspace && bash scripts/check-proof.sh`
 
-AC-2: Replay all public cases against `a27137ea968cf543d4043fb5dbe1d14e031601ca`
+AC-2: Replay all public cases against `f12a9b2ba1030ea57e498f05d692b36aafa3f444`
 as `BASE` and the release candidate as `HEAD` (executables as in the paired
-replay section). This baseline includes inductive structural validation, so
-the no-loss check covers the rejections of tutorials 047–049. Require a valid
+replay section). This baseline includes safe definitions and inductive
+structural validation, including the rejections of tutorials 047–049. Require a valid
 acceptance gain without wrong or lost verdicts or errors. Test: `set -o pipefail; python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD" | grep -E 'good: unsupported: .* -> accepted$'`
 
 AC-3: Check theorem and polymorphic identity references; reject forward,
@@ -275,15 +282,15 @@ bash scripts/check-proof.sh
 cargo test --locked lookup_lifts_dependent_binder
 ```
 
-The script checks the Kani version and runs seven harnesses sequentially
+The script checks the Kani version and runs nine harnesses sequentially
 on `src/export/inductive/arity.rs`, `src/context.rs`, `src/level/atom.rs`,
 `src/level/substitution.rs` and the library via `cargo kani`
 (4 GiB virtual memory per process, GNU `timeout` at 120 s
 per harness). Only the harnesses and arbitrary input generator need `cfg(kani)`;
 they call production code. Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
 failed checks and two satisfied covers for inductive arity, four for lookup,
-five for application, three each for levels and bindings, and four for each
-kernel harness.
+five for application, three each for levels, bindings and `complete_signature`,
+four for each prefix harness and two for `product_universes`.
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
@@ -365,15 +372,16 @@ optimized machine code. The application lemma assumes supplied type vectors
 and a supplied variable index; it does not establish that inference computes
 these correctly. Larger lengths, context construction, decoding, arena IDs,
 declaration handling, formation, inference frames, vector truncation and the
-final comparison are not verified. We rely on the stated rules matching Lean,
+theorem comparison are not verified. We rely on the stated rules matching Lean,
 Rust and its standard library, Serde/JSON, compilation, OS I/O, hardware and
 sufficient memory. No consistency, resource bound or full Lean result follows.
 
 Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
-mutual groups, general product domains, axioms, definitions, opaque declarations,
-quotients, inductives, recursors, applications in types, general product terms,
-computed types as `Sort` arguments, lets, projections,
+mutual groups, general product domains, axioms, unsafe or partial definitions,
+opaque declarations, quotients, inductives, recursors, applications and aliases
+in types, general product terms in proofs, computed types as `Sort` arguments,
+lets, projections,
 literals and expression metadata. Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the
 tables so far, including nested inductive declarations and recursor rules.

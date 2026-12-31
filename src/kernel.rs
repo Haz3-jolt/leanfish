@@ -6,6 +6,9 @@ use std::collections::HashMap;
 
 type Declarations = HashMap<NameId, Theorem>;
 
+mod definition;
+pub use definition::check_definition;
+
 const PREFIX_LIMIT: usize = 1024;
 
 enum PrefixStep {
@@ -132,7 +135,7 @@ pub fn check_theorem(
             prefix += 1;
         } else {
             let context = local.get_or_insert_with(|| cache.replay(prefix));
-            let binder = check_domain(arena, context, *domain, &mut scope)?;
+            let binder = check_domain(arena, context, *domain, &mut scope, declarations)?;
             context.push(binder);
         }
         ty = *body;
@@ -148,8 +151,8 @@ pub fn check_theorem(
         return check_variable_tail(&cache.rows[..prefix], *goal, *proof);
     }
     let mut context = local.unwrap_or_else(|| cache.replay(prefix));
-    let expected = check_prop(arena, ty, &mut context, &mut scope)?;
-    if infer(arena, value, context, &mut scope, declarations)? != expected {
+    let expected = check_prop(arena, ty, &mut context, &mut scope, declarations)?;
+    if infer::<false>(arena, value, context, &mut scope, declarations)? != expected {
         return Err(Invalid("proof type mismatch"));
     }
     Ok(())
@@ -205,10 +208,43 @@ fn check_simple_domain(
             Ok(BinderType::Var(index))
         }
         Expr::Pi { .. } => Err(Unsupported("general product domain")),
-        Expr::Const { .. } => Err(Invalid("theorem used as a type")),
+        Expr::Const { .. } => Err(Unsupported("constant in a type")),
         Expr::App { .. } => Err(Unsupported("application in a type")),
         Expr::Lam { .. } => Err(Invalid("lambda used as a type")),
     }
+}
+
+fn with_constant<'a, T>(
+    declarations: &Declarations,
+    name: NameId,
+    levels: &[LevelId],
+    scope: &mut Scope<'a>,
+    check: impl FnOnce(ExprId, &mut Scope<'a>) -> Result<T, CheckError>,
+) -> Result<T, CheckError> {
+    let decl = declarations.get(&name).ok_or(Invalid("unknown constant"))?;
+    scope.with_arguments(&decl.params, levels, |instance| check(decl.ty, instance))
+}
+
+fn type_head<'a>(
+    arena: &'a Arena,
+    ty: ExprId,
+    scope: &mut Scope,
+    declarations: &Declarations,
+) -> Result<&'a Expr, CheckError> {
+    let expr = arena.get(ty);
+    let Expr::Const { name, levels } = expr else {
+        return Ok(expr);
+    };
+    with_constant(
+        declarations,
+        *name,
+        levels,
+        scope,
+        |signature, _| match arena.get(signature) {
+            Expr::Sort(_) => Err(Unsupported("constant in a type")),
+            _ => Err(Invalid("constant is not a type")),
+        },
+    )
 }
 
 fn check_domain(
@@ -216,8 +252,9 @@ fn check_domain(
     context: &mut LocalContext,
     expr: ExprId,
     scope: &mut Scope,
+    declarations: &Declarations,
 ) -> Result<BinderType, CheckError> {
-    let expr = arena.get(expr);
+    let expr = type_head(arena, expr, scope, declarations)?;
     let Expr::Pi { domain, body } = *expr else {
         return check_simple_domain(context, expr, |id| scope.sort(id));
     };
@@ -311,12 +348,13 @@ fn check_prop(
     mut ty: ExprId,
     context: &mut LocalContext,
     scope: &mut Scope,
+    declarations: &Declarations,
 ) -> Result<Vec<BinderType>, CheckError> {
     let prefix = context.len();
     loop {
-        match *arena.get(ty) {
+        match *type_head(arena, ty, scope, declarations)? {
             Expr::Pi { domain, body } => {
-                let binder = check_domain(arena, context, domain, scope)?;
+                let binder = check_domain(arena, context, domain, scope, declarations)?;
                 context.push(binder);
                 ty = body;
             }
@@ -341,7 +379,7 @@ fn expand_result(ty: &mut Vec<BinderType>) -> Result<(), CheckError> {
     Ok(())
 }
 
-fn infer(
+fn infer<const PRODUCT_VALUES: bool>(
     arena: &Arena,
     mut value: ExprId,
     mut context: LocalContext,
@@ -358,7 +396,7 @@ fn infer(
         let mut replacement = None;
         let mut ty = match *arena.get(value) {
             Expr::Lam { domain, body } => {
-                let binder = check_domain(arena, &mut context, domain, scope)?;
+                let binder = check_domain(arena, &mut context, domain, scope, declarations)?;
                 context.push(binder);
                 pending.push(Frame::Lambda);
                 value = body;
@@ -376,13 +414,26 @@ fn infer(
                 ty
             }
             Expr::Const { name, ref levels } => {
-                let theorem = declarations.get(&name).ok_or(Invalid("unknown theorem"))?;
-                scope.with_arguments(&theorem.params, levels, |instance| {
-                    check_prop(arena, theorem.ty, &mut LocalContext::new(), instance)
-                })?
+                let mut signature =
+                    with_constant(declarations, name, levels, scope, |ty, instance| {
+                        definition::signature(arena, ty, instance, declarations)
+                    })?;
+                signature.reverse();
+                signature
+            }
+            Expr::Pi { .. } if PRODUCT_VALUES => {
+                let sort =
+                    definition::product_sort(arena, value, &mut context, scope, declarations)?;
+                vec![BinderType::Sort(sort)]
             }
             Expr::Pi { .. } => {
-                replacement = Some(check_domain(arena, &mut context, value, scope)?);
+                replacement = Some(check_domain(
+                    arena,
+                    &mut context,
+                    value,
+                    scope,
+                    declarations,
+                )?);
                 vec![BinderType::Sort(0)]
             }
             Expr::Sort(level) => vec![BinderType::Sort(scope.sort_type(level)?)],
@@ -694,13 +745,20 @@ mod tests {
 
     fn separate(arena: &Arena, theorem: &Theorem) -> Result<(), CheckError> {
         let mut scope = Scope::new(&arena.levels, &theorem.params)?;
-        let expected = check_prop(arena, theorem.ty, &mut LocalContext::new(), &mut scope)?;
-        if infer(
+        let declarations = Declarations::new();
+        let expected = check_prop(
+            arena,
+            theorem.ty,
+            &mut LocalContext::new(),
+            &mut scope,
+            &declarations,
+        )?;
+        if infer::<false>(
             arena,
             theorem.value,
             LocalContext::new(),
             &mut scope,
-            &Declarations::new(),
+            &declarations,
         )? != expected
         {
             return Err(Invalid("proof type mismatch"));
