@@ -102,7 +102,9 @@ decisions or errors. Both full Mathlib runs declined on expressions. Nine
 omitted large valid cases remain unassessed. Projections added zero verified
 declarations and zero decisions.
 
-With LEAN-12 (`7a013c839447`), both `084` and the regenerated pair export
-pass the first `const` and decline at `inductive semantics` on line 64,
-before the first projection on line 70. Mathlib record 197 is still a target,
-not measured progress.
+With LEAN-15 (`f95da56cb891`), both `084` and the regenerated pair export
+decline at `structure shape` on line 64, before the first projection on
+line 70. Both have two parameters and two fields; the checked fragment
+requires one of each. The CLI accepts the `NBox` group but declines a
+subsequent `proj` as `unsupported: expression`. Mathlib record 197 is still
+a target, not measured progress.
