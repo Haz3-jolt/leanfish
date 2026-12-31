@@ -51,7 +51,7 @@ compare result-index 1 'invalid return type' 1 'invalid: recursive occurrence in
 compare field-index 1 'non valid occurrence' 1 'invalid: recursive occurrence in index' 2 'unsupported: structure shape'
 compare dependent-index 1 'application type mismatch' 1 'invalid: index type' 2 'unsupported: inductive semantics'
 compare 053 1 'invalid return type' 1 'invalid: recursive occurrence in index' 1 'malformed: inconsistent recursor parameters'
-compare 095 0 'accepts the solution' 2 'unsupported: additional records' 2 'unsupported: structure shape'
+compare 095 0 'accepts the solution' 2 'unsupported: additional records' 2 'unsupported: structure formation or field'
 for case_id in 096 097; do
-    compare "$case_id" 1 'invalid projection' 2 'unsupported: additional records' 2 'unsupported: structure shape'
+    compare "$case_id" 1 'invalid projection' 2 'unsupported: additional records' 2 'unsupported: structure formation or field'
 done

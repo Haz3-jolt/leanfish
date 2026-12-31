@@ -55,9 +55,10 @@ byte-for-byte with `recursive-indexed.ndjson` and `recursive-indexed-dependent.n
 with one altered application or change `Carry α β y` to `Carry α α y` for
 `y : β`, preserving backward edges, arity and the original recursor. Each
 case goes unchanged to `leanchecker --from-export /dev/stdin`,
-the isolated probe and release `leanfish`. With `26a35317856e` integrated, release
-declines `Shift`, its four mutations and 095–097 on `structure shape`, and
-`Carry`, `dependent-index` and `Stride` on `inductive semantics` (exit 2).
+the isolated probe and release `leanfish`. With `b24bf52a696d` integrated, release
+declines `Shift` and its four mutations on `structure shape`, 095–097 on
+`structure formation or field`, and `Carry`, `dependent-index` and `Stride`
+on `inductive semantics` (exit 2).
 Only 053 exits 1, `malformed: inconsistent recursor parameters`.
 
 | Input | Lean kernel | Constructor probe |
@@ -109,8 +110,8 @@ The single-constructor `Shift` has one parameter, so it bypasses the
 two-parameter indexed rule and fails the nonindexed, one-field structure
 check. For 095–097, the prefix trace from
 `bash scripts/check-structures.sh --frontier INPUT BINARY` shows the recursive
-`N` accepted at record 59, then the parameterless, zero-field `True` blocked
-at record 74, before any projection.
+`N` accepted at record 59 and the parameterless, zero-field `True` accepted
+at record 74. `ProjDataIndex` blocks at record 102, before any projection.
 Indexed registration still requires verified motives, minors, elimination
 restrictions and computation rules. Neither the constructor evidence nor the
 earlier metadata rejection of 053 adds a fully checked indexed decision.
@@ -179,7 +180,8 @@ python3 scripts/check-arena.py "$archive" "$BASE" "$HEAD"
 
 `test-kani-setup.sh` checks concurrent setup and proof runs with simulated
 tools, then runs the real combined proof suite. Each simulated run must
-include `export::projection::parameter_selection_and_lift`,
+include at least 40 distinct invocations, including `export::inductive::motive_universes`,
+`export::structure::singleton::singleton_elimination`, `export::projection::parameter_selection_and_lift`,
 `export::projection::two_field_projection`, `uniform_prefix_at_depth` and
 `no_family_in_indices` alongside the existing gates. `OLD_BIN` and `NEW_BIN`
 are the Lean 4.37.1 and 4.38.0-rc1 bin directories.
