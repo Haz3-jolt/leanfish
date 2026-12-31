@@ -78,7 +78,8 @@ replay() {
 set +e
 replay target/imax.ndjson
 replay target/imax-bad.ndjson
-for member in good/renovation/116_levelImaxLeMax.ndjson \
+for member in good/renovation/066_PBox.ndjson \
+              good/renovation/116_levelImaxLeMax.ndjson \
               bad/renovation/122_levelImaxNotGeLeft.ndjson \
               good/renovation/125_levelBasPairLe.ndjson bad/bugs/level-imax-leq.ndjson; do
   tar xOf "$ARCHIVE" "$member" >"target/${member##*/}" && replay "target/${member##*/}"
@@ -128,14 +129,31 @@ and 420 declined. The stale first parent declined 23 of those decisions at
 are restored base decisions, **not** gains from symbolic ordering. No losses,
 wrong decisions or errors against the pinned base.
 
-For independent replay after publication, use the fixed parent from P-3702
-and P-3721, not moving `main`. In a checkout with full history, locate the
+R-694 compared the LEAN-15 base `f95da56cb891` with its merge into
+`e77000fdd70c`. Lean and both locked releases accept the isolated fixture
+and reject its mutation for a type mismatch. All three accept `066_PBox`;
+the old first parent declined it at `inductive semantics`. This restores
+LEAN-15's decision, not a gain from symbolic ordering. All 493 outcomes
+match the pinned base: 32 accepted, 21 invalid, 21 malformed, 419 declined;
+**zero gains, losses, wrong decisions or errors**. Full Mathlib was not
+available for this local replay.
+
+Lean still accepts 116 and 125 and rejects 122 and `level-imax-leq` as
+above. Both releases decline all four (exit 2). The first inductive in
+116, 122 and 125 (lines 39, 38 and 40) has zero term parameters, not the
+one required by LEAN-15 (`structure shape`). The first group in
+`level-imax-leq` (line 69) has no constructor (`group size`). Neither
+path reaches a validated field bound. These are also the two most common
+first stops across the archive (238 `structure shape`, 146 `group size`).
+
+For independent replay after publication, use the fixed parent from P-4165
+and P-4169, not moving `main`. In a checkout with full history, locate the
 integration merge even if the provider added a snapshot commit on top. Stop
 and report any mismatch before measuring either workload.
 
 ```bash
 set -euo pipefail
-base=7a013c839447beb596f80df88437d1ad099d280f
+base=f95da56cb891e13eedb0128c895e811a95b1e4a8
 published() { factory change status C-30 --output json | jq -er .head_sha; }
 head=$(published)
 merge=$(git rev-list --first-parent --merges -1 "$head")
