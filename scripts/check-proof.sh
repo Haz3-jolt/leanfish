@@ -1,8 +1,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
-version=$(kani --version)
-if [[ ${version%%$'\n'*} != 'Kani Rust Verifier 0.69.0 (standalone)' ]]; then
-    echo 'Install kani-verifier 0.69.0 and run kani setup first' >&2
+source scripts/kani-env.sh
+if [[ ! -x $KANI_HOME/bin/kani ]] || ! version=$(kani --version) ||
+    [[ ${version%%$'\n'*} != 'Kani Rust Verifier 0.69.0 (standalone)' ]]; then
+    echo 'Run bash scripts/setup-kani.sh to install Kani 0.69.0' >&2
     exit 1
 fi
 ulimit -v 4194304
@@ -15,6 +16,7 @@ for harness in auxiliary_freshness auxiliary_binder_shift auxiliary_uniform_argu
     timeout -k 10s 120s kani examples/nested_aux/term.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
 for harness in kernel::prefix_reuse_matches_validation kernel::borrowed_tail_checks_both_variables \
+               kernel::eta::proofs::fresh_index kernel::eta::proofs::typed_expansion \
                kernel::definition::complete_signature level::product_universes; do
     timeout -k 10s 120s cargo kani --lib --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
