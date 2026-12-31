@@ -11,7 +11,7 @@ current declaration or a later one. There is no recursive rule or unfolding.
 
 ## Typing and completion
 
-`src/kernel/definition.rs` checks the declared type first. Starting empty,
+The simple walk in `src/kernel/definition.rs` checks the declared type first. Starting empty,
 check each product domain in the preceding context, then its result in the
 extended context. Components are scoped sorts or variables whose lifted types
 are sorts; domains may also be checked proposition arrows. This establishes
@@ -19,7 +19,7 @@ formation by the product rule without
 needing to compute the declared type's own sort. Infer the value separately
 from the empty context, sharing only the declaration's universe scope. Compare
 every inferred component, result first, against the reversed declared vector.
-No proposition restriction applies to a definition. Theorem checking still
+No proposition restriction applies to a definition. The simple theorem walk
 uses `check_prop` and permits only restricted proposition arrows as product values.
 
 To infer a product **as a value**, check each component before extending the
@@ -27,8 +27,9 @@ context. `Sort u` has universe `succ u`; a variable of type `Sort u` has
 universe `u`. Restore the original context and fold the domain universes
 from innermost to outermost into the body's universe with `imax`. Look up
 normal forms by scope-local ID; never compare IDs as heights. The existing
-normalization limits apply. Nested product domains in this fold and applications
-in types decline.
+normalization limits apply. Only a product-domain decline restarts the whole
+definition under the [scoped product rules](products.md). An application in
+a type encountered first still declines.
 
 The shared name set contains only checked declarations. A duplicate, read
 failure, invalid later declaration, malformed or unsupported suffix stops the

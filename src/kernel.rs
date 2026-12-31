@@ -9,7 +9,7 @@ type Declarations = HashMap<NameId, Theorem>;
 mod definition;
 #[cfg(any(test, kani))]
 mod eta;
-pub use definition::check_definition;
+mod product;
 
 const PREFIX_LIMIT: usize = 1024;
 
@@ -111,7 +111,30 @@ impl PrefixCache {
     }
 }
 
+pub fn check_definition(
+    arena: &Arena,
+    declaration: &Theorem,
+    declarations: &Declarations,
+) -> Result<(), CheckError> {
+    match definition::check_definition(arena, declaration, declarations) {
+        Err(product::DOMAIN) => product::check(arena, declaration, declarations, false),
+        result => result,
+    }
+}
+
 pub fn check_theorem(
+    arena: &Arena,
+    theorem: &Theorem,
+    declarations: &Declarations,
+    cache: &mut PrefixCache,
+) -> Result<(), CheckError> {
+    match check_simple(arena, theorem, declarations, cache) {
+        Err(product::DOMAIN) => product::check(arena, theorem, declarations, true),
+        result => result,
+    }
+}
+
+fn check_simple(
     arena: &Arena,
     theorem: &Theorem,
     declarations: &Declarations,
@@ -209,7 +232,7 @@ fn check_simple_domain(
             type_universe(context, index)?;
             Ok(BinderType::Var(index))
         }
-        Expr::Pi { .. } => Err(Unsupported("general product domain")),
+        Expr::Pi { .. } => Err(product::DOMAIN),
         Expr::Const { .. } => Err(Unsupported("constant in a type")),
         Expr::App { .. } => Err(Unsupported("application in a type")),
         Expr::Lam { .. } => Err(Invalid("lambda used as a type")),
@@ -263,16 +286,16 @@ fn check_domain(
     #[cfg(test)]
     DOMAIN_CHECKS.set(DOMAIN_CHECKS.get() + 1);
     let (&Expr::BVar(from), &Expr::BVar(to)) = (arena.get(domain), arena.get(body)) else {
-        return Err(Unsupported("general product domain"));
+        return Err(product::DOMAIN);
     };
     if type_universe(context, from)? != 0 {
-        return Err(Unsupported("non-propositional product domain"));
+        return Err(product::DOMAIN);
     }
     context.push(BinderType::Var(from));
     let universe = type_universe(context, to);
     context.pop();
     if universe? != 0 {
-        return Err(Unsupported("non-propositional product body"));
+        return Err(product::DOMAIN);
     }
     Ok(BinderType::Arrow(
         from,
@@ -429,13 +452,11 @@ fn infer<const PRODUCT_VALUES: bool>(
                 vec![BinderType::Sort(sort)]
             }
             Expr::Pi { .. } => {
-                replacement = Some(check_domain(
-                    arena,
-                    &mut context,
-                    value,
-                    scope,
-                    declarations,
-                )?);
+                let arrow = check_domain(arena, &mut context, value, scope, declarations);
+                replacement = Some(match arrow {
+                    Err(product::DOMAIN) => return Err(Unsupported("product as a term")),
+                    result => result?,
+                });
                 vec![BinderType::Sort(0)]
             }
             Expr::Sort(level) => vec![BinderType::Sort(scope.sort_type(level)?)],
@@ -817,10 +838,11 @@ mod tests {
                     value,
                 };
                 assert_eq!(
-                    terms.compare(&mut cache, &theorem),
+                    check_simple(&terms.arena, &theorem, &Declarations::new(), &mut cache),
                     separate(&terms.arena, &theorem),
                     "{theorem:?}"
                 );
+                let _ = terms.compare(&mut cache, &theorem);
             }
         }
     }

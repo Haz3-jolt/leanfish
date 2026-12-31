@@ -1,0 +1,205 @@
+use super::{app, append, binder, definitions::definition, json, primitives, theorem, verdict};
+
+#[test]
+fn safe_product_definition() {
+    let prefix = append(
+        primitives(),
+        &[
+            binder(7, "forallE", 0, 0),
+            binder(8, "forallE", 7, 7),
+            binder(9, "lam", 7, 1),
+            binder(10, "forallE", 7, 0),
+        ],
+    );
+    verdict(&append(&prefix, &[definition(1, 8, 9)]), "");
+    verdict(&append(&prefix, &[theorem(1, 8, 9)]), "invalid");
+    verdict(&append(&prefix, &[definition(1, 10, 9)]), "invalid");
+    verdict(&append(&prefix, &[definition(1, 8, 11)]), "malformed");
+    let mut partial = definition(1, 8, 9);
+    partial["def"]["safety"] = json!("partial");
+    verdict(&append(&prefix, &[partial]), "unsupported");
+}
+
+#[test]
+fn product_fallback_checks_constant_arguments() {
+    let mut source = definition(1, 8, 9);
+    source["def"]["levelParams"] = json!([2]);
+    let prefix = append(
+        primitives(),
+        &[
+            json!({"il":1,"param":2}),
+            binder(7, "forallE", 0, 0),
+            binder(8, "forallE", 7, 7),
+            binder(9, "lam", 7, 1),
+            source,
+        ],
+    );
+    for (name, levels, category, reason) in [
+        (1, json!([0]), "unsupported", "constant in scoped product"),
+        (3, json!([0]), "invalid", "unknown constant"),
+        (1, json!([]), "invalid", "universe arity mismatch"),
+        (1, json!([0, 0]), "invalid", "universe arity mismatch"),
+        (1, json!([1]), "invalid", "unbound universe parameter"),
+    ] {
+        let stream = append(
+            &prefix,
+            &[
+                json!({"ie":10,"const":{"name":name,"us":levels}}),
+                definition(3, 8, 10),
+            ],
+        );
+        assert!(verdict(&stream, category).contains(reason));
+    }
+}
+
+#[test]
+fn apply_product_domain() {
+    for (argument, category) in [(2, ""), (1, "invalid"), (4, "invalid"), (19, "malformed")] {
+        let stream = append(
+            primitives(),
+            &[
+                json!({"ie":7,"bvar":2}),
+                app(8, 7, argument),
+                app(9, 8, 1),
+                binder(10, "lam", 1, 9),
+                binder(11, "lam", 0, 10),
+                binder(12, "lam", 4, 11),
+                binder(13, "forallE", 4, 4),
+                theorem(1, 13, 12),
+            ],
+        );
+        verdict(&stream, category);
+    }
+}
+
+#[test]
+fn product_checks_both_scopes() {
+    for (domain, body, category) in [
+        (2, 7, ""),
+        (1, 7, "invalid"),
+        (2, 1, "invalid"),
+        (7, 7, "invalid"),
+        (2, 8, "invalid"),
+        (2, 9, "malformed"),
+    ] {
+        let stream = append(
+            primitives(),
+            &[
+                json!({"ie":7,"bvar":2}),
+                json!({"ie":8,"bvar":3}),
+                binder(9, "forallE", domain, body),
+                binder(10, "forallE", 9, 7),
+                binder(11, "forallE", 1, 10),
+                binder(12, "forallE", 0, 11),
+                binder(13, "lam", 9, 2),
+                binder(14, "lam", 1, 13),
+                binder(15, "lam", 0, 14),
+                theorem(1, 12, 15),
+            ],
+        );
+        verdict(&stream, category);
+    }
+}
+
+#[test]
+fn substitution_preserves_outer_proposition() {
+    for (target, category) in [(2, ""), (7, "invalid")] {
+        let stream = append(
+            primitives(),
+            &[
+                json!({"ie":7,"bvar":2}),
+                json!({"ie":8,"bvar":3}),
+                app(9, 8, target),
+                app(10, 9, 1),
+                binder(11, "lam", 1, 10),
+                binder(12, "lam", 0, 11),
+                binder(13, "lam", 0, 12),
+                binder(14, "lam", 4, 13),
+                binder(15, "forallE", 0, 4),
+                binder(16, "forallE", 4, 15),
+                theorem(1, 16, 14),
+            ],
+        );
+        verdict(&stream, category);
+    }
+}
+
+#[test]
+fn dependent_product_imax() {
+    let mut declaration = theorem(1, 19, 24);
+    declaration["thm"]["levelParams"] = json!([2, 3]);
+    for (join, category) in [("imax", ""), ("max", "invalid")] {
+        let stream = append(
+            primitives(),
+            &[
+                json!({"il":1,"param":2}),
+                json!({"il":2,"param":3}),
+                json!({"il":3,join:[1,2]}),
+                json!({"ie":7,"sort":1}),
+                json!({"ie":8,"sort":2}),
+                json!({"ie":9,"sort":3}),
+                json!({"ie":10,"bvar":3}),
+                binder(11, "forallE", 9, 0),
+                app(12, 2, 1),
+                binder(13, "forallE", 9, 12),
+                binder(14, "forallE", 10, 10),
+                app(15, 2, 14),
+                binder(16, "forallE", 13, 15),
+                binder(17, "forallE", 11, 16),
+                binder(18, "forallE", 8, 17),
+                binder(19, "forallE", 7, 18),
+                app(20, 1, 14),
+                binder(21, "lam", 13, 20),
+                binder(22, "lam", 11, 21),
+                binder(23, "lam", 8, 22),
+                binder(24, "lam", 7, 23),
+                declaration.clone(),
+            ],
+        );
+        verdict(&stream, category);
+    }
+}
+
+#[test]
+fn product_conversion_is_not_assumed() {
+    let stream = append(
+        primitives(),
+        &[
+            json!({"ie":7,"bvar":2}),
+            binder(8, "forallE", 7, 0),
+            app(9, 1, 7),
+            app(10, 2, 7),
+            binder(11, "forallE", 9, 10),
+            binder(12, "forallE", 8, 11),
+            binder(13, "forallE", 2, 12),
+            binder(14, "forallE", 1, 13),
+            binder(15, "forallE", 0, 14),
+            binder(16, "lam", 9, 1),
+            binder(17, "lam", 8, 16),
+            binder(18, "lam", 2, 17),
+            binder(19, "lam", 1, 18),
+            binder(20, "lam", 0, 19),
+            theorem(1, 15, 20),
+        ],
+    );
+    assert!(verdict(&stream, "unsupported").contains("conversion"));
+}
+
+#[test]
+fn product_limits_decline() {
+    for depth in [20, 150] {
+        let mut records = Vec::new();
+        let mut domain = 4;
+        for next in 7..7 + depth {
+            records.push(binder(
+                next,
+                "forallE",
+                domain,
+                if depth == 20 { domain } else { 4 },
+            ));
+            domain = next;
+        }
+        records.push(theorem(1, domain, 6));
+        assert!(verdict(&append(primitives(), &records), "unsupported").contains("limit"));
+    }
+}

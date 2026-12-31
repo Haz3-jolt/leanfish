@@ -1,6 +1,6 @@
 use super::*;
 
-fn definition(name: u32, ty: u32, value: u32) -> Value {
+pub(super) fn definition(name: u32, ty: u32, value: u32) -> Value {
     json!({"def":{"all":[name],"levelParams":[],"name":name,"type":ty,"value":value,
                   "safety":"safe","hints":"opaque"}})
 }

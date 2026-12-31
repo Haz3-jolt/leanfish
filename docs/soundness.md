@@ -3,8 +3,8 @@
 **Target, not a proved theorem:** exit 0 implies a completely decoded stream
 and a derivation for every declaration, in its actual context, with no imported
 axioms. Only the bounded lookup, application, parameter pairing, level and
-prefix lemmas below,
-the [definition lemmas](definitions.md) and the [inductive telescope
+prefix lemmas below, the [definition lemmas](definitions.md),
+[scoped product steps](products.md) and the [inductive telescope
 lemma](inductives.md) are machine-checked.
 The rest of this document describes the implementation and its test obligations.
 
@@ -128,9 +128,9 @@ exercise mixed declarations, non-propositional signatures and type positions.
 AC-1: Check differential and adversarial cases, complete streams and bounded
 implementation obligations. Test: `cargo test --locked --workspace && bash scripts/check-proof.sh`
 
-AC-2: Replay all public cases against `ed0932c51d12ff7f2cb5e70416674627fbdb268e`
+AC-2: Replay all public cases against `2181d3ce907755be703bd73575eca2a02f6b0d29`
 as `BASE` and the release candidate as `HEAD` (executables as in the paired
-replay section). This baseline includes safe definitions and inductive
+replay section). This baseline includes scoped products, safe definitions and inductive
 structural validation, including the rejections of tutorials 047–049. Require a valid
 acceptance gain without wrong or lost verdicts or errors. Test: `set -o pipefail; python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD" | grep -E 'good: unsupported: .* -> accepted$'`
 
@@ -138,6 +138,14 @@ AC-3: Check theorem and polymorphic identity references; reject forward,
 self, arity and scope errors. Test: `bash scripts/check-release.sh target/release/leanfish`
 
 ## Typing rules in `src/kernel.rs`
+
+The rules below describe `check_simple`. Only a product-domain decline from
+this walk or [simple definition typing](definitions.md) restarts the entire
+judgment under the [scoped product rules](products.md).
+That path does not reuse the prefix cache or a partial typing result.
+It validates constant lookups and universe arguments but declines rather than
+interning a constant. A general product used as a theorem term, not a binder
+domain, does not trigger this fallback.
 
 Contexts list binder types oldest first; `#0` is the newest variable. A
 stored type is relative to the context **before** its binder. The context is
@@ -184,7 +192,7 @@ arrow replacements into vectors already containing arrows. Fail if this
 needs a missing variable, a proof as a type,
 or an overflowing index. A failed substitution discards the whole inference.
 
-`check_theorem` requires structural equality of the two complete vectors,
+`check_simple` requires structural equality of the two complete vectors,
 independent of names or `ExprId`. Both traversals are iterative; `infer`
 uses frames to return from lambda bodies and to visit both operands of an
 application in order. There is no judgment cache,
@@ -195,7 +203,7 @@ of `h` was stored as `Var(0)` and becomes `Var(1)` in the body.
 ### Paired binders (LEAN-5)
 
 The two walks would start empty. While the next product and lambda have
-the same domain ID, `check_theorem` validates or reuses that domain once before extending
+the same domain ID, `check_simple` validates or reuses that domain once before extending
 their common context. Inductively, both separate walks would see the same
 arena node in exactly this context and push the same entry. A failure here
 is the type walk's own error. No proof-only check moves ahead of formation.
@@ -294,6 +302,10 @@ are not release acceptance paths. Kani 0.69.0 uses CBMC 6.11.0 here. Check for z
 failed checks and two satisfied covers for inductive arity, four for lookup,
 five for application, three each for levels, bindings and `complete_signature`,
 four for each prefix harness and two for `product_universes`.
+The five additional
+[scoped product harnesses](products.md) have fifteen covers in total.
+The two eta harnesses have seven covers and the two recursive-field
+harnesses have three.
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
@@ -381,11 +393,11 @@ sufficient memory. No consistency, resource bound or full Lean result follows.
 
 Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
-mutual groups, general product domains, axioms, unsafe or partial definitions,
-opaque declarations, quotients, inductives, recursors, applications and aliases
-in types, general product terms in proofs, computed types as `Sort` arguments,
-lets, projections,
-literals and expression metadata. Before declining a recognized 3.2.0 record,
+mutual groups, axioms, unsafe or partial definitions, opaque declarations,
+quotients, inductives, recursors, type aliases, lets, projections,
+literals and expression metadata. Outside the scoped product fragment the
+checker also declines applications in types, general products as theorem terms and
+computed types as `Sort` arguments. Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the
 tables so far, including nested inductive declarations and recursor rules.
 See [inductive structure and its bounded telescope proof](inductives.md) for
