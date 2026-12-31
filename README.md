@@ -14,7 +14,10 @@ and restricted dependent application.
 Theorem conclusions must be propositions. [Standalone definitions](docs/definitions.md)
 can also have non-propositional types, for example `def propAtType : Type := Prop`.
 In 3.2.0 the simple checker can reference earlier checked theorems and safe definitions
-at exactly their declared universe arity. The scoped product fallback still
+at exactly their declared universe arity. It also validates and registers a
+bounded fragment of [directly recursive families](docs/recursive.md), including
+their derived recursor signatures and rules, without executing the rules.
+The scoped product fallback still
 declines constant references. Unfolding and Mathlib remain unsupported.
 
 From the repository root on x86-64 Linux, use Rust 1.100.0 with Cargo,

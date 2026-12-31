@@ -43,6 +43,13 @@ pub struct Theorem {
     pub value: ExprId,
 }
 
+#[derive(Debug, Eq, PartialEq)]
+pub struct Signature {
+    pub name: NameId,
+    pub params: Vec<NameId>,
+    pub ty: ExprId,
+}
+
 #[derive(Default)]
 pub struct Arena {
     expressions: Vec<Expr>,

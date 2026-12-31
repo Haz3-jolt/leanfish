@@ -1,10 +1,8 @@
 use crate::CheckError::{self, Invalid, Unsupported};
+use crate::Declarations;
 use crate::context::{BinderType, LocalContext, apply, lookup};
 use crate::level::{LevelId, Scope};
 use crate::term::{Arena, Expr, ExprId, NameId, Theorem};
-use std::collections::HashMap;
-
-type Declarations = HashMap<NameId, Theorem>;
 
 mod definition;
 #[cfg(any(test, kani))]

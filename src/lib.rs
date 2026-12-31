@@ -7,6 +7,8 @@ mod kernel;
 mod level;
 mod term;
 
+type Declarations = HashMap<term::NameId, term::Signature>;
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum CheckError {
     Malformed(&'static str),
@@ -19,15 +21,35 @@ pub fn check_export<R: BufRead>(input: R) -> Result<(), CheckError> {
 }
 
 fn check_stream<R: BufRead>(input: R, cache: &mut kernel::PrefixCache) -> Result<(), CheckError> {
-    let mut decoder = export::Decoder::new(input);
+    check_records(
+        &mut export::Decoder::new(input),
+        cache,
+        &mut Declarations::new(),
+    )
+}
+
+fn check_records<R: BufRead>(
+    decoder: &mut export::Decoder<R>,
+    cache: &mut kernel::PrefixCache,
+    declarations: &mut Declarations,
+) -> Result<(), CheckError> {
     let mut arena = term::Arena::default();
-    let mut declarations = HashMap::new();
     while let Some(record) = decoder.next_record(&mut arena)? {
         let (declaration, judgment) = match record {
             export::Record::Metadata
             | export::Record::Name(_)
             | export::Record::Expr(_)
             | export::Record::Level(_) => continue,
+            export::Record::Recursive(group) => {
+                if group
+                    .iter()
+                    .any(|member| declarations.contains_key(&member.name))
+                {
+                    return Err(CheckError::Invalid("duplicate declaration name"));
+                }
+                declarations.extend(group.into_iter().map(|member| (member.name, member)));
+                continue;
+            }
             export::Record::Theorem(decl) => (decl, kernel::Judgment::Theorem(cache)),
             export::Record::Definition(decl) => (decl, kernel::Judgment::Definition),
         };
@@ -37,11 +59,18 @@ fn check_stream<R: BufRead>(input: R, cache: &mut kernel::PrefixCache) -> Result
         kernel::check_declaration(
             &arena,
             &declaration,
-            &declarations,
+            declarations,
             judgment,
             decoder.allows_scoped_products(&declaration),
         )?;
-        declarations.insert(declaration.name, declaration);
+        declarations.insert(
+            declaration.name,
+            term::Signature {
+                name: declaration.name,
+                params: declaration.params,
+                ty: declaration.ty,
+            },
+        );
     }
     if declarations.is_empty() {
         return Err(CheckError::Malformed("no checked declaration"));

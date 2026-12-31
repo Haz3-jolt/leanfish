@@ -61,9 +61,9 @@ fn lean_inductive_differentials() {
 }
 
 #[test]
-fn structural_success_never_authorizes_recursion() {
+fn recursive_sprout_requires_semantic_validation() {
     let (prefix, sprout) = &group_inputs(EXPORT, false)[1];
-    verdict(&append(prefix, std::slice::from_ref(sprout)), "unsupported");
+    verdict(&append(prefix, std::slice::from_ref(sprout)), "");
     let mut negative = sprout.clone();
     negative["inductive"]["ctors"][1]["type"] = json!(61);
     negative["inductive"]["types"][0]["isRec"] = json!(false);
