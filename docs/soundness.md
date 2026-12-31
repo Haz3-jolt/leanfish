@@ -6,8 +6,8 @@ axioms. Only the [bounded export profile checks](export31.md), the bounded
 lookup, application, parameter pairing, level and prefix lemmas below,
 the [definition lemmas](definitions.md), [opaque admission](opaque.md),
 [scoped product steps](products.md),
-the [inductive telescope lemma](inductives.md) and selected
-[structure rules](structures.md) are machine-checked.
+the [inductive telescope lemma](inductives.md), selected [structure rules](structures.md)
+and [bounded indexed schema checks](indexed.md) are machine-checked.
 Separate bounded proofs cover [recursive fields and operands](recursive.md)
 in production and [function eta](eta.md) in the test/Kani-only module.
 The rest of this document describes the implementation and its test obligations.
@@ -55,9 +55,10 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    `check_export` rejects repeated canonical names across all kinds. It adds
    a theorem, definition or opaque signature to the shared environment **only after**
    `check_declaration` succeeds. A 3.2.0 inductive must independently pass
-   structural validation and either the [one-field schema](structures.md) or
-   the [direct recursion schema](recursive.md) before `CheckedGroup::publish`
-   preflights and inserts the family, all constructors and the recursor. Metadata,
+   structural validation and the [one-field](structures.md),
+   the [indexed](indexed.md) or [direct recursion](recursive.md) schema.
+   `CheckedGroup::publish` preflights the family, all constructors and the
+   recursor before inserting any signature. Metadata,
    names and expressions never count as declarations. Success requires clean
    EOF and a nonempty declaration set. Any error propagates immediately;
    there is no second route to exit 0. Tests include multiple theorems, an
@@ -112,9 +113,10 @@ the current declaration and all later ones are absent from the environment.
 Only checked theorems, safe definitions, safe opaque declarations and complete
 inductive groups are available, never an axiom or a provisional member.
 Only ordinary definitions retain a body ID in `Signature`. `with_constant`
-exposes only the declared type. Only a structure recursor carries a derived
-descriptor for [restricted elimination](structures.md#publication-and-downstream-use)
-in a definition or opaque body. There is no unfolding path.
+exposes only the declared type. Structure and indexed
+recursors carry descriptors for [structure elimination](structures.md#publication-and-downstream-use)
+and [reflexivity computation](indexed.md) in a definition or opaque body.
+The direct recursion marker does not authorize reduction. There is no unfolding path.
 
 `Scope::with_arguments` checks exact arity and normalizes every actual in
 the caller, including arguments for unused parameters. `bind` pairs results
@@ -315,8 +317,8 @@ LEAN-50 AC-1: With a read-only default rustup home, setup and proofs use
 Test: `bash scripts/test-kani-setup.sh`
 
 `scripts/check-proof.sh` checks the Kani version and runs harnesses sequentially with
-`kani` on inductive arity, context, level atoms, universe bindings, the structure
-schema and recursive fields, and with `cargo kani` on the library (4 GiB virtual memory per
+`kani` on inductive arity, context, level atoms, universe bindings, structure and
+indexed schemas and recursive fields, and with `cargo kani` on the library (4 GiB virtual memory per
 process, GNU `timeout` at 120 s per harness).
 The [eta harnesses](eta.md) exercise a test/Kani-only module; the recursive
 field checks (`only_uniform_direct_fields`, `recursive_calls_in_field_order`)
@@ -332,6 +334,7 @@ The three [structure harnesses](structures.md) have six covers.
 The two eta harnesses have seven covers and the two recursive-field
 harnesses have three. The operand harness has three more.
 The two [export profile harnesses](export31.md) have five.
+The three [indexed harnesses](indexed.md) have eight covers.
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
@@ -431,7 +434,7 @@ sufficient memory. No consistency, resource bound or full Lean result follows.
 Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
 mutual groups, axioms, unsafe or partial definitions, unsafe opaque declarations,
-quotients, inductives outside the two schemas, recursive reduction, type aliases, lets, projections,
+quotients, inductives outside the three schemas, recursive reduction, type aliases, lets, projections,
 literals and expression metadata. Outside the scoped product fragment the
 checker also declines applications in types, general products as theorem terms and
 computed types as `Sort` arguments. Before declining a recognized 3.2.0 record,

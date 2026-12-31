@@ -61,6 +61,22 @@ fn unused_argument() {
 }
 
 #[test]
+fn indexed_computation_checks_the_witness() {
+    let (prefix, _) = include_str!("../fixtures/indexed.ndjson")
+        .split_once(r#"{"def""#)
+        .unwrap();
+    let mut declaration = opaque(15, 52, 63);
+    declaration["opaque"]["levelParams"] = json!([2, 16]);
+    let valid = append(prefix, &[declaration]);
+    verdict(&valid, "");
+    let forged = valid.replace(r#""arg":47,"fn":58"#, r#""arg":13,"fn":58"#);
+    assert_eq!(
+        verdict(&forged, "invalid"),
+        "invalid: indexed computation\n"
+    );
+}
+
+#[test]
 fn prior_checked_signature() {
     let mut prior = definition(1, 8, 10);
     prior["def"]["levelParams"] = json!([2]);

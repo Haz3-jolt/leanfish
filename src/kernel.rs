@@ -158,6 +158,10 @@ fn check_declaration(
 ) -> Result<(), CheckError> {
     let mut simple = Simple::new(declarations, allows_scoped_products);
     let theorem = matches!(judgment, Judgment::Theorem(_));
+    if !theorem && let Some(result) = crate::indexed::computation(arena, declaration, declarations)
+    {
+        return result;
+    }
     let result = match judgment {
         Judgment::Theorem(cache) => check_simple(arena, declaration, &mut simple, cache),
         Judgment::Definition | Judgment::Opaque => {
@@ -512,6 +516,7 @@ fn infer<const DEFINITION: bool>(
                     Some(Recursor::Direct) => {
                         return Err(Unsupported("direct recursion elimination"));
                     }
+                    Some(Recursor::Indexed(_)) => return Err(Unsupported("indexed recursor")),
                     Some(Recursor::Enumeration(_)) => {
                         return Err(Unsupported("enumeration recursor"));
                     }

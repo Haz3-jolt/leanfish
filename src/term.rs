@@ -7,6 +7,12 @@ pub struct NameId(pub u32);
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ExprId(u32);
 
+impl ExprId {
+    pub fn index(self) -> u32 {
+        self.0
+    }
+}
+
 #[cfg(kani)]
 pub(crate) fn model_expr_id(index: u32) -> ExprId {
     ExprId(index)
@@ -57,6 +63,7 @@ pub struct Signature {
 pub enum Recursor {
     Structure(StructureRecursor),
     Direct,
+    Indexed(crate::indexed::Eliminator),
     #[cfg_attr(
         not(test),
         allow(dead_code, reason = "enumeration export is not yet supported")

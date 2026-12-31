@@ -3,6 +3,7 @@ use std::io::BufRead;
 
 mod context;
 mod export;
+mod indexed;
 mod kernel;
 mod level;
 mod term;
@@ -63,6 +64,39 @@ fn check_records<R: BufRead>(
 }
 
 #[test]
+fn indexed_registration_is_atomic() {
+    let fixture = include_str!("../tests/fixtures/indexed.ndjson");
+    let (prefix, rest) = fixture.split_once(r#"{"inductive""#).unwrap();
+    let group = format!("{{\"inductive\"{}", rest.lines().next().unwrap());
+    let mut declarations = Declarations::new();
+    let mut cache = kernel::PrefixCache::default();
+    let forged = group.replace(r#""rhs":41"#, r#""rhs":37"#);
+    assert!(matches!(
+        check_records(
+            &mut export::Decoder::new(format!("{prefix}{forged}").as_bytes()),
+            &mut cache,
+            &mut declarations
+        ),
+        Err(CheckError::Invalid(_))
+    ));
+    assert!(declarations.is_empty());
+    let prior = r#"{"ie":42,"forallE":{"type":0,"body":0,"name":0,"binderInfo":"default"}}
+{"ie":43,"lam":{"type":0,"body":1,"name":0,"binderInfo":"default"}}
+{"def":{"all":[10],"name":10,"type":42,"value":43,"levelParams":[2],"hints":"opaque","safety":"safe"}}
+"#;
+    assert_eq!(
+        check_records(
+            &mut export::Decoder::new(format!("{prefix}{prior}{group}").as_bytes()),
+            &mut cache,
+            &mut declarations
+        ),
+        Err(CheckError::Invalid("duplicate declaration name"))
+    );
+    assert_eq!(declarations.len(), 1);
+    assert!(declarations[&term::NameId(10)].recursor.is_none());
+}
+
+#[test]
 fn prefix_cache_cross_export_isolation() {
     let valid = include_str!("../tests/fixtures/identity.ndjson");
     let invalid = valid.replace(r#""bvar":0"#, r#""bvar":1"#);
@@ -86,8 +120,12 @@ fn read_error_after_valid() {
     let theorem = include_str!("../tests/fixtures/identity.ndjson");
     let definition = theorem.replace(r#""thm":{"#, r#""def":{"safety":"safe","hints":"opaque","#);
     let opaque = theorem.replace(r#""thm":{"#, r#""opaque":{"isUnsafe":false,"#);
+    let indexed = include_str!("../tests/fixtures/indexed.ndjson")
+        .split_once(r#"{"in":15,"#)
+        .unwrap()
+        .0;
     let structure = include_str!("../tests/fixtures/nbox.ndjson");
-    for valid in [theorem, &definition, &opaque, structure] {
+    for valid in [theorem, &definition, &opaque, structure, indexed] {
         check_export(valid.as_bytes()).unwrap();
         let input = io::BufReader::new(valid.as_bytes().chain(Failed));
         assert_eq!(

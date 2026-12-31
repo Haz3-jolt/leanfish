@@ -18,7 +18,10 @@ well typed but `keepLeft P Prop` supplies a `Type` where `Prop` is required.
 Only success returns a `Signature` to the stream loop. It contains the name,
 parameters and type; `definition` is `None` for opaque declarations, theorems
 and inductive members, `Some(value)` for ordinary definitions even with hint
-`opaque`. Only a checked structure recursor supports elimination here.
+`opaque`. As for definitions, the checker supports restricted [indexed
+computation](indexed.md) before ordinary inference and [structure
+elimination](structures.md) during inference. Neither makes the opaque
+declaration itself a recursor.
 The raw opaque value remains syntax in the arena, not a body available by constant
 lookup. The base has no production delta reduction. Future unfolding must use
 this projection, not recover bodies from syntax.
@@ -80,16 +83,18 @@ extract with `tar -xOzf "$archive" "$member" > target/case.ndjson`, then run
 | Member | Lean (exit 1) | leanfish |
 | --- | --- | --- |
 | `bad/tutorial/014_selfProof.ndjson` | unknown constant `selfProof` | 1, invalid: unknown constant (theorem, not opaque) |
-| `bad/other/opaque-unread-arg.ndjson` | type mismatch in `bad`, `o 1 2` vs `o 1 3` | 2, unsupported: structure shape (`Eq`, line 60) |
-| `bad/other/opaque-unread-arg-def.ndjson` | type mismatch in `bad_def`, `f x y` vs `f x z` | 2, unsupported: structure shape (`Eq`, line 101) |
+| `bad/other/opaque-unread-arg.ndjson` | type mismatch in `bad`, `o 1 2` vs `o 1 3` | 2, unsupported: constant in a type (`Nat` in `o`, line 107) |
+| `bad/other/opaque-unread-arg-def.ndjson` | type mismatch in `bad_def`, `f x y` vs `f x z` | 2, unsupported: constant in a type (`Nat` in `o`, line 107) |
 
 Both unread cases compare well-typed applications with different arguments;
-neither reaches the opaque declaration in leanfish. In the second case the
-prefix through line 100, including `Nat`, now checks. The local `scripts/check-arena.py`
-comparison against `dfda29fef86cda9d0dbb0bf8c4755e3fc09623de` is unchanged:
-33/258 valid accepted, 44/235 invalid inputs rejected (21 invalid, 23 malformed),
-416 declined. Both binaries accept `044_natDef` and reject `116_reflOccLeft`
-and `117_reflOccInIndex` for inconsistent recursor parameters. Zero gains,
+both prefixes through line 106, including `Eq` and `Nat`, check. The pinned
+base declines the opaque record; the merge reaches its signature but cannot
+use a recursive family as a rigid opaque type. Neither reaches the theorem.
+The local `scripts/check-arena.py` comparison against
+`df458343660e55a3e19f1ae98e76c0944fe8c94f` preserves all decisions:
+35/258 valid accepted, 45/235 invalid inputs rejected (22 invalid, 23 malformed),
+413 declined. Both binaries accept `040_KEq` and `043_eqType` and reject
+`043_LEqNoK` for invalid indexed elimination. Zero gains,
 losses, wrong decisions or errors on these 493 inputs. This is internal rule
 progress, not an independent result. Nine omitted cases are unmeasured.
 Require separate revision-pinned operator comparisons on the published integrated
