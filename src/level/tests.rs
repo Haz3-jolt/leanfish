@@ -101,6 +101,23 @@ fn simultaneous_universe_substitution() {
 }
 
 #[test]
+fn callback_error_restores_caller_scope_and_memo() {
+    let levels = Levels(vec![Param(PARAMS[0]), Param(PARAMS[1]), Param(PARAMS[0])]);
+    let mut outer = Scope::new(&levels, &PARAMS).unwrap();
+    let first = outer.sort(LevelId(1)).unwrap();
+    let second = outer.sort(LevelId(2)).unwrap();
+    let memo = outer.memo.clone();
+
+    let result = outer.with_arguments(&PARAMS[..1], &[LevelId(2)], |inner| {
+        assert_eq!(inner.sort(LevelId(1)), Ok(second));
+        inner.sort(LevelId(2))
+    });
+    assert_eq!(result, Err(Invalid("unbound universe parameter")));
+    assert!(outer.memo == memo);
+    assert_eq!(outer.sort(LevelId(3)), Ok(first));
+}
+
+#[test]
 fn deep_shared_levels_and_limits() {
     let mut levels = Levels(vec![Succ(LevelId::ZERO)]);
     for index in 1..50_000 {

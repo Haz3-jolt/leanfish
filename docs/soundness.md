@@ -115,13 +115,17 @@ reference at `(v, succ u)` with the explicit lambda on matching and mismatched
 types. `checked_constant_order_and_stream` exercises declaration order and
 invalid suffixes. `checked_constant_proposition_argument` checks the type of
 the identity applied to `P → P` and rejects both ill-scoped endpoints.
+`callback_error_restores_caller_scope_and_memo` checks the saved memo and
+an uncached parameter after a callee fails under a nonidentity substitution.
 
 AC-1: Check differential and adversarial cases, complete streams and bounded
 implementation obligations. Test: `cargo test --locked --workspace && bash scripts/check-proof.sh`
 
-AC-2: Replay all public cases against `4fb59eecbc5f` as `BASE` and the release
-candidate as `HEAD` (variables as in the paired replay section). Require a
-valid acceptance gain without wrong or lost verdicts or errors. Test: `set -o pipefail; python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD" | grep -E 'good: unsupported: .* -> accepted$'`
+AC-2: Replay all public cases against `a27137ea968cf543d4043fb5dbe1d14e031601ca`
+as `BASE` and the release candidate as `HEAD` (executables as in the paired
+replay section). This baseline includes inductive structural validation, so
+the no-loss check covers the rejections of tutorials 047–049. Require a valid
+acceptance gain without wrong or lost verdicts or errors. Test: `set -o pipefail; python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD" | grep -E 'good: unsupported: .* -> accepted$'`
 
 AC-3: Check theorem and polymorphic identity references; reject forward,
 self, arity and scope errors. Test: `bash scripts/check-release.sh target/release/leanfish`
@@ -271,14 +275,15 @@ bash scripts/check-proof.sh
 cargo test --locked lookup_lifts_dependent_binder
 ```
 
-The script checks the Kani version and runs six harnesses sequentially
-on `src/context.rs`, `src/level/atom.rs`, `src/level/substitution.rs`
-and the library via `cargo kani`
+The script checks the Kani version and runs seven harnesses sequentially
+on `src/export/inductive/arity.rs`, `src/context.rs`, `src/level/atom.rs`,
+`src/level/substitution.rs` and the library via `cargo kani`
 (4 GiB virtual memory per process, GNU `timeout` at 120 s
 per harness). Only the harnesses and arbitrary input generator need `cfg(kani)`;
 they call production code. Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
-failed checks and four satisfied covers for lookup, five for application and
-three each for levels and bindings, plus four for each kernel harness.
+failed checks and two satisfied covers for inductive arity, four for lookup,
+five for application, three each for levels and bindings, and four for each
+kernel harness.
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
