@@ -23,6 +23,19 @@ fn run(input: &str) -> (Result<(), CheckError>, usize, Declarations) {
     measure(input.as_bytes(), true)
 }
 
+fn stop_record(path: impl AsRef<std::path::Path>, decoded: usize) -> (String, Value) {
+    let line = std::io::BufReader::new(std::fs::File::open(path).unwrap())
+        .lines()
+        .nth(decoded - 1)
+        .unwrap()
+        .unwrap();
+    let record: serde_json::Map<String, Value> = serde_json::from_str(&line).unwrap();
+    record
+        .into_iter()
+        .find(|(key, _)| !matches!(key.as_str(), "ie" | "in" | "il"))
+        .unwrap()
+}
+
 #[test]
 #[ignore = "requires the unpacked cb9adefe suite"]
 fn frozen_progress() {
@@ -46,18 +59,7 @@ fn frozen_progress() {
                 .filter(|sig| sig.recursor.is_some())
                 .count();
             if let Err(Unsupported(reason)) = result {
-                let line = std::io::BufReader::new(std::fs::File::open(path).unwrap())
-                    .lines()
-                    .nth(decoded - 1)
-                    .unwrap()
-                    .unwrap();
-                let record: Value = serde_json::from_str(&line).unwrap();
-                let tag = record
-                    .as_object()
-                    .unwrap()
-                    .keys()
-                    .find(|key| !matches!(key.as_str(), "ie" | "in" | "il"))
-                    .unwrap();
+                let (tag, _) = stop_record(path, decoded);
                 *stops.entry(tag.clone()).or_insert(0) += 1;
                 println!(
                     "structures={structures} {path}: first unsupported {decoded} {tag}: {reason}"
@@ -78,6 +80,7 @@ fn semantic_frontier() {
         .unwrap_or_else(|| "tests/fixtures/zero-add-eq.ndjson".into());
     let mut reader = std::io::BufReader::new(std::fs::File::open(&path).unwrap());
     let mut prefix = String::new();
+    let mut published = Declarations::new();
     for record in 1..=81 {
         assert_ne!(reader.read_line(&mut prefix).unwrap(), 0);
         if record == 43 || record == 81 {
@@ -85,20 +88,31 @@ fn semantic_frontier() {
             result.unwrap();
             assert_eq!(decoded, record);
             assert_eq!(declarations.len(), if record == 43 { 3 } else { 6 });
+            println!(
+                "structures=true parsed={decoded} verified={}",
+                declarations.len()
+            );
+            published = declarations;
         }
     }
-    for (structures, record, verified, reason) in [
-        (false, 12, 0, "expression"),
-        (true, 122, 6, "structure shape"),
-    ] {
+    for structures in [false, true] {
         let reader = std::io::BufReader::new(std::fs::File::open(&path).unwrap());
         let (result, decoded, declarations) = measure(reader, structures);
+        let Err(Unsupported(reason)) = result else {
+            panic!("expected decline after {decoded} records: {result:?}");
+        };
+        let (tag, payload) = stop_record(&path, decoded);
         println!(
-            "structures={structures} parsed={decoded} verified={} stop={result:?}",
+            "structures={structures} parsed={decoded} verified={} first_unsupported={decoded} variant={tag} reason={reason}",
             declarations.len()
         );
-        assert_eq!(result, Err(Unsupported(reason)));
-        assert_eq!((decoded, declarations.len()), (record, verified));
+        if structures {
+            assert_eq!(decoded, 122);
+            assert_eq!(tag, "inductive");
+            assert_eq!(payload["types"][0]["numIndices"], 1);
+            assert_eq!(reason, "structure shape");
+            assert_eq!(declarations, published);
+        }
     }
 }
 
@@ -243,6 +257,62 @@ fn declined(input: &str) {
     let (result, _, entries) = run(input);
     assert!(result.is_err());
     assert!(entries.is_empty());
+}
+
+#[test]
+fn group_objects_require_exact_fields_before_publication() {
+    let mut lines = STRUCTURES.split_inclusive('\n').take(81);
+    let prefix: String = lines.by_ref().take(80).collect();
+    let record: Value = serde_json::from_str(lines.next().unwrap()).unwrap();
+    let line = record.to_string();
+    let (result, _, before) = run(&prefix);
+    result.unwrap();
+    assert_eq!(before.len(), 3);
+    let malformed = |line: &str| {
+        let (result, parsed, after) = run(&format!("{prefix}{line}\n"));
+        assert_eq!(result, Err(Malformed("invalid export record")), "{line}");
+        assert_eq!(parsed, 80);
+        assert_eq!(after, before);
+    };
+    for path in [
+        "",
+        "/inductive",
+        "/inductive/types/0",
+        "/inductive/ctors/0",
+        "/inductive/recs/0",
+        "/inductive/recs/0/rules/0",
+    ] {
+        let object = record.pointer(path).unwrap();
+        let encoded = object.to_string();
+        let replace = |value: &str| malformed(&change(&line, &encoded, value));
+        let mut modified = object.clone();
+        modified["unexpected"] = json!(true);
+        replace(&modified.to_string());
+        for (key, value) in object.as_object().unwrap() {
+            let mut modified = object.clone();
+            modified.as_object_mut().unwrap().remove(key);
+            replace(&modified.to_string());
+            modified[key] = Value::Null;
+            replace(&modified.to_string());
+            replace(&format!(r#"{{"{key}":{value},{}"#, &encoded[1..]));
+        }
+    }
+}
+
+#[test]
+fn descriptive_flags_are_typed_but_do_not_authorize_rules() {
+    for key in ["hasEta", "hasProjections"] {
+        let path = format!("/inductive/types/0/{key}");
+        let input = mutate(BOX, None, &path, json!("true"));
+        let (result, _, entries) = run(&input);
+        assert_eq!(result, Err(Malformed("invalid export record")));
+        assert!(entries.is_empty());
+        for flag in [false, true] {
+            let input = mutate(BOX, None, &path, json!(flag));
+            run(&input).0.unwrap();
+            declined(&change(&input, r#""rhs":27"#, r#""rhs":26"#));
+        }
+    }
 }
 
 #[test]

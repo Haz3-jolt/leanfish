@@ -119,13 +119,10 @@ struct App {
 }
 
 #[derive(Deserialize)]
-#[cfg_attr(test, serde(deny_unknown_fields))]
+#[serde(deny_unknown_fields)]
 struct Constant {
     name: u32,
     us: Vec<u32>,
-    #[cfg(not(test))]
-    #[serde(flatten)]
-    _extra: IgnoredAny,
 }
 
 #[derive(Deserialize)]
@@ -168,6 +165,12 @@ struct DeclRefs {
     name: u32,
     level_params: Vec<u32>,
     r#type: u32,
+}
+
+#[derive(Deserialize)]
+struct Quot {
+    #[serde(flatten)]
+    decl: DeclRefs,
     #[serde(flatten)]
     _extra: IgnoredAny,
 }
@@ -207,25 +210,25 @@ struct Definition {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Inductive {
     types: Vec<Object<InductiveType>>,
     ctors: Vec<Object<Constructor>>,
     recs: Vec<Object<Recursor>>,
-    #[serde(flatten)]
-    _extra: IgnoredAny,
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[cfg_attr(not(test), allow(dead_code))]
 struct InductiveType {
-    #[cfg(test)]
-    is_unsafe: Option<bool>,
-    #[cfg(test)]
-    is_rec: Option<bool>,
-    #[cfg(test)]
-    is_impredicative: Option<bool>,
-    #[cfg(test)]
-    is_k: Option<bool>,
+    is_unsafe: bool,
+    is_rec: bool,
+    is_impredicative: bool,
+    is_k: bool,
+    #[serde(rename = "hasEta")]
+    _has_eta: bool,
+    #[serde(rename = "hasProjections")]
+    _has_projections: bool,
     #[serde(flatten)]
     decl: DeclRefs,
     all: Vec<u32>,
@@ -237,10 +240,10 @@ struct InductiveType {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[cfg_attr(not(test), allow(dead_code))]
 struct Constructor {
-    #[cfg(test)]
-    is_unsafe: Option<bool>,
+    is_unsafe: bool,
     #[serde(flatten)]
     decl: DeclRefs,
     induct: u32,
@@ -250,12 +253,11 @@ struct Constructor {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[cfg_attr(not(test), allow(dead_code))]
 struct Recursor {
-    #[cfg(test)]
-    is_unsafe: Option<bool>,
-    #[cfg(test)]
-    k: Option<bool>,
+    is_unsafe: bool,
+    k: bool,
     #[serde(flatten)]
     decl: DeclRefs,
     all: Vec<u32>,
@@ -267,12 +269,11 @@ struct Recursor {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RecursorRule {
     ctor: u32,
     nfields: u32,
     rhs: u32,
-    #[serde(flatten)]
-    _extra: IgnoredAny,
 }
 
 #[derive(Deserialize)]
@@ -303,7 +304,7 @@ enum Field {
     Literal(serde_json::Value),
     Def(Object<Definition>),
     Opaque(Object<Opaque>),
-    Quot(Object<DeclRefs>),
+    Quot(Object<Quot>),
     Inductive(Object<Inductive>),
 }
 
@@ -325,7 +326,7 @@ enum Line {
     OtherExpr { ie: u32, expr: OtherExpr },
     Definition { def: Object<Definition> },
     Opaque { opaque: Object<Opaque> },
-    Quot { quot: Object<DeclRefs> },
+    Quot { quot: Object<Quot> },
     Inductive { inductive: Object<Inductive> },
 }
 
@@ -761,7 +762,7 @@ impl<R: BufRead> Decoder<R> {
                 return Err(Unsupported("declaration"));
             }
             Line::Quot { quot: Object(quot) } => {
-                self.decl_refs(arena, quot)?;
+                self.decl_refs(arena, quot.decl)?;
                 return Err(Unsupported("declaration"));
             }
             Line::Inductive {

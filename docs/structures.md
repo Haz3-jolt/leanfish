@@ -1,9 +1,9 @@
 # One-field structures: test-only integration
 
-**Release authorization is disabled.** P-652 authorized a test-only integration
-on the provider refresh `9f7321c` (includes LEAN-11 and LEAN-14 at `f12a9b2b`).
-P-1020 retains the hold pending the published pair. The general LEAN-12
-constant/substitution changes are not in this checkout. There is no CLI flag,
+**Release authorization is disabled.** P-1689 keeps T-117 prerequisite-only.
+Provider merge `852b6e7751b6` includes `8dbedd9c043f` but not landed LEAN-12
+constants or scoped substitution. The wire checks run in the default decoder;
+structure semantics and publication remain test-only. There is no CLI flag,
 input metadata or runtime environment setting to authorize a structure.
 
 - AC-1: `cargo test --locked --lib structures::` exercises the typed decoder,
@@ -14,6 +14,13 @@ input metadata or runtime environment setting to authorize a structure.
   The paired executable replay and prefix counters below measure coverage.
 
 ## Rule
+
+The 3.2 decoder requires the complete group, type, constructor, recursor and
+rule objects. Missing, null, duplicate, unknown or mistyped fields are malformed.
+`hasEta` and `hasProjections` are required booleans, not evidence of formation
+or elimination. The rollback test mutates each object of the second group and
+compares the entire declaration table with the first group's checked prefix.
+The projected CLI cases also exercise this boundary without enabling constants.
 
 Require LEAN-11's `Inductive::check_structure` first, including ownership,
 nonanonymous canonical names, telescope lengths, level lists, rule count and
@@ -46,8 +53,8 @@ then discarded. It cannot install arbitrary reduction code.
 
 ## Publication and downstream use
 
-The test decoder retains safety, recursion and elimination flags and resolves
-constant names and universe arguments into the arena. `check_structure`
+The decoder retains safety, recursion and elimination flags. The test path
+resolves constant names and universe arguments into the arena. `check_structure`
 validates group relationships before `check_semantics` derives the rule.
 Only then does the decoder return a `CheckedGroup`. Its `publish` preflights
 all three canonical names against the same `Declarations` used by definitions
@@ -110,13 +117,17 @@ arbitrary graph shapes or consistency. All earlier proof gates remain required.
 
 ## Frozen comparison and hold
 
-P-601 and P-762 measured the **old** `3e86fde1` against `f12a9b2b` and
-`e795b0b7` respectively: 42 lost correct decisions (28 valid, 14 invalid),
-zero gains, wrong answers or errors. The old `4fb59ee` comparison was stale.
-R-127 compared a locked release build before edits at provider HEAD `9f7321c`
-(release sources identical to local `origin/main` `f12a9b2b`) with this
-working tree. These are local prerequisite results, **not** measurements of
-the future published SHA or of the newer operator base.
+Independent P-1574 compared `8dbedd9c043f664f938124f93e33b2882ec64991`
+with `7c7415035200460fe5d98e04d2b58941e12a1df8`: 28 valid accepts, 19
+invalid rejects and 446 declines on each side, no gains, losses, wrong
+answers or errors. The old 42 losses were not reproduced. Both declined full
+Mathlib on an expression; that report supplied neither record nor declaration
+counts. It predates the provider refresh and the strict decoder changes.
+
+R-362 compared a locked release build of that exact `8dbedd9c043f` base
+with the edited working tree on `852b6e7751b676c3d9f476bbc5e9d1eb6acf126c`.
+These are **local prerequisite results**, not independent measurements of
+the next published SHA or of an integrated LEAN-12 base.
 
 | cb9adefe, 493 inputs | Valid accepted / 258 | Invalid rejected / 235 | Declines | Gained / lost / wrong / errors |
 | --- | ---: | ---: | ---: | ---: |
@@ -124,7 +135,7 @@ the future published SHA or of the newer operator base.
 | Edited release | 28 | 19 | 446 | 0 / 0 / 0 / 0 |
 | Test-only integration vs edited release | 29 | 38 | 426 | 20 / 0 / 0 / 0 |
 
-All release exit codes and diagnostics matched. Test-only gains include one
+All release outcome categories matched. Test-only gains include one
 valid structure and 19 rejections by existing group validation now reachable
 past constants. They are **not** additional release decisions.
 
@@ -149,13 +160,25 @@ tar xzf "$archive" -C target/frozen
 find target/frozen -name '*.ndjson' -type f | cargo test --locked --lib structures::frozen_progress -- --ignored --exact --nocapture
 ```
 
-**Full Mathlib was not mounted.** On the separately generated Lean export
-`zero-add-eq.ndjson`, default mode parses 12 lines, verifies zero declarations
-and declines the first `const`. Test-only mode verifies three members at
-record 43 (Zero), six at 81 (Add), then declines indexed Eq at 122 (122 parsed,
-121 completed). This is not a full Mathlib result. On publication the operator
-must repeat the paired release runs on the exact refreshed base and snapshot,
-including full Mathlib, and run `bash scripts/check-structures.sh --frontier "$mathlib"`
-to assert both prefix measurements. Nine other large valid inputs remain
-unmeasured. Keep authorization off pending shared LEAN-12 integration, fresh
-operator results, independent review and CI.
+**Full Mathlib was not mounted in R-362.** The following measurements are
+only for the regenerated Lean export `zero-add-eq.ndjson`:
+
+| Mode | Parsed records | Verified declarations | First unsupported record and variant |
+| --- | ---: | ---: | --- |
+| Default | 12 | 0 | 12 `const` |
+| Test-only | 122 | 6 | 122 `inductive` (indexed Eq) |
+
+`semantic_frontier` reads the actual stop tag rather than assuming the
+default decoder stops at a constant. The prerequisite path checks three
+members at 43 (Zero), six at 81 (Add), then checks that the indexed group
+leaves all six signatures unchanged. No benchmark names enter the checker.
+
+P-1689 requires a provider refresh against the landed LEAN-12 SHA, then
+production wiring to the shared checked environment. After publication the
+operator must independently replay both exact revisions on cb9adefe and full
+Mathlib, reporting parsed records, verified declarations, first unsupported
+record and variant, and all four decision deltas. The diagnostic command is
+`bash scripts/check-structures.sh --frontier "$mathlib"`; the test-only row
+cannot establish release progress. Nine other large valid inputs remain
+unmeasured. Keep authorization off pending integration, independent review,
+paired evidence, proofs, Lean differentials and CI.

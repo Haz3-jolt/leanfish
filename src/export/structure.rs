@@ -51,15 +51,13 @@ impl Inductive {
         if owner.num_params != 1 || owner.num_indices != 0 || ctor.num_fields != 1 {
             return Err(Unsupported("structure shape"));
         }
-        if [
-            owner.is_unsafe,
-            ctor.is_unsafe,
-            rec.is_unsafe,
-            owner.is_rec,
-            owner.is_impredicative,
-            owner.is_k,
-            rec.k,
-        ] != [Some(false); 7]
+        if owner.is_unsafe
+            || ctor.is_unsafe
+            || rec.is_unsafe
+            || owner.is_rec
+            || owner.is_impredicative
+            || owner.is_k
+            || rec.k
             || !owner.has_large_elim
         {
             return Err(Unsupported("structure elimination mode"));

@@ -90,6 +90,8 @@ fn inductive_relationships() {
         ("/types/0/all", json!([1])),
         ("/types/0/ctors", json!([8, 8])),
         ("/types/0/ctors", json!([8])),
+        ("/types/0/hasEta", json!("true")),
+        ("/types/0/hasProjections", Value::Null),
         ("/ctors", json!([])),
         ("/ctors/0/name", json!(6)),
         ("/ctors/0/induct", json!(1)),
@@ -115,6 +117,13 @@ fn inductive_relationships() {
         *bad["inductive"].pointer_mut(path).unwrap() = replacement;
         verdict(&append(prefix, &[bad]), "malformed");
     }
+
+    let mut missing = sprout.clone();
+    missing["inductive"]["types"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("hasEta");
+    verdict(&append(prefix, &[missing]), "malformed");
 
     let aliases = append(
         prefix,
