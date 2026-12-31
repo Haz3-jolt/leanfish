@@ -1,0 +1,53 @@
+set -euo pipefail
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+ln -s "$PWD/scripts" "$work/scripts"
+cd "$work"
+mkdir -p target/kani/bin
+ln -s "$BASH" target/kani/bin/kani
+
+cargo() {
+    [[ $1 == install ]]
+}
+rustc() { echo "$PWD"; }
+rustup() { :; }
+kani() {
+    local archive="$KANI_HOME/kani-release.tar.gz" contents
+    if [[ $1 == setup ]]; then
+        echo "$$" > "bundle-$$"
+        tar czf "$archive" "bundle-$$"
+        sleep 0.2
+        if ! contents=$(tar xOzf "$archive" "bundle-$$") || [[ $contents != "$$" ]]; then
+            echo 'Concurrent setup damaged the release archive' >&2
+            return 1
+        fi
+        rm "$archive"
+    else
+        [[ $1 == --version && ! -e $archive ]] || return 1
+        echo 'Kani Rust Verifier 0.69.0 (standalone)'
+    fi
+}
+timeout() {
+    [[ $1 == -k && $2 == 10s && $3 == 120s ]]
+    [[ ! -e $KANI_HOME/kani-release.tar.gz ]]
+    mkdir target/proving
+    sleep 0.01
+    echo "$*" >> "target/harnesses-$$"
+    rmdir target/proving
+}
+export -f cargo rustc rustup kani timeout
+
+pids=()
+for script in setup-kani setup-kani check-proof check-proof; do
+    bash "scripts/$script.sh" &
+    pids+=("$!")
+done
+status=0
+for pid in "${pids[@]}"; do
+    wait "$pid" || status=1
+done
+[[ $status == 0 && ! -e target/kani/kani-release.tar.gz ]]
+for pid in "${pids[@]:2}"; do
+    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 20 ]]
+done
