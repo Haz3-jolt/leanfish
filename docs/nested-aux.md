@@ -134,8 +134,8 @@ semantics or end-to-end soundness.
 
 Using `bin` and `check_decline` from the isolated replay, check the first
 diagnostic as well as the exit status. These observations are for the locked
-release on `d3372ab0ffbe` (P-4888) and the local refresh `e4829d5915c4`
-against `b37515c42d91` (R-827), not requirements to keep declining forever.
+release with `26a35317856e` integrated (R-943), not requirements to keep
+declining forever.
 
 ```sh
 archive=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
@@ -149,8 +149,11 @@ for file in good/other/nested-{binder-index,pi-arg-nested,via-second-mutual}.ndj
     good/*) test "$status" = 0 || exit 1 ;;
     bad/*) test "$status" = 1 || exit 1 ;;
   esac
-  reason='structure shape'
-  if [[ $file == */nested-via-second-mutual.ndjson ]]; then reason='group size'; fi
+  case "$file" in
+    */nested-pi-arg-nested.ndjson) reason='nested inductive recursors' ;;
+    */nested-via-second-mutual.ndjson) reason='group size' ;;
+    *) reason='structure shape' ;;
+  esac
   check_decline target/replay.ndjson "$reason" || exit 1
 done
 ```
@@ -158,12 +161,14 @@ done
 | Unmodified case | Lean default kernel | Locked release stdin (exit 2) |
 | --- | --- | --- |
 | `good/other/nested-binder-index` | accept 0 | unsupported: structure shape |
-| `good/other/nested-pi-arg-nested` | accept 0 | unsupported: structure shape |
+| `good/other/nested-pi-arg-nested` | accept 0 | unsupported: nested inductive recursors |
 | `good/other/nested-via-second-mutual` | accept 0 | unsupported: group size |
 | `bad/bugs/nested-name-capture` | reject 1, `boom` type mismatch | unsupported: structure shape |
 
-All four exports stop at earlier inductive checks. None exercises
-specialization or yields a whole-file decision.
+The Pi case now reaches `T` (record 355) on both the pinned base and the
+merge, rather than stopping at structure shape as in R-827. The other three
+stop earlier at `OfNat` (100), `OddList`/`EvenList` (134) and `U` (129),
+respectively. None exercises specialization or yields a whole-file decision.
 
 Per LEAN-44 board P-1161/P-1348, the checked adapters above, independent
 nested recursor construction and validation, and integration with the single

@@ -4,10 +4,14 @@ use std::process::{Command, Stdio};
 
 #[path = "cli/definitions.rs"]
 mod definitions;
+#[path = "cli/indexed.rs"]
+mod indexed;
 #[path = "cli/inductives.rs"]
 mod inductives;
 #[path = "cli/products.rs"]
 mod products;
+#[path = "cli/projections.rs"]
+mod projections;
 #[path = "cli/recursive.rs"]
 mod recursive;
 #[path = "cli/v31.rs"]
