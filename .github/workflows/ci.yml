@@ -19,7 +19,7 @@ jobs:
       - run: cargo build --release --locked
       - run: bash scripts/check-enumerations.sh --fixtures
       - run: bash scripts/check-structures.sh --fixtures
-      - name: Compare structures, enumerations, indexed families and negative diagnostics with pinned Lean
+      - name: Compare structures, enumerations, indexed families, products and negative diagnostics with pinned Lean
         env:
           ELAN_TOOLCHAIN: leanprover/lean4:v4.38.0-rc1
         run: |
@@ -30,6 +30,7 @@ jobs:
           bash scripts/check-indexed.sh
           export PATH="$(lean --print-prefix)/bin:$PATH"
           bash scripts/check-enumerations.sh
+          bash scripts/check-products.sh
       - run: bash scripts/check-release.sh target/release/leanfish
       - run: bash scripts/test-release-paths.sh
       - run: bash scripts/test-kani-setup.sh
