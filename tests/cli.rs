@@ -74,6 +74,72 @@ fn identity_stdin() {
 }
 
 #[test]
+fn record_keys_and_order() {
+    let stream = IDENTITY
+        .replace(r#""meta""#, r#""m\u0065ta""#)
+        .replace(
+            r#"{"in":1,"str":{"pre":0,"str":"propId"}}"#,
+            r#"{ "str": {"str":"prop\u0049d","pre":0}, "\u0069n": 1 }"#,
+        )
+        .replace(r#""bvar":0,"ie":1"#, r#""ie":1,"bv\u0061r":0"#)
+        .replace(r#""forallE""#, r#""forall\u0045""#)
+        .replace(r#""thm""#, r#""th\u006d""#);
+    verdict(stream.trim_end(), "");
+    for suffix in [
+        r#"{"num":{"i":18446744073709551615,"pre":0},"in":4}"#,
+        r#"{"sort":0,"ie":7}"#,
+        r#"{"lam":{"type":1,"body":2,"name":3,"binderInfo":"implicit"},"ie":7}"#,
+        r#"{"app":{"arg":2,"fn":6},"ie":7}"#,
+    ] {
+        verdict(&format!("{stream}{suffix}"), "");
+    }
+    for suffix in [
+        r#"{"imax":[0,0],"il":1}"#,
+        r#"{"natVal":0,"ie":7}"#,
+        r#"{"ie":7,"strVal":"text"}"#,
+        r#"{"byteArrayVal":[],"ie":7}"#,
+    ] {
+        verdict(&format!("{stream}{suffix}"), "unsupported");
+    }
+}
+
+#[test]
+fn exactly_one_payload_and_matching_index() {
+    for suffix in [
+        r#"{}"#,
+        r#"[7,0]"#,
+        r#"{"sort":0}"#,
+        r#"{"ie":7}"#,
+        r#"{"ie":7,"il":1}"#,
+        r#"{"il":1,"sort":0}"#,
+        r#"{"str":{"pre":0,"str":"a"},"ie":7}"#,
+        r#"{"ie":7,"succ":0}"#,
+        r#"{"ie":7,"sort":0,"extra":null}"#,
+        r#"{"ie":7,"sort":0,"i\u0065":7}"#,
+        r#"{"sort":0,"ie":7,"s\u006frt":0}"#,
+        r#"{"ie":7,"bvar":0,"sort":0}"#,
+        r#"{"ie":7,"const":{"name":1,"us":[]},"bvar":0}"#,
+        r#"{"ie":7,"app":{"fn":6,"f\u006e":6,"arg":1}}"#,
+        r#"{"ie":7,"sort":0} {}"#,
+        r#"{"thm":{"name":2,"levelParams":[],"type":4,"value":6,"all":[2]},"ie":7}"#,
+    ] {
+        verdict(&format!("{IDENTITY}{suffix}"), "malformed");
+    }
+}
+
+#[test]
+fn malformed_values_in_unsupported_records() {
+    for suffix in [
+        r#"{"ie":7,"natVal":1e500}"#,
+        r#"{"ie":7,"const":{"name":1,"us":[],"extra":1e500}}"#,
+        r#"{"ie":7,"mdata":{"expr":3,"data":"\ud800"}}"#,
+        r#"{"quot":{"name":2,"levelParams":[],"type":4,"kind":1e500}}"#,
+    ] {
+        verdict(&format!("{IDENTITY}{suffix}"), "malformed");
+    }
+}
+
+#[test]
 fn dependent_application() {
     let identity = append(
         primitives(),
