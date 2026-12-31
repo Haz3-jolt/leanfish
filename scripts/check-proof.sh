@@ -23,6 +23,8 @@ for harness in export::projection::parameter_selection_and_lift export::projecti
                kernel::lets::binding_requires_matching_type kernel::lets::nested_zeta \
                export::v31::proofs::exact_version export::v31::proofs::polymorphic_values \
                export::recursive::direct_call_operand \
+               export::inductive::motive_universes \
+               export::structure::singleton::singleton_elimination \
                kernel::eta::proofs::fresh_index kernel::eta::proofs::typed_expansion \
                kernel::definition::complete_signature level::product_universes \
                kernel::structure::structure_application \

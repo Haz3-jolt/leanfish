@@ -104,10 +104,7 @@ fn recursive_schema_rejects_let_wrapped_results_and_rules() {
     let (prefix, group) = unary_group();
     for (path, reason) in [
         ("/inductive/ctors/0/type", "constructor result"),
-        (
-            "/inductive/recs/0/rules/1/rhs",
-            "recursive computation rule",
-        ),
+        ("/inductive/recs/0/rules/1/rhs", "recursor computation rule"),
     ] {
         let mut wrapped = group.clone();
         let term = wrapped.pointer_mut(path).unwrap();

@@ -6,7 +6,8 @@ axioms. Only the [bounded export profile checks](export31.md), the bounded
 lookup, application, parameter pairing, level, prefix and let lemmas below,
 the [definition lemmas](definitions.md), [scoped product steps](products.md),
 the [inductive telescope lemma](inductives.md), selected [structure](structures.md)
-and [enumeration rules](enumerations.md), plus [bounded indexed schema checks](indexed.md)
+and [enumeration rules](enumerations.md), [singleton elimination and motive
+universe checks](singletons.md) and [bounded indexed schema checks](indexed.md)
 are machine-checked.
 Separate bounded proofs cover [recursive fields and operands](recursive.md)
 in production and [function eta](eta.md) in the test/Kani-only module.
@@ -59,7 +60,8 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    `check_declaration` succeeds. Polymorphic 3.1.0 declarations use only the
    simple checker, without product retry. A 3.2.0 inductive must independently pass
    structural validation and one of the [one-field](structures.md),
-   [enumeration](enumerations.md), [indexed](indexed.md) or [direct recursion](recursive.md) schemas.
+   [closed singleton](singletons.md), [enumeration](enumerations.md),
+   [indexed](indexed.md) or [direct recursion](recursive.md) schemas.
    `CheckedGroup::publish` preflights the family, all constructors and the
    recursor before inserting any signature. Metadata,
    names and expressions never count as declarations. Success requires clean
@@ -119,8 +121,9 @@ groups are available, never an axiom, opaque declaration or a provisional member
 The table stores no bodies. Checked recursor descriptors authorize only
 [structure elimination](structures.md#publication-and-downstream-use) in a definition,
 [restricted enumeration use](enumerations.md#downstream-use) or
-[reflexivity computation](indexed.md) in a definition. The direct recursion
-marker does not authorize reduction. There is no unfolding path.
+[reflexivity computation](indexed.md) in a definition. Closed singleton
+recursors carry no descriptor. The direct recursion marker does not authorize
+reduction. There is no unfolding path.
 
 `Scope::with_arguments` checks exact arity and normalizes every actual in
 the caller, including arguments for unused parameters. `bind` pairs results
@@ -256,7 +259,10 @@ The direct recursion schema matches syntax without zeta reduction. Both
 the checker and pinned Lean reject a let wrapped around `Tally.start`'s
 result or the `Tally.tick` computation rule
 (`recursive_schema_rejects_let_wrapped_results_and_rules`).
-The structure schema declines let nodes. Structure elimination also reads
+For closed singletons, a let around the family sort requires reduction and
+is declined. The constructor result and computation rule must still match
+the exact schema (`singleton_declarations` and `singleton_reference`).
+The one-field structure schema declines let nodes. Structure elimination also reads
 raw argument indices, so all four argument frames must have been saved at
 let depth zero (`structure_rules_do_not_skip_let_bindings`).
 Enumeration reduction likewise requires zero saved let depth for the motive,
@@ -399,6 +405,8 @@ The two eta harnesses have seven covers and the two recursive-field
 harnesses have three. The operand harness has three more.
 The two [export profile harnesses](export31.md) have five.
 The three [indexed harnesses](indexed.md) have eight covers.
+The [singleton elimination and motive universe harnesses](singletons.md) have
+four and three covers respectively.
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
@@ -510,8 +518,8 @@ sufficient memory. No consistency, resource bound or full Lean result follows.
 Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
 mutual groups, axioms, unsafe or partial definitions, opaque declarations,
-quotients, inductives outside the three schemas, recursive reduction,
-type aliases, lets outside the fragment above, projections,
+quotients, inductives outside the [supported schemas](inductives.md), recursive
+reduction, type aliases, lets outside the fragment above, projections,
 literals and expression metadata. Outside the scoped product fragment the
 checker also declines applications in types, general products as theorem terms and
 computed types as `Sort` arguments. Before declining a recognized 3.2.0 record,
