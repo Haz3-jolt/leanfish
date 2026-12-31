@@ -10,6 +10,8 @@ use std::collections::HashMap;
 use std::io::BufRead;
 
 mod inductive;
+#[cfg(any(test, kani))]
+mod projection;
 
 struct Object<T>(T);
 
@@ -135,12 +137,11 @@ struct Let {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Projection {
     type_name: u32,
+    idx: u32,
     r#struct: u32,
-    #[serde(flatten)]
-    _extra: IgnoredAny,
 }
 
 #[derive(Deserialize)]
@@ -503,8 +504,7 @@ impl<R: BufRead> Decoder<R> {
                 arena.resolve(binding.body)?;
             }
             OtherExpr::Proj(Object(projection)) => {
-                self.name(projection.type_name)?;
-                arena.resolve(projection.r#struct)?;
+                self.projection(arena, projection)?;
             }
             OtherExpr::Mdata(Object(metadata)) => {
                 arena.resolve(metadata.expr)?;
@@ -512,6 +512,18 @@ impl<R: BufRead> Decoder<R> {
             OtherExpr::Literal => {}
         }
         Ok(())
+    }
+
+    fn projection(
+        &self,
+        arena: &Arena,
+        projection: Projection,
+    ) -> Result<(NameId, usize, ExprId), CheckError> {
+        Ok((
+            self.name(projection.type_name)?,
+            projection.idx as usize,
+            arena.resolve(projection.r#struct)?,
+        ))
     }
 
     fn names(&self, indices: Vec<u32>) -> Result<(), CheckError> {
