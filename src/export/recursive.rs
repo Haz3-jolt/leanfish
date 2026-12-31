@@ -176,8 +176,8 @@ impl Inductive {
         {
             return Err(Unsupported("inductive semantics"));
         }
-        let family = decoder.signature(arena, &owner.decl)?;
-        let mut recursor = decoder.signature(arena, &rec.decl)?;
+        let family = owner.decl.signature(decoder, arena)?;
+        let mut recursor = rec.decl.signature(decoder, arena)?;
         let sort = Term::Sort(Universe::Type(family.params.first().copied()));
         let parameters = vec![sort.clone(); owner.num_params as usize];
         if !sort.pi(&parameters).matches(arena, family.ty, 0) {
@@ -197,7 +197,7 @@ impl Inductive {
             if ctor.is_unsafe {
                 return Err(Unsupported("unsafe constructor"));
             }
-            let member = decoder.signature(arena, &ctor.decl)?;
+            let member = ctor.decl.signature(decoder, arena)?;
             schema
                 .constructors
                 .push(schema.constructor(arena, &member)?);
