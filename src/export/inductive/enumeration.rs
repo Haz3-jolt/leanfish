@@ -10,6 +10,7 @@ pub(super) fn check<'group, R: BufRead>(
     group: &'group Inductive,
     decoder: &Decoder<R>,
     arena: &Arena,
+    declarations: &HashSet<NameId>,
     constant: impl Fn(ExprId) -> Option<NameId>,
     parameter: impl Fn(LevelId) -> Option<NameId>,
 ) -> Result<Vec<&'group DeclRefs>, CheckError> {
@@ -147,5 +148,10 @@ pub(super) fn check<'group, R: BufRead>(
         members[1 + ctor.cidx as usize] = &ctor.decl;
     }
     members.push(&rec.decl);
+    for member in &members {
+        if declarations.contains(&decoder.name(member.name)?) {
+            return Err(Invalid("duplicate declaration name"));
+        }
+    }
     Ok(members)
 }

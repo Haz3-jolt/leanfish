@@ -1,6 +1,6 @@
 # Empty types and enumerations: isolated prerequisite
 
-**No release authorization.** On the `131f843` refresh of `ed0932c5`, `const`
+**No release authorization.** On the `32fa426` refresh of `8dbedd9c`, `const`
 still declines before the first inductive in these examples. After validating
 the last rule, `src/export/inductive/enumeration.rs` returns borrowed declaration
 records in family, constructor-tag, recursor order. These are test-only inputs
@@ -62,7 +62,15 @@ lookup for bare constants only. Parameter lookup uses decoded `param` records.
 No variable alone can supply a constant. The reader stops at a definition or
 theorem and is not a stream checker. `handoff_only_after_the_final_rule` tests
 the two- and four-member batches, reversed storage order, and that a forged
-last branch gives the consumer nothing. It does not test namespace publication.
+last branch gives the consumer nothing.
+
+`recursor_collision_withholds_the_entire_group` checks the batch against a
+borrowed set of occupied canonical names before handoff. An occupied
+`Hollow.rec` withholds `Hollow` without suppressing the independent `Truce`
+batch. For `Switch`, wire ID 6 aliases `Switch.rec` at ID 4. The batch passes
+with an empty namespace, but a collision at any member delivers nothing and
+leaves the set unchanged. This is read-only preflight, not publication or a
+test of rollback in the shared environment.
 
 ## Differential protocol
 
@@ -150,11 +158,16 @@ cb9adefe (493 public streams, nine large valid cases omitted):
 
 ## Integration gate
 
+P-1736 independently compared `8dbedd9c` and `6bcf84cd` with the same public
+totals and both declining full Mathlib at an expression. R-376's local
+locked-release replay on the refreshed checkout also returned 28 accepts,
+19 rejects and 446 declines, including all seven tutorial stops above. This
+is not an independent integrated pair or a gain in checked declarations.
+
 The refresh includes main but not LEAN-12's `Expr::Const` or LEAN-15's
-builder. The locally visible `b345e3520e86` provider uses `[Signature; 3]`,
-not the `n+2` signatures required here. P-1422 reports that even the provider
-refresh `7c7415035200` awaits the landed constants environment. P-1431 keeps
-provider edits with the owner; P-1430 requests the shared interface and SHA.
+builder. The unlanded `7c7415035200` provider uses `[Signature; 3]`, not the
+`n+2` signatures required here. P-1820 holds further implementation and
+review until both providers land. Refresh against those providers first.
 Replace fixture lookups with the shared arena, retain flags in production,
 and feed only a successful batch to the shared `CheckedGroup` builder.
 Preflight all names before one atomic publication, including a collision on

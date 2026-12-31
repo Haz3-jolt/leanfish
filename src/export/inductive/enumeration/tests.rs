@@ -6,10 +6,14 @@ const SWITCH: &str = include_str!("../../../../tests/fixtures/enumeration.ndjson
 const INDUCTIVES: &str = include_str!("../../../../tests/fixtures/inductives.ndjson");
 
 fn groups(input: &str) -> Vec<Result<(), CheckError>> {
-    visit_groups(input, |_| {})
+    visit_groups(input, &HashSet::new(), |_| {})
 }
 
-fn visit_groups(input: &str, mut receive: impl FnMut(&[&DeclRefs])) -> Vec<Result<(), CheckError>> {
+fn visit_groups(
+    input: &str,
+    declarations: &HashSet<NameId>,
+    mut receive: impl FnMut(&[&DeclRefs]),
+) -> Vec<Result<(), CheckError>> {
     let mut decoder = Decoder::new(&[][..]);
     let mut arena = Arena::default();
     let mut constants = Vec::new();
@@ -25,6 +29,7 @@ fn visit_groups(input: &str, mut receive: impl FnMut(&[&DeclRefs])) -> Vec<Resul
                     &group,
                     &decoder,
                     &arena,
+                    declarations,
                     |id| {
                         constants
                             .iter()
@@ -102,26 +107,55 @@ fn change(path: &str, value: Value) -> String {
 
 #[test]
 fn handoff_only_after_the_final_rule() {
+    let declarations = HashSet::new();
     let mut batches = Vec::new();
     let mut receive = |members: &[&DeclRefs]| {
         batches.push(members.iter().map(|decl| decl.name).collect::<Vec<_>>());
     };
-    visit_groups(INDUCTIVES, &mut receive);
+    visit_groups(INDUCTIVES, &declarations, &mut receive);
     let reversed = edit(|record| {
         if let Some(group) = record.get_mut("inductive") {
             group["ctors"].as_array_mut().unwrap().reverse();
         }
     });
-    assert_eq!(visit_groups(&reversed, &mut receive), [Ok(())]);
+    assert_eq!(
+        visit_groups(&reversed, &declarations, &mut receive),
+        [Ok(())]
+    );
     let forged = change("/recs/0/rules/1/rhs", json!(18));
     assert_eq!(
-        visit_groups(&forged, receive),
+        visit_groups(&forged, &declarations, receive),
         [Err(Invalid("incorrect enumeration branch"))]
     );
     assert_eq!(
         batches,
         [vec![1, 2], vec![17, 18, 19, 20], vec![1, 2, 3, 4]]
     );
+}
+
+#[test]
+fn recursor_collision_withholds_the_entire_group() {
+    let duplicate = Err(Invalid("duplicate declaration name"));
+    let declarations = HashSet::from([NameId(2)]);
+    let mut delivered = Vec::new();
+    let results = visit_groups(INDUCTIVES, &declarations, |members| {
+        delivered.extend(members.iter().map(|decl| decl.name));
+    });
+    assert_eq!(results[0], duplicate);
+    assert_eq!(delivered, [17, 18, 19, 20]);
+    assert_eq!(declarations, HashSet::from([NameId(2)]));
+
+    let alias = change("/recs/0/name", json!(6));
+    let mut records: Vec<_> = alias.lines().collect();
+    records.insert(records.len() - 1, r#"{"in":6,"str":{"pre":1,"str":"rec"}}"#);
+    let alias = records.join("\n");
+    assert_eq!(groups(&alias), [Ok(())]);
+    for occupied in 1..=4 {
+        let declarations = HashSet::from([NameId(occupied)]);
+        let results = visit_groups(&alias, &declarations, |_| panic!("partial handoff"));
+        assert_eq!(results[0], duplicate);
+        assert_eq!(declarations, HashSet::from([NameId(occupied)]));
+    }
 }
 
 #[test]
