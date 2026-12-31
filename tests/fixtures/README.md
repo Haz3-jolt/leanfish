@@ -34,6 +34,8 @@ LEAN_PATH=target leanexport Universes -- usePolyId | "${CARGO_TARGET_DIR:-target
 and `max (imax u v) (imax u w)` in its type and lambda. Replacing the former
 `imax` with `max` is incorrect when `u > 0` and `v = w = 0`. Lean rejects
 that source change; the checker rejects the corresponding export mutation.
-`usePolyId` is also valid in Lean but declines here (exit 2) at `const`
-referring to `polyId` at three zero levels. `polymorphic_constant_boundary`
-in `tests/cli.rs` isolates a single such dependency with one level argument.
+`usePolyId` also checks (exit 0). The exporter includes the checked `polyId`
+before the reference at three zero levels. Changing `us` from `[0,0,0]` to
+`[0,0]`, `[1,0,0]` or `[10,0,0]` gives exit 1 for arity, scope or argument
+type respectively. `checked_poly_id_reference` in `tests/cli.rs` constructs
+the same application with synthetic records and tests invalid instantiations.

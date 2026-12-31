@@ -1,6 +1,6 @@
 use super::*;
 use crate::export::{Decoder, Record};
-use crate::kernel::{PrefixCache, check_definition, check_theorem};
+use crate::kernel::{Declarations, Judgment, PrefixCache, check_declaration};
 use crate::term::{Arena, Expr, NameId};
 
 fn identity() -> (Arena, Theorem) {
@@ -14,16 +14,22 @@ fn identity() -> (Arena, Theorem) {
     }
 }
 
+fn check_identity(arena: &Arena, candidate: &Theorem, rule: Rule) -> Result<(), CheckError> {
+    let mut cache = PrefixCache::default();
+    let judgment = match rule {
+        Rule::Theorem => Judgment::Theorem(&mut cache),
+        Rule::Definition | Rule::OpaqueWitness => Judgment::Definition,
+    };
+    check_declaration(arena, candidate, &Declarations::new(), judgment, true)
+}
+
 fn checked(rule: Rule) -> Entry {
     let (arena, decl) = identity();
     Entry::publish(
         decl,
         rule,
         |_| [],
-        |candidate| match rule {
-            Rule::Theorem => check_theorem(&arena, candidate, &mut PrefixCache::default()),
-            _ => check_definition(&arena, candidate),
-        },
+        |candidate| check_identity(&arena, candidate, rule),
     )
     .unwrap()
 }
@@ -136,7 +142,7 @@ fn partial_signature_only() {
             bad,
             Rule::OpaqueWitness,
             |_| [],
-            |decl| check_definition(&arena, decl)
+            |decl| check_identity(&arena, decl, Rule::OpaqueWitness)
         )
         .is_err()
     );

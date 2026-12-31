@@ -4,13 +4,18 @@ const CHAIN: &str = include_str!("../fixtures/safety.ndjson");
 
 fn check_chain(stream: &str) {
     verdict(stream.split_once("{\"const\"").unwrap().0, "");
-    assert_eq!(verdict(stream, "unsupported"), "unsupported: expression\n");
-    for tag in ["unsafe", "partial"] {
-        let changed = stream.replacen("\"safe\"", &format!("\"{tag}\""), 1);
-        assert_eq!(
-            verdict(&changed, "unsupported"),
-            "unsupported: definition safety\n"
-        );
+    verdict(stream, "");
+    let definitions = stream.match_indices(r#""safety":"safe""#);
+    assert_eq!(definitions.clone().count(), 2);
+    for (start, field) in definitions {
+        for tag in ["unsafe", "partial"] {
+            let mut changed = stream.to_owned();
+            changed.replace_range(start..start + field.len(), &format!(r#""safety":"{tag}""#));
+            assert_eq!(
+                verdict(&changed, "unsupported"),
+                "unsupported: definition safety\n"
+            );
+        }
     }
 }
 

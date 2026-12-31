@@ -11,7 +11,7 @@ import tempfile
 
 FIXTURES = Path("tests/fixtures")
 REVISION = "4b0b4e960f459d46bcc702df65fcda065cba602f"
-EXPRESSION = "unsupported: expression"
+INDUCTIVE = "unsupported: inductive semantics"
 SAFETY = "unsupported: definition safety"
 
 
@@ -58,7 +58,7 @@ def controls(directory, binary):
     if chain != [json.loads(line) for line in (FIXTURES / "safety.ndjson").read_text().splitlines()]:
         raise SystemExit("useKeep fixture drift")
     compare("keep", valid, export(directory, "Safety", "keep"), "")
-    compare("useKeep", valid, chain, EXPRESSION)
+    compare("useKeep", valid, chain, "")
     compare("risky", valid, export(directory, "Safety", "risky"), SAFETY)
     for root, dependency, probe in [
         ("useKeep", "risky", "def probe : ∀ P : Prop, P → P := risky"),
@@ -67,7 +67,7 @@ def controls(directory, binary):
     ]:
         rows = export(directory, "Safety", root)
         if root != "useKeep":
-            compare(root, valid, rows, EXPRESSION)
+            compare(root, valid, rows, "unsupported: constant in a type" if root == "typed" else "")
         diagnostic = f"uses unsafe declaration '{dependency}'"
         outcome = lean(directory, "Probe", f"import Safety\n{probe}\n", diagnostic)
         next(row["def"] for row in rows if "def" in row)["safety"] = "unsafe"
@@ -77,13 +77,13 @@ def controls(directory, binary):
     names = {row["in"]: row["str"]["str"] for row in spin if "str" in row}
     if not any(names.get(row["opaque"]["name"]) == "spin" for row in spin if "opaque" in row):
         raise SystemExit("missing opaque spin interface")
-    compare("useSpin", valid, spin, EXPRESSION)
+    compare("useSpin", valid, spin, INDUCTIVE)
     source = "import Safety\ntheorem unfoldSpin : spin 0 = 0 := rfl\n"
     outcome = lean(directory, "Unfold", source, "Not a definitional equality")
     expr = {row["ie"]: row for row in spin if "ie" in row}
     equality = expr[spin[-1]["thm"]["type"]]["app"]
     equality["arg"] = expr[equality["arg"]]["app"]["arg"]
-    compare("unfoldSpin (mutation)", outcome, spin, EXPRESSION)
+    compare("unfoldSpin (mutation)", outcome, spin, INDUCTIVE)
 
 
 def references(directory):
@@ -149,7 +149,7 @@ def main():
             for path, outcome, rows in references(directory):
                 if archive is None:
                     data = "\n".join(map(json.dumps, rows)).encode()
-                    after = replay(args.head.resolve(), data, EXPRESSION)
+                    after = replay(args.head.resolve(), data, INDUCTIVE)
                     print(f"{path} (reconstructed mutation): {outcome}; checker {after}")
                     continue
                 data = archive.extractfile(path).read()
@@ -158,8 +158,8 @@ def main():
                     rows, frozen = literal_claim(rows), literal_claim(frozen)
                 if rows != frozen:
                     raise SystemExit(f"{path}: reconstruction mismatch")
-                before = replay(args.base.resolve(), data, EXPRESSION)
-                after = replay(args.head.resolve(), data, EXPRESSION)
+                before = replay(args.base.resolve(), data, INDUCTIVE)
+                after = replay(args.head.resolve(), data, INDUCTIVE)
                 print(f"{path}: {outcome}; base {before}; head {after}")
 
 

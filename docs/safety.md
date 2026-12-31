@@ -1,10 +1,10 @@
 # Declaration safety: isolated prerequisite
 
-**No new release decisions.** At `e795b0b` the decoder declines unsafe and
-partial definitions and constant expressions. The stream keeps a set of names,
-not checked bodies. `src/kernel/safety.rs` is built under `test` or `kani` until
-the lookup and reduction providers land (LEAN-34, P-1227). A decline here is
-not evidence that the dependency was checked.
+**No new release decisions.** At `7a013c8` LEAN-12 resolves constants in a
+prefix of checked theorems and safe definitions. The decoder declines unsafe
+and partial definitions before publication. `src/kernel/safety.rs` is built
+under `test` or `kani` only (LEAN-34, P-1227 and P-3642). A decoder decline
+is not evidence that the dependency was checked.
 
 ## Contract and integration
 
@@ -32,8 +32,9 @@ not permission to use its signature.
 
 Integration obligations, not proved or enabled here:
 
-- LEAN-12: use one `Entry` per canonical `NameId` in `Declarations`, not a
-  second resolver. Keep duplicate, earlier-prefix, scope and arity checks.
+- In LEAN-12's `Declarations`, replace the `Theorem` value with one `Entry`
+  per canonical `NameId`, not a second resolver. Keep duplicate, earlier-prefix,
+  scope and arity checks.
   Use `safe_signature()` in `with_constant` before instantiating the signature.
   Supply complete dependency iterators for both roots, including implicit
   prelude identities, and the appropriate real typing check. Cache hits must
@@ -61,18 +62,19 @@ parameters are empty. This is one bounded transition, not a proof of parsing,
 dependency extraction, typing, prefix storage, recursion or conversion.
 
 `cargo test --locked safety` checks the real decoded identity with kernel
-typing, including a failing witness. For absent constant support the unit
-tests supply dependency edges at symbolic root handles and assume typing of
+typing, including a failing witness. The isolated publication tests
+supply dependency edges at symbolic root handles and assume typing of
 the references. They reuse a checked prefix, exercise denial in either root
 and test that an alias cannot expose the opaque witness. This does not test
-an integrated cache. CLI tests pin the earlier declines, malformed metadata,
-renaming and index shifts under the cleared environment in `tests/cli.rs`.
+an integrated cache. CLI tests check the real alias chain, retag either
+definition as unsafe or partial, and cover malformed metadata, renaming and
+index shifts under the cleared environment in `tests/cli.rs`.
 
 ## Reproduction
 
 Use Lean 4.38.0-rc1, commit `4b0b4e960f459d46bcc702df65fcda065cba602f`,
 and its bundled leanexport 3.2.0 on `PATH`. `BASE_BIN` is an absolute path
-to the locked release saved from `e795b0b76a86e5c01349cb16c65ff8b1dc1d6fcd`.
+to the locked release saved from `7a013c839447beb596f80df88437d1ad099d280f`.
 
 ```sh
 cargo build --release --locked
@@ -90,30 +92,30 @@ on temporary copies of `tests/fixtures/Safety.lean` and the modules in
 --export-unsafe M -- ROOT...`. `Safety -- useKeep` reproduces
 `tests/fixtures/safety.ndjson`. Only the export goes to checker stdin.
 
-Lean and leanfish both accept `keep`. Lean also accepts the safe alias chain,
-direct proof and typed binder; leanfish declines at `expression`. Lean rejects
+Lean and leanfish both accept `keep`, the safe alias chain and the direct proof.
+Lean accepts the typed binder; leanfish declines at `constant in a type`. Lean rejects
 the corresponding unsafe references at the alias, theorem value and binder
 type respectively. Retagging the first definition unsafe in each positive
 export stops leanfish at `definition safety`, as does exporting `risky` alone.
 Lean exports `spin` as opaque, accepts `spin 0 = spin 0` by reflexivity and
 rejects `spin 0 = 0` by reflexivity (not definitionally equal). The negative
 export changes the equality's right operand to the argument zero, leaving the
-proof unchanged. Both stop at `expression`.
+proof unchanged. Both exports stop at `inductive semantics`.
 
 ## Frozen comparisons
 
 The archive SHA-256 is `724fa9f521ab5dfe29cae682312253dbb7eb2a58fb99bf2445771cd2145e5d6a`.
 These are source **reconstructions**, not Lean verification of mutated NDJSON.
 Each row uses the pinned command above on the indicated module and replays the
-unchanged `bad/` member bytes separately on each binary. `2 expression` means
-`unsupported: expression` at the `False` constant (ie 1), masking safety.
+unchanged `bad/` member bytes separately on each binary. `2 inductive` means
+`unsupported: inductive semantics` at the `False` group, masking safety.
 
 | Member under `bad/` | Lean module and observed outcome | Base | Head |
 | --- | --- | --- | --- |
-| `tutorial/137_falseFromUnsafe.ndjson` | `UnsafeLoop` 1: kernel rejects use of unsafe `unsafeLoop` | 2 expression | 2 expression |
-| `tutorial/138_falseFromPartial.ndjson` | `PartialLoop` 1: `partialLoop` is not a function; then unknown identifier | 2 expression | 2 expression |
-| `bad-prelude/unsafe-nat-false.ndjson` | `ForgedNat` 1: numerals are data but expected type is a proposition; also internal exception #3 | 2 expression | 2 expression |
-| `bad-prelude/unsafe-string-false.ndjson` | `ForgedString` 0: accepted, no error | 2 expression | 2 expression |
+| `tutorial/137_falseFromUnsafe.ndjson` | `UnsafeLoop` 1: kernel rejects use of unsafe `unsafeLoop` | 2 inductive | 2 inductive |
+| `tutorial/138_falseFromPartial.ndjson` | `PartialLoop` 1: `partialLoop` is not a function; then unknown identifier | 2 inductive | 2 inductive |
+| `bad-prelude/unsafe-nat-false.ndjson` | `ForgedNat` 1: numerals are data but expected type is a proposition; also internal exception #3 | 2 inductive | 2 inductive |
+| `bad-prelude/unsafe-string-false.ndjson` | `ForgedString` 0: accepted, no error | 2 inductive | 2 inductive |
 
 For 137 the script exports the accepted `unsafeLoop : False := unsafeLoop`
 prefix alone and appends the forbidden theorem using the same self-reference.
@@ -126,7 +128,8 @@ with format 3.2.0), different record/name ordering and implicit recursor motive.
 The script compares the relevant names, proposition, `False`, literal and both
 declarations after the hint change, not byte equality of those prefixes.
 
-Local paired public results: 28/258 valid accepts and 19/235 invalid rejects
-(15 invalid, 4 malformed) on both, 446 unchanged declines, zero wrong, lost,
-errors or gains. Fresh independent integrated Arena and full Mathlib results,
+Local paired public results: 31/258 valid accepts and 42/235 invalid rejects
+(21 invalid, 21 malformed) on both, 420 unchanged declines, zero wrong, lost,
+errors or gains. The 23 decisions restored relative to `e6f9221` already
+occur on `7a013c8`. Fresh independent integrated Arena and full Mathlib results,
 CI and review are still required; no Mathlib result is inferred here.
