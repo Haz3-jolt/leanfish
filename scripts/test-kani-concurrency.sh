@@ -49,5 +49,9 @@ for pid in "${pids[@]}"; do
 done
 [[ $status == 0 && ! -e target/kani/kani-release.tar.gz ]]
 for pid in "${pids[@]:2}"; do
-    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 20 ]]
+    log="target/harnesses-$pid"
+    [[ $(sort -u "$log" | wc -l) -ge 22 ]]
+    for harness in uniform_prefix_at_depth no_family_in_indices; do
+        grep -Fq -- "--harness $harness --exact" "$log"
+    done
 done

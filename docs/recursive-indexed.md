@@ -108,15 +108,15 @@ evidence in place of those checks.
 
 ### Paired replay
 
-Independent replay P-2823 compared main `de714fd3c34bfc644faa40b6a7260a2e9f0c1d8d`
-with published C-37 `3eb48dc6aad1cd66ffe0696cad734e583eab697f`. Both made 50
+Independent replay P-3072 compared main `3357e9e31cf776a44a87d69b80680e2bfba63657`
+with published C-37 `202961757ad7ebf17435ac69667c74d47c96b93f`. Both made 50
 correct decisions, declined 443 public inputs and declined full Mathlib on
-expression. The published head did **not** contain that main revision.
+expression. The published head lacked main's Kani lock and concurrency test.
 
-R-510 locally replayed both parents and their provider merge
-`7c4a947f6ad09bbe5bf02c9018b9d877c00e1d2f` on identical cb9adefe stdin.
-The merge contains both parents. Its locked release binary was byte-identical
-to main's. All 493 transitions from main to the merge were unchanged:
+R-541 verified that the local provider merge
+`c1830e86ae1594e2fbb93c5f150b248ec1ffb6f1` contains both revisions. Its locked
+release binary was byte-identical to main's. All 493 cb9adefe transitions from
+main to the merge were unchanged:
 
 | Verdict or first blocker on both sides | Good | Bad |
 | --- | ---: | ---: |
@@ -127,10 +127,9 @@ to main's. All 493 transitions from main to the merge were unchanged:
 | Unsupported: axiom | 0 | 1 |
 | Unsupported: product requires conversion | 1 | 0 |
 
-Relative to `3eb48dc6`, only `bad/bugs/pi-closure-context` and
-`bad/bugs/closure-level-subst` changed first blocker: export format version
-→ expression after integrating [3.1 support](export31.md). Lean 4.37.1 rejects
-both; release still declines both. **Zero fully checked gains**, losses, wrong
+Lean 4.37.1 rejects `bad/bugs/pi-closure-context` and
+`bad/bugs/closure-level-subst`; both releases decline both on expression
+after [3.1 decoding](export31.md). **Zero fully checked gains**, losses, wrong
 answers or execution errors. The constructor probe adds no production decision.
 Lean 4.38.0-rc1 and the merge agree on all prior losses: accept
 `good/tutorial/029_defEqLambda` and `good/perf/level-max-imax`, reject
@@ -148,14 +147,18 @@ test "$(git rev-parse origin/main)" = "${BASE_SHA:?}"
 test "$(git rev-parse HEAD)" = "${HEAD_SHA:?}"
 git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA"
 git rev-parse origin/main HEAD
+bash scripts/test-kani-setup.sh
 bash scripts/check-wide.sh "$archive"
 bash scripts/check-products.sh
 bash scripts/check-export31.sh "$OLD_BIN" "$NEW_BIN"
 python3 scripts/check-arena.py "$archive" "$BASE" "$HEAD"
 ```
 
-`OLD_BIN` and `NEW_BIN` are the Lean 4.37.1 and 4.38.0-rc1 bin directories.
-The public archive excludes Mathlib. Per P-2945, record both published SHAs,
+`test-kani-setup.sh` checks concurrent setup and proof runs with simulated
+tools, then runs the real combined proof suite. Each simulated proof run must
+include both indexed harnesses. `OLD_BIN` and `NEW_BIN` are the Lean 4.37.1
+and 4.38.0-rc1 bin directories.
+The public archive excludes Mathlib. Per P-3174, record both published SHAs,
 all transitions, first blockers and separate full Mathlib results on the
 LEAN-47 board, not in a new commit that changes the measured SHA. The local
 merge is not that evidence. AC-15 and AC-17 remain open pending independent
