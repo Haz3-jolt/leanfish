@@ -1,9 +1,9 @@
 # Declaration safety: isolated prerequisite
 
-**No new release decisions.** At `dfda29f` the checked prefix contains signatures
-of theorems, safe definitions, supported structures and direct recursive groups.
-The decoder declines unsafe
-and partial definitions before publication. `src/kernel/safety.rs` is built
+**No new release decisions.** At `69dfb25` the checked prefix contains signatures
+of theorems, safe definitions and supported inductive groups, including empty
+types and enumerations. The decoder declines unsafe and partial definitions
+before publication. `src/kernel/safety.rs` is built
 under `test` or `kani` only (LEAN-34, P-1227 and P-3642). A decoder decline
 is not evidence that the dependency was checked.
 
@@ -76,7 +76,7 @@ index shifts under the cleared environment in `tests/cli.rs`.
 
 Use Lean 4.38.0-rc1, commit `4b0b4e960f459d46bcc702df65fcda065cba602f`,
 and its bundled leanexport 3.2.0 on `PATH`. `BASE_BIN` is an absolute path
-to the locked release saved from `dfda29fef86cda9d0dbb0bf8c4755e3fc09623de`.
+to the locked release saved from `69dfb2566ac55bd140d53bfcf5806e053701fe56`.
 
 ```sh
 cargo build --release --locked
@@ -102,22 +102,23 @@ export stops leanfish at `definition safety`, as does exporting `risky` alone.
 Lean exports `spin` as opaque, accepts `spin 0 = spin 0` by reflexivity and
 rejects `spin 0 = 0` by reflexivity (not definitionally equal). The negative
 export changes the equality's right operand to the argument zero, leaving the
-proof unchanged. Both exports stop at `unsupported: structure shape`.
+proof unchanged. Both exports stop at `unsupported: structure formation or field`.
 
 ## Frozen comparisons
 
 The archive SHA-256 is `724fa9f521ab5dfe29cae682312253dbb7eb2a58fb99bf2445771cd2145e5d6a`.
 These are source **reconstructions**, not Lean verification of mutated NDJSON.
 Each row uses the pinned command above on the indicated module and replays the
-unchanged `bad/` member bytes separately on each binary. `2 group` means
-`unsupported: group size` at the constructorless `False` group, masking safety.
+unchanged `bad/` member bytes separately on each binary. Both now check the
+constructorless `False` group. `2 safety` means `unsupported: definition safety`
+at the definition tag, before any dependency check on the theorem.
 
 | Member under `bad/` | Lean module and observed outcome | Base | Head |
 | --- | --- | --- | --- |
-| `tutorial/137_falseFromUnsafe.ndjson` | `UnsafeLoop` 1: kernel rejects use of unsafe `unsafeLoop` | 2 group | 2 group |
-| `tutorial/138_falseFromPartial.ndjson` | `PartialLoop` 1: `partialLoop` is not a function; then unknown identifier | 2 group | 2 group |
-| `bad-prelude/unsafe-nat-false.ndjson` | `ForgedNat` 1: numerals are data but expected type is a proposition; also internal exception #3 | 2 group | 2 group |
-| `bad-prelude/unsafe-string-false.ndjson` | `ForgedString` 0: accepted, no error | 2 group | 2 group |
+| `tutorial/137_falseFromUnsafe.ndjson` | `UnsafeLoop` 1: kernel rejects use of unsafe `unsafeLoop` | 2 safety | 2 safety |
+| `tutorial/138_falseFromPartial.ndjson` | `PartialLoop` 1: `partialLoop` is not a function; then unknown identifier | 2 safety | 2 safety |
+| `bad-prelude/unsafe-nat-false.ndjson` | `ForgedNat` 1: numerals are data but expected type is a proposition; also internal exception #3 | 2 safety | 2 safety |
+| `bad-prelude/unsafe-string-false.ndjson` | `ForgedString` 0: accepted, no error | 2 safety | 2 safety |
 
 For 137 the script exports the accepted `unsafeLoop : False := unsafeLoop`
 prefix alone and appends the forbidden theorem using the same self-reference.
@@ -130,9 +131,8 @@ with format 3.2.0), different record/name ordering and implicit recursor motive.
 The script compares the relevant names, proposition, `False`, literal and both
 declarations after the hint change, not byte equality of those prefixes.
 
-Local paired public results: 33/258 valid accepts and 44/235 invalid rejects
-(21 invalid, 23 malformed) on both, 416 unchanged declines, zero wrong decisions,
-losses, errors or gains. Relative to `16643e3`, the `044_natDef` acceptance and
-`116_reflOccLeft` and `117_reflOccInIndex` rejections come from the base's
-[direct recursion checks](recursive.md), not safety enforcement. Fresh independent
+Local paired public results: 43/258 valid accepts and 57/235 invalid rejects
+(29 invalid, 28 malformed) on both, 393 unchanged declines, zero wrong decisions,
+losses, errors or gains. Relative to `c76a4e4`, the 10 additional accepts and
+13 additional rejects come from the pinned base, not safety enforcement. Fresh independent
 integrated Arena and full Mathlib results, CI and review are still required.

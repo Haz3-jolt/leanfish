@@ -12,7 +12,8 @@ if [[ ${1:-} == --fixtures ]]; then
     frontier=$(probe tests/fixtures/zero-add-eq.ndjson)
     grep -F 'accepted_inductive_prefix=43' <<< "$frontier"
     grep -F 'accepted_inductive_prefix=81' <<< "$frontier"
-    grep -F 'parsed=unavailable verified=unavailable first_unsupported=122 variant=inductive reason=structure shape' <<< "$frontier"
+    grep -F 'accepted_inductive_prefix=122' <<< "$frontier"
+    grep -F 'first_unsupported=none verdict=accepted' <<< "$frontier"
     "$binary" < tests/fixtures/structures.ndjson
     "$binary" < tests/fixtures/nbox.ndjson
     {
