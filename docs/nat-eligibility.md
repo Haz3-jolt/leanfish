@@ -100,31 +100,34 @@ and 35 tokens). Separate Rust tests change each operation and Nat dependency
 token in turn. These are not proofs of arbitrary input decoding, provider
 invariants, native arithmetic correctness or end-to-end consistency.
 
-### Local cb9adefe replay, R-756
+### Local cb9adefe replay, R-930
 
 The identical bytes went to `leanchecker --from-export /dev/stdin` and the
 locked release binary. Constants now decode. A definition using undeclared
 `Nat.add` fails lookup as `invalid: unknown constant`. For the fresh Lean
 controls, the `Nat` group at line 51 now checks. The first unsupported
 declaration is `Control.add` at line 77 (`constant in a type`). The script
-checks the Nat prefix, prefixes immediately before and through the stopping
-declaration and the entire stream. All four frozen inputs stop **before eligibility**.
+checks each preceding declaration prefix, the prefixes immediately before and
+through the stopping declaration and the entire stream. All four frozen inputs
+stop **before eligibility**. In the multiplication and swapped-Bool inputs,
+`False` and `True` are definitions, not inductive groups. Checking the `Bool`
+group does not establish the constructor roles required for native comparison.
 
-| `bad/bad-prelude` input | Pinned Lean default kernel | First unsupported group (line, reason) |
+| `bad/bad-prelude` input | Pinned Lean default kernel | First unsupported declaration (line, reason) |
 | --- | --- | --- |
-| nat-add-native | accepts | `False` (17, group size) |
-| forged-nat-mul-false | accepts | `Eq` (58, structure shape) |
-| nat-lor-sampled | accepts | `False` (17, group size) |
-| forged-bool-swapped-beq-false | rejects `bad_bool_eq` | `Eq` (58, structure shape) |
+| nat-add-native | accepts | `True` (122, structure shape) |
+| forged-nat-mul-false | accepts | `True.intro` (136, constant in a type) |
+| nat-lor-sampled | accepts | `True` (122, structure shape) |
+| forged-bool-swapped-beq-false | rejects `bad_bool_eq` | `True.intro` (136, constant in a type) |
 
-Local base `dfda29fef86cda9d0dbb0bf8c4755e3fc09623de` versus this worktree:
-493 unchanged outcomes (33 good accepted, 44 bad rejected, 416 unsupported),
+Local base `69dfb2566ac55bd140d53bfcf5806e053701fe56` versus this worktree:
+493 unchanged outcomes (43 good accepted, 57 bad rejected, 393 unsupported),
 no wrong or lost decisions, crashes or timeouts. The complete accepted streams
-contain 31 definitions, two theorems and two inductive groups (two types,
-three constructors and two recursors). The dominant stops are `structure shape`
-(266, including 135 `Eq`) and `group size` (104, including 40 `False` and
-29 `Bool`). **Zero additional fully
-checked declarations, zero additional complete verdicts, zero changed stops.**
+contain 37 definitions, two theorems and 12 inductive groups (12 types,
+15 constructors and 12 recursors). The dominant stops are `structure shape`
+(189, including 37 `PUnit`), `structure formation or field` (46, including
+38 `Array`) and `constant in a type` (35). **Zero additional fully checked
+declarations, zero additional complete verdicts, zero changed decline reasons.**
 This is not an independent integrated result. Keep CI and review, and require
 lean-ops paired public and full Mathlib reports on the exact refreshed base
 and integrated head, with no wrong/lost decisions or errors. Full Mathlib is

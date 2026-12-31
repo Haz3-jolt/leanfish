@@ -5,8 +5,9 @@ and a derivation for every declaration, in its actual context, with no imported
 axioms. Only the [bounded export profile checks](export31.md), the bounded
 lookup, application, parameter pairing, level and prefix lemmas below,
 the [definition lemmas](definitions.md), [scoped product steps](products.md),
-the [inductive telescope lemma](inductives.md) and selected
-[structure rules](structures.md) are machine-checked.
+the [inductive telescope lemma](inductives.md), selected [structure](structures.md)
+and [enumeration rules](enumerations.md), plus [bounded indexed schema checks](indexed.md)
+are machine-checked.
 Separate bounded proofs cover [recursive fields and operands](recursive.md)
 in production and [function eta](eta.md) in the test/Kani-only module.
 The rest of this document describes the implementation and its test obligations.
@@ -48,15 +49,16 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    a typing judgment. Even unused nodes must decode; open syntax need not be
    closed in isolation. Each use must be checked in its context, including
    the exact prefix match described below for theorems only.
-5. For `thm` and `def`, the name is non-anonymous, `type` and `value` already exist,
+5. For `thm` and `def`, name zero denotes the anonymous name. `type` and `value` already exist,
    `levelParams` lists distinct non-anonymous names and `all` contains
    exactly the declaration's own name.
    `check_export` rejects repeated canonical names across all kinds. It adds
    a theorem or definition signature to the shared environment **only after**
    `check_declaration` succeeds. A 3.2.0 inductive must independently pass
-   structural validation and either the [one-field schema](structures.md) or
-   the [direct recursion schema](recursive.md) before `CheckedGroup::publish`
-   preflights and inserts the family, all constructors and the recursor. Metadata,
+   structural validation and one of the [one-field](structures.md),
+   [enumeration](enumerations.md), [indexed](indexed.md) or
+   [direct recursion](recursive.md) schemas. `CheckedGroup::publish` preflights
+   the family, all constructors and the recursor before inserting any signature. Metadata,
    names and expressions never count as declarations. Success requires clean
    EOF and a nonempty declaration set. Any error propagates immediately;
    there is no second route to exit 0. Tests include multiple theorems, an
@@ -103,16 +105,19 @@ and differential results across the 64-bit boundary.
 
 ## Checked constant references (LEAN-12)
 
-`const` contains exactly a non-anonymous name and a list `us`. The decoder
+`const` contains a name and a list `us`. Name zero follows the same signature
+lookup and duplicate checks as other definition names. The decoder
 checks table references even in unused syntax. The 3.1.0 profile declines
 constants after these checks. In 3.2.0, declaration order is checked
 at **use**: allocating syntax does not introduce a declaration. In `infer`,
 the current declaration and all later ones are absent from the environment.
 Only signatures of checked theorems, safe definitions and complete inductive
 groups are available, never an axiom, opaque declaration or a provisional member.
-The table stores no bodies. Only a structure recursor carries a derived
-descriptor for [restricted elimination](structures.md#publication-and-downstream-use)
-in a definition body. There is no unfolding path.
+The table stores no bodies. Checked recursor descriptors authorize only
+[structure elimination](structures.md#publication-and-downstream-use) in a definition,
+[restricted enumeration use](enumerations.md#downstream-use) or
+[reflexivity computation](indexed.md) in a definition. The direct recursion
+marker does not authorize reduction. There is no unfolding path.
 
 `Scope::with_arguments` checks exact arity and normalizes every actual in
 the caller, including arguments for unused parameters. `bind` pairs results
@@ -311,8 +316,9 @@ LEAN-50 AC-1: With a read-only default rustup home, setup and proofs use
 Test: `bash scripts/test-kani-setup.sh`
 
 `scripts/check-proof.sh` checks the Kani version and runs harnesses sequentially with
-`kani` on inductive arity, context, level atoms, universe bindings, the structure
-schema and recursive fields, and with `cargo kani` on the library (4 GiB virtual memory per
+`kani` on inductive arity, enumeration rules, context, level atoms, universe
+bindings, structure and indexed schemas and recursive fields, and with
+`cargo kani` on the library (4 GiB virtual memory per
 process, GNU `timeout` at 120 s per harness).
 The [eta harnesses](eta.md) exercise a test/Kani-only module. The recursive
 field checks (`only_uniform_direct_fields`, `recursive_calls_in_field_order`)
@@ -326,9 +332,11 @@ five for application, three each for `guarded_level_rules`,
 for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
 The five [scoped product harnesses](products.md) have fifteen covers in total.
 The three [structure harnesses](structures.md) have six covers.
+The four [enumeration harnesses](enumerations.md) have eleven covers.
 The two eta harnesses have seven covers and the two recursive-field
 harnesses have three. The operand harness has three more.
 The two [export profile harnesses](export31.md) have five.
+The three [indexed harnesses](indexed.md) have eight covers.
 Each of the three Nat eligibility harnesses has two covers: authorization
 and denial.
 A failed assertion fails the script.
@@ -430,7 +438,7 @@ sufficient memory. No consistency, resource bound or full Lean result follows.
 Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
 mutual groups, axioms, unsafe or partial definitions, opaque declarations,
-quotients, inductives outside the two schemas, recursive reduction, type aliases, lets, projections,
+quotients, inductives outside the three schemas, recursive reduction, type aliases, lets, projections,
 literals and expression metadata. Outside the scoped product fragment the
 checker also declines applications in types, general products as theorem terms and
 computed types as `Sort` arguments. Before declining a recognized 3.2.0 record,

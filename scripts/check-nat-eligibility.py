@@ -95,44 +95,55 @@ def replay(archive, binary):
     def check(data):
         return subprocess.run([binary], input=data, capture_output=True, timeout=30, env={})
 
-    def frontier(case, data, family, reason, definition=None):
+    def frontier(case, data, declarations, reason):
         lines = data.splitlines(keepends=True)
-        first = next(index for index, line in enumerate(lines) if "inductive" in json.loads(line))
-        owner = json.loads(lines[first])["inductive"]["types"][0]["name"]
-        stop = first
-        if definition:
-            stop = next(index for index, line in enumerate(lines) if "def" in json.loads(line))
         names = {0: ""}
-        for row in map(json.loads, lines[:stop]):
+        positions = []
+        for index, row in enumerate(map(json.loads, lines)):
             record_name(names, row)
-        if names.get(owner) != family:
-            raise SystemExit(f"{case}: expected {family} as first inductive")
-        before = check(b"".join(lines[:first]))
+            if "inductive" in row:
+                entry = "inductive", names[row["inductive"]["types"][0]["name"]]
+            elif "def" in row:
+                entry = "def", names[row["def"]["name"]]
+            else:
+                continue
+            if entry != declarations[len(positions)]:
+                raise SystemExit(f"{case}: unexpected declaration {entry} at line {index + 1}")
+            positions.append(index)
+            if len(positions) == len(declarations):
+                break
+        else:
+            raise SystemExit(f"{case}: missing stopping declaration")
+        stop = positions[-1]
+        before = check(b"".join(lines[:positions[0]]))
         if before.returncode != 1 or before.stdout or before.stderr.strip() != b"malformed: no checked declaration":
-            raise SystemExit(f"{case}: unexpected outcome before {family}: {before}")
-        if definition:
-            if names.get(json.loads(lines[stop])["def"]["name"]) != definition:
-                raise SystemExit(f"{case}: expected {definition} as first definition")
-            for end in (first + 1, stop):
-                run = check(b"".join(lines[:end]))
-                if run.returncode or run.stdout or run.stderr:
-                    raise SystemExit(f"{case}: expected checked {family} prefix: {run}")
+            raise SystemExit(f"{case}: unexpected outcome before first declaration: {before}")
+        for end in [index + 1 for index in positions[:-1]] + [stop]:
+            run = check(b"".join(lines[:end]))
+            if run.returncode or run.stdout or run.stderr:
+                raise SystemExit(f"{case}: expected checked prefix through line {end}: {run}")
         for run in (check(b"".join(lines[:stop + 1])), check(data)):
             if run.returncode != 2 or run.stderr.strip() != f"unsupported: {reason}".encode() or run.stdout:
                 raise SystemExit(f"{case}: unexpected release outcome {run}")
-        print(f"{case}: leanfish unsupported: {reason}; {definition or family} line {stop + 1}")
+        print(f"{case}: leanfish unsupported: {reason}; {declarations[-1][1]} line {stop + 1}")
 
-    frontier("controls", differential(), "Nat", "constant in a type", "Control.add")
+    frontier("controls", differential(), [("inductive", "Nat"), ("def", "Control.add")], "constant in a type")
+    through_true = ([("inductive", name) for name in ("False", "Eq", "Nat", "True")], "structure shape")
+    through_intro = (
+        [("inductive", name) for name in ("Eq", "Bool", "Nat")]
+        + [("def", name) for name in ("False", "True", "True.intro")],
+        "constant in a type",
+    )
     cases = [
-        ("nat-add-native", "False", "group size"),
-        ("forged-nat-mul-false", "Eq", "structure shape"),
-        ("nat-lor-sampled", "False", "group size"),
-        ("forged-bool-swapped-beq-false", "Eq", "structure shape"),
+        ("nat-add-native", through_true),
+        ("forged-nat-mul-false", through_intro),
+        ("nat-lor-sampled", through_true),
+        ("forged-bool-swapped-beq-false", through_intro),
     ]
     with tarfile.open(archive) as inputs:
-        for case, family, reason in cases:
+        for case, expected in cases:
             data = inputs.extractfile(f"bad/bad-prelude/{case}.ndjson").read()
-            frontier(case, data, family, reason)
+            frontier(case, data, *expected)
             lean = subprocess.run(
                 ["leanchecker", "--from-export", "/dev/stdin"], input=data, capture_output=True, timeout=30
             )
