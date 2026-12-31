@@ -169,7 +169,14 @@ for name in bugs/nested-in-nonuniform bugs/nested-negative \
     tar -xOf "$ARCHIVE" "bad/$name.ndjson" >"$file"
     echo "$name"
     status=0; leanchecker --from-export "$file" || status=$?; test "$status" = 1
-    status=0; "$HEAD_BIN" <"$file" || status=$?; test "$status" = 2
+    for binary in "$BASE_BIN" "$HEAD_BIN"; do
+        status=0; "$binary" <"$file" 2>"$base/reason" || status=$?; test "$status" = 2
+        if [[ $name == bugs/nested-negative ]]; then
+            sed -n '1,/^{"inductive"/p' "$file" | "$binary"
+            grep -Fx 'unsupported: structure shape' "$base/reason"
+        fi
+        cat "$base/reason"
+    done
     status=0; "$release/examples/nested" <"$file" || status=$?; echo "probe: $status"
 done
 python3 scripts/check-arena.py "$ARCHIVE" "$BASE_BIN" "$HEAD_BIN" --counts >target/nested-pair.log
@@ -194,12 +201,13 @@ script with a binary line iterator, alongside its independent whole-input
 run. The public archive does not include Mathlib.
 
 All four raw files: Lean rejects (1); both production binaries return
-`unsupported` (2) on the first group, **before** nested validation.
+`unsupported` (2) **before** nested validation. In `nested-negative`, the
+empty enumeration `False` checks before the checker declines `Fn`.
 
 | Case | Lean kernel reason | Production first blocker | Isolated probe only |
 | --- | --- | --- | --- |
 | `nested-in-nonuniform` | `Box` parameters/levels | `Box`: structure elimination mode | nonuniform container parameter |
-| `nested-negative` | negative domain in auxiliary `Fn` | `False`: group size | declines earlier empty group |
+| `nested-negative` | negative domain in auxiliary `Fn` | `Fn`: structure shape | declines earlier empty group |
 | `nested-in-prop-container` | mutual universe mismatch | `Nonempty`: structure elimination mode | declines `Sort u` parameter |
 | `nested-container-universe` | mutual universe mismatch | `Lift`: structure formation or field | container universe mismatch |
 
