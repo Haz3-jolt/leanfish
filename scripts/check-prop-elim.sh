@@ -107,8 +107,8 @@ with tarfile.open(archive) as frozen:
     for case, blocker in [('good/tutorial/072_boolPropRec', None),
                           ('good/tutorial/074_existsRec', 'structure shape'),
                           ('good/tutorial/076_sortElimPropRec', 'structure shape'),
-                          ('bad/bugs/large-elim-index-occurs', 'structure shape'),
-                          ('bad/bugs/large-elim-param', 'structure shape')]:
+                          ('bad/bugs/large-elim-index-occurs', 'application in a type'),
+                          ('bad/bugs/large-elim-param', 'not a closed empty type or enumeration')]:
         data = frozen.extractfile(case + '.ndjson').read()
         replay(case, data, int(case.startswith('bad/')), blocker)
         (work / (Path(case).name + '.ndjson')).write_bytes(data)

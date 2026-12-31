@@ -50,13 +50,14 @@ constructor telescopes, recursive occurrence facts and checked result
 applications (including the head, universes and index typing). Leave facts
 absent when unresolved. Neither these inputs nor formation, positivity,
 other flags, full recursor typing or computation rules follow from this check.
-LEAN-15 provides `CheckedGroup` and atomic publication, but its structure
-validator requires a `Type` family, not `Prop`. Outside LEAN-21's closed
-enumerations, integration needs checked family facts and validation of the
-rest of the recursor before publication. LEAN-59 owns the general validator
-and publication boundary, building on the LEAN-15/16/21 checks.
+LEAN-15 provides `CheckedGroup` and atomic publication, but its one-field
+structure validator requires a `Type` family, not `Prop`. The separate
+[closed singleton rule](singletons.md) checks fieldless families, including
+the generated motive level name. Freshness here does not replace that check.
+General integration still needs checked family facts and validation of the
+rest of the recursor before publication. LEAN-59 owns that boundary.
 
-## Differential (R-956)
+## Differential (R-1003)
 
 Use Rust 1.100.0, Python 3 and the bundled `lean`, `leanexport` and `leanchecker`
 from Lean 4.38.0-rc1 (`4b0b4e960f459d46bcc702df65fcda065cba602f`) on PATH:
@@ -91,12 +92,13 @@ elimination. Lean rejects it for impredicativity, not a parser error.
 | good/tutorial/072_boolPropRec | 0 | 0 / accepted | pass |
 | good/tutorial/074_existsRec | 0 | 2 / structure shape, line 54 | pass |
 | good/tutorial/076_sortElimPropRec | 0 | 2 / structure shape, line 87 | pass |
-| bad/bugs/large-elim-index-occurs | 1 | 2 / structure shape, line 207 | invalid |
-| bad/bugs/large-elim-param | 1 | 2 / structure shape, line 85 | invalid |
+| bad/bugs/large-elim-index-occurs | 1 | 2 / application in a type, line 208 | invalid |
+| bad/bugs/large-elim-param | 1 | 2 / not a closed empty type or enumeration, line 86 | invalid |
 
-`074` stops at `Exists` and `076` at `SortElimProp`. Both attacks stop at
-`True`, before `P` or `MyBool`. The differential requires acceptance of `072`
-and checks the exact `unsupported:` reason for declines.
+`074` stops at `Exists` and `076` at `SortElimProp`. Both attacks now pass
+`True`. The first stops at theorem `tf`, before `P`; the second reaches
+`MyBool` but lacks a supported enumeration schema. The differential requires
+acceptance of `072` and checks the exact `unsupported:` reason for declines.
 
 The last column is **not** an export verdict. In `elim/tests.rs` the script's
 additional tests decode the original non-group records including constants,
@@ -128,9 +130,9 @@ including unwinding assertions:
 These are bounded implementation checks, not proofs of the adapter, decoder,
 universe normalization, unknown-input handling, arbitrary sizes or consistency.
 
-## Paired replay (R-956)
+## Paired replay (R-1003)
 
-The pinned second parent is `26a35317856e6a6635420729cc6333c6354a6dc6`.
+The pinned second parent is `b24bf52a696dbd86dfe3b38478e1cf341b96f68b`.
 The local locked release comparison
 (`python3 -B scripts/check-arena.py "$ARCHIVE" "$BASE_BIN" "$HEAD_BIN"`)
 used that base and the merged tree. All 493 public cb9adefe outcomes and
@@ -138,27 +140,24 @@ first blockers were unchanged:
 
 | Inputs | Decisions on both | Declines on both |
 |---|---|---|
-| 258 good | 43 accepted | 215 |
-| 235 bad | 29 invalid, 28 malformed | 178 |
+| 258 good | 53 accepted | 205 |
+| 235 bad | 40 invalid, 28 malformed | 167 |
 
 Zero wrong or lost decisions, crashes, timeouts or other execution errors.
 The separate `structures::frozen_progress` diagnostic on both trees counted
-36,541 parsed records, 1,677 verified declarations and 457 recursors.
-Of 393 declines, 290 first stopped on `inductive`, including 189 on
-`structure shape`. The four declining targets above had 0, 4, 9 and 2
+39,594 parsed records, 1,995 verified declarations and 558 published groups.
+Of 372 declines, 250 first stopped on `inductive`, including 144 on
+`structure shape`. The four declining targets above had 0, 4, 12 and 5
 verified declarations respectively. **Zero new fully checked declarations
 or complete decisions relative to the pinned base.** Full Mathlib was not mounted.
 
-Replaying the two stale heads against the merged tree confirms both loss
-sets are restored. They overlap and are not new decisions against the pin:
+P-6386 confirmed parity for the previous pair only. Compared with the stale
+first parent `c0d2ee1c2502ef9e1389cb89ea58199e41d446b4`, the merge restores
+all 21 decisions in P-6523: 10 accepts and 11 invalids previously declined at
+`structure shape`. These are inherited from the pinned base, not new gains.
 
-- P-6037: `d72cb23b0ab66af66fa88e183b251040211692ba` declined 20 at
-  `group size`: 8 accepts, 7 invalid and 5 malformed on the merged tree.
-- P-5842: `4d237ecf8f61997d4edc08568ef71d53f67ce349` also declined 3 at
-  `structure shape`: 2 more accepts and 1 more invalid.
-
-**AC-14 remains open.** Per P-6208, pin the published C-41 `head_sha` after
-T-365 and the integrated base above, not a floating main. On another
+**AC-14 verification protocol.** Per P-6529, pin the published C-41 `head_sha`
+after T-377 and the integrated base above, not a floating main. On another
 refresh, recompute the merge base and repeat.
 Record both full revisions, transitions, first blockers and execution errors
 for independent cb9adefe and full Mathlib runs on the item board. Require
