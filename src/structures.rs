@@ -61,10 +61,7 @@ fn frozen_progress() {
         let (result, decoder, declarations) = measure(reader);
         parsed += decoder.decoded;
         verified += declarations.len();
-        groups += declarations
-            .values()
-            .filter(|sig| sig.recursor.is_some())
-            .count();
+        groups += decoder.published_groups;
         if let Err(Unsupported(reason)) = result {
             let (position, tag, _) = stop_record(&decoder);
             *stops.entry(tag.clone()).or_insert(0) += 1;
@@ -138,6 +135,39 @@ fn mutate(input: &str, expr: Option<u32>, path: &str, replacement: Value) -> Str
     }
     assert!(found);
     records
+}
+
+#[test]
+fn singleton_publication_is_atomic() {
+    let input = include_str!("../tests/fixtures/singletons.ndjson");
+    let forged = change(input, r#""str":"u""#, r#""str":"lift""#);
+    let (result, decoder, entries) = measure(forged.as_bytes());
+    assert!(matches!(result, Err(Invalid(_))));
+    assert_eq!(decoder.published_groups, 0);
+    assert!(entries.is_empty());
+    let (result, decoder, entries) = measure(input.as_bytes());
+    result.unwrap();
+    assert_eq!(decoder.published_groups, 4);
+    assert_eq!(entries.len(), 12);
+    for (name, arity) in [(1, 1), (3, 1), (4, 2), (9, 0), (10, 0), (11, 1), (20, 3)] {
+        let signature = &entries[&NameId(name)];
+        assert_eq!(signature.params.len(), arity);
+        assert!(signature.recursor.is_none());
+    }
+    let (prefix, _) = input.rsplit_once(r#"{"inductive""#).unwrap();
+    let (result, _, before) = run(prefix);
+    result.unwrap();
+    assert_eq!(before.len(), 9);
+    for (from, to) in [
+        (r#""rhs":43"#, r#""rhs":42"#),
+        (r#""type":41"#, r#""type":31"#),
+        (r#""type":35}"#, r#""type":25}"#),
+        (r#""name":19,"us":[1,4]"#, r#""name":19,"us":[4,1]"#),
+    ] {
+        let (result, _, after) = run(&change(input, from, to));
+        assert!(matches!(result, Err(Invalid(_))), "{result:?}");
+        assert_eq!(after, before);
+    }
 }
 
 #[test]

@@ -38,6 +38,10 @@ LEAN_PATH="$directory" "$bin/leanexport" Structures -- Parcel Combine unpack pre
 cmp tests/fixtures/structures.ndjson "$directory/structures.ndjson"
 LEAN_PATH="$directory" "$bin/leanexport" Structures -- Zero Add Eq > "$directory/zero-add-eq.ndjson"
 cmp tests/fixtures/zero-add-eq.ndjson "$directory/zero-add-eq.ndjson"
+"$bin/lean" -R tests/fixtures -o "$directory/Singletons.olean" tests/fixtures/Singletons.lean
+LEAN_PATH="$directory" "$bin/leanexport" Singletons -- Token Witness Marker Joined > "$directory/singletons.ndjson"
+cmp tests/fixtures/singletons.ndjson "$directory/singletons.ndjson"
+PATH="$bin:$PATH" cargo test --locked --test cli singleton::singleton_reference -- --ignored --exact
 if "$bin/lean" tests/fixtures/BadStructures.lean > "$directory/errors" 2>&1; then
     echo 'Lean accepted the invalid structures' >&2
     exit 1

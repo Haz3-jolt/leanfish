@@ -54,7 +54,8 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    `check_export` rejects repeated canonical names across all kinds. It adds
    a theorem or definition signature to the shared environment **only after**
    `check_declaration` succeeds. A 3.2.0 inductive must independently pass
-   structural validation and either the [one-field schema](structures.md) or
+   structural validation and the [one-field schema](structures.md),
+   [closed singleton schema](singletons.md) or
    the [direct recursion schema](recursive.md) before `CheckedGroup::publish`
    preflights and inserts the family, all constructors and the recursor. Metadata,
    names and expressions never count as declarations. Success requires clean

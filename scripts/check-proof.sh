@@ -18,6 +18,8 @@ timeout -k 10s 120s kani src/level/substitution.rs --target-dir target/proof --h
 for harness in kernel::prefix_reuse_matches_validation kernel::borrowed_tail_checks_both_variables \
                export::v31::proofs::exact_version export::v31::proofs::polymorphic_values \
                export::recursive::direct_call_operand \
+               export::inductive::motive_universes \
+               export::structure::singleton::singleton_elimination \
                kernel::eta::proofs::fresh_index kernel::eta::proofs::typed_expansion \
                kernel::definition::complete_signature level::product_universes \
                kernel::structure::structure_application \
