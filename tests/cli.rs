@@ -4,6 +4,8 @@ use std::process::{Command, Stdio};
 
 #[path = "cli/definitions.rs"]
 mod definitions;
+#[path = "cli/imax_order.rs"]
+mod imax_order;
 #[path = "cli/inductives.rs"]
 mod inductives;
 

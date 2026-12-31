@@ -1,4 +1,7 @@
 mod atom;
+mod order;
+#[cfg(test)]
+mod order_tests;
 #[cfg(test)]
 mod tests;
 
@@ -65,8 +68,7 @@ fn product<Universe: Clone>(
 
 impl Normal {
     fn insert(&mut self, atom: Atom, budget: &mut usize) -> Result<(), CheckError> {
-        *budget = budget.checked_sub(self.0.len() + 1).ok_or(LIMIT)?;
-        if !self.0.iter().any(|old| old.dominates(atom)) {
+        if !order::leq(&[atom], &self.0, budget)? {
             self.0.retain(|old| !atom.dominates(*old));
             self.0.push(atom);
         }
@@ -184,6 +186,13 @@ impl<'a> Scope<'a> {
             pending.pop();
         }
         Ok(())
+    }
+
+    #[cfg(test)]
+    pub fn leq(&mut self, left: LevelId, right: LevelId) -> Result<bool, CheckError> {
+        self.normalize(left)?;
+        self.normalize(right)?;
+        order::leq(&self.memo[&left].0, &self.memo[&right].0, &mut self.budget)
     }
 
     pub fn sort(&mut self, id: LevelId) -> Result<usize, CheckError> {

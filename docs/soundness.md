@@ -79,6 +79,10 @@ in its guard. Thus activation and positive value coincide.
   No finite sampling is used for acceptance. For necessity, activate just
   the tested guard: a constant must be covered with all active variables at
   one; a variable must be covered as it grows arbitrarily above the others.
+- `level::order::leq` checks this coverage for **every** left atom against
+  the right maximum. Insertion uses its singleton case at the original cost.
+  The [directional comparison](imax-order.md) does not replace sort equality;
+  its scoped adapter is test-only pending checked constructor-field bounds.
 - Intern equal forms as one sort identifier within this declaration; zero is
   reserved for `Prop`. This identifier is **not** a numeric universe height.
   More than 64 formal parameters, checked offset overflow or exhaustion of
@@ -223,7 +227,7 @@ bash scripts/check-proof.sh
 cargo test --locked lookup_lifts_dependent_binder
 ```
 
-The script checks the Kani version and runs eight harnesses sequentially
+The script checks the Kani version and runs the harnesses sequentially
 on inductive arity, context, level atoms and the library via `cargo kani`
 (4 GiB virtual memory per process, GNU `timeout` at 120 s
 per harness). Only the harnesses and arbitrary input generator need `cfg(kani)`;
@@ -273,6 +277,13 @@ and that guarding the left atom by the right and keeping the right gives
 natural-number `imax`. The evaluation specification uses `u64`. This does
 not verify entire normal forms, set minimization, substitution, interning,
 or completeness of equality.
+
+### `guarded_order`
+
+For maxima of zero to two guarded atoms on each side, Kani checks successful
+coverage against arbitrary `u32` valuations and failed coverage against
+concrete separating valuations. Constants range from one to two and variable
+offsets from zero to one. See [bounds and four covers](imax-order.md).
 
 ### `prefix_reuse_matches_validation`
 

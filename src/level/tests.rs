@@ -1,9 +1,9 @@
 use super::*;
 use Level::{IMax, Max, Param, Succ};
 
-const PARAMS: [NameId; 2] = [NameId(9), NameId(3)];
+pub(super) const PARAMS: [NameId; 2] = [NameId(9), NameId(3)];
 
-fn evaluate(levels: &Levels, assignment: [u32; 2]) -> Vec<u64> {
+pub(super) fn evaluate(levels: &Levels, assignment: [u32; 2]) -> Vec<u64> {
     let mut values = vec![0];
     for &node in &levels.0 {
         let get = |id: LevelId| values[id.0 as usize];
