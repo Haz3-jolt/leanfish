@@ -1,6 +1,6 @@
 # Function eta (LEAN-28)
 
-**Not in the release acceptance path.** At `a27137ea`, `check_domain`
+**Not in the release acceptance path.** At `e795b0b76a86`, `check_domain`
 declines product domains and `check_prop` declines type applications. The
 `Sort`/`Var` telescope cannot represent `P f` or the type of `f : ∀ x, B x`.
 `kernel::eta` is compiled for tests and Kani only. No second type checker,
@@ -45,7 +45,7 @@ Use the [fixture toolchain](../tests/fixtures/README.md) with `lean`,
 `leanexport` and `leanchecker-paranoid` from revision `4b0b4e96` on `PATH`.
 Set `ARCHIVE` to `cb9adefe/lean-arena-tests.tar.gz`, build with
 `cargo build --locked --release` and set `HEAD=${CARGO_TARGET_DIR:-target}/release/leanfish`.
-`BASE` is the separately preserved locked release from `a27137ea`.
+`BASE` is the separately preserved locked release from `e795b0b76a86`.
 
 The script exports the three theorems independently. To replay the rejected
 source `BadEta.lean`, it changes the inner application in `etaOuter` from
@@ -65,8 +65,8 @@ the bounded proofs and the differential results above. The declines are
 prerequisite controls, not successful decisions.
 Test: `cargo test --locked --lib kernel::eta && bash scripts/check-proof.sh && bash scripts/check-eta.sh "$HEAD" "$ARCHIVE"`
 
-AC-3: The local 493-input pair was unchanged: 258 good and 227 bad declines,
-5 invalid and 3 malformed bad inputs. Zero gained or lost decisions, wrong
+AC-3: The local 493-input pair was unchanged: 28 good accepted, 15 bad
+invalid, 4 bad malformed, 230 good and 216 bad declined. Zero gained or lost decisions, wrong
 decisions or errors. This is **not** independent integrated evidence. Keep
 the draft on hold for CI, review and independent same-revision paired Arena
 and full Mathlib reports. Require no wrong or lost decisions, crashes,
