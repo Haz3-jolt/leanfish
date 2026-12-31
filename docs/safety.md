@@ -1,7 +1,8 @@
 # Declaration safety: isolated prerequisite
 
-**No new release decisions.** At `f95da56` the checked prefix contains signatures
-of theorems, safe definitions and supported structures. The decoder declines unsafe
+**No new release decisions.** At `dfda29f` the checked prefix contains signatures
+of theorems, safe definitions, supported structures and direct recursive groups.
+The decoder declines unsafe
 and partial definitions before publication. `src/kernel/safety.rs` is built
 under `test` or `kani` only (LEAN-34, P-1227 and P-3642). A decoder decline
 is not evidence that the dependency was checked.
@@ -34,7 +35,7 @@ Integration obligations, not proved or enabled here:
 
 - In `Declarations`, attach trust to the existing `Signature` in one entry
   per canonical `NameId`, not a second resolver. Preserve recursor metadata,
-  atomic structure publication, duplicate, earlier-prefix, scope and arity checks.
+  atomic group publication, duplicate, earlier-prefix, scope and arity checks.
   Require signature permission in both `with_constant` and `infer` before
   instantiation or recursor dispatch.
   Supply complete dependency iterators for both roots, including implicit
@@ -75,7 +76,7 @@ index shifts under the cleared environment in `tests/cli.rs`.
 
 Use Lean 4.38.0-rc1, commit `4b0b4e960f459d46bcc702df65fcda065cba602f`,
 and its bundled leanexport 3.2.0 on `PATH`. `BASE_BIN` is an absolute path
-to the locked release saved from `f95da56cb891e13eedb0128c895e811a95b1e4a8`.
+to the locked release saved from `dfda29fef86cda9d0dbb0bf8c4755e3fc09623de`.
 
 ```sh
 cargo build --release --locked
@@ -129,8 +130,9 @@ with format 3.2.0), different record/name ordering and implicit recursor motive.
 The script compares the relevant names, proposition, `False`, literal and both
 declarations after the hint change, not byte equality of those prefixes.
 
-Local paired public results: 32/258 valid accepts and 42/235 invalid rejects
-(21 invalid, 21 malformed) on both, 419 unchanged declines, zero wrong, lost,
-errors or gains. The `renovation/066_PBox` acceptance restored relative to
-`b84ec33` comes from `f95da56`. Fresh independent integrated Arena and full Mathlib results,
-CI and review are still required; no Mathlib result is inferred here.
+Local paired public results: 33/258 valid accepts and 44/235 invalid rejects
+(21 invalid, 23 malformed) on both, 416 unchanged declines, zero wrong decisions,
+losses, errors or gains. Relative to `16643e3`, the `044_natDef` acceptance and
+`116_reflOccLeft` and `117_reflOccInIndex` rejections come from the base's
+[direct recursion checks](recursive.md), not safety enforcement. Fresh independent
+integrated Arena and full Mathlib results, CI and review are still required.

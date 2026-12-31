@@ -8,6 +8,8 @@ mod definitions;
 mod inductives;
 #[path = "cli/products.rs"]
 mod products;
+#[path = "cli/recursive.rs"]
+mod recursive;
 #[path = "cli/safety.rs"]
 mod safety;
 #[path = "cli/v31.rs"]
