@@ -29,6 +29,10 @@ fn dependent_definition_then_constant_boundary() {
     verdict(&input.replace(r#""arg":1"#, r#""arg":2"#), "invalid");
     verdict(&input.replace(r#""safe""#, r#""unsafe""#), "unsupported");
     verdict(
+        &append(&input, &[json!({"ie":11,"const":{"name":4,"us":[]}})]),
+        "unsupported",
+    );
+    verdict(
         &append(&input, &[json!({"ie":11,"const":{"name":4,"us":[1]}})]),
         "malformed",
     );
@@ -79,13 +83,37 @@ fn scoped_product_retry_depends_on_profile_and_parameters() {
             prefix,
             &[binder(7, "forallE", 4, 4), binder(8, "lam", 4, 1)],
         );
-        for (params, category) in [(vec![], ""), (vec![2], polymorphic)] {
-            let mut declaration = super::theorem(1, 7, 8);
-            declaration["thm"]["levelParams"] = json!(params);
-            verdict(&append(&product, &[declaration]), category);
-            let definition = json!({"def":{"name":1,"levelParams":params,"type":7,"value":8,
-                "all":[1],"safety":"safe","hints":{"regular":1}}});
-            verdict(&append(&product, &[definition]), category);
+        let arrow = append(
+            prefix,
+            &[
+                json!({"ie":7,"bvar":2}),
+                binder(8, "forallE", 2, 7),
+                binder(9, "forallE", 3, 8),
+                binder(10, "forallE", 0, 9),
+                binder(11, "lam", 3, 1),
+                binder(12, "lam", 0, 11),
+                binder(13, "lam", 3, 2),
+                binder(14, "lam", 0, 13),
+            ],
+        );
+        for (input, ty, value, category) in [
+            (&product, 7, 8, ""),
+            (&arrow, 10, 12, ""),
+            (&arrow, 10, 14, "invalid"),
+        ] {
+            for params in [vec![], vec![2]] {
+                let expected = if params.is_empty() || polymorphic.is_empty() {
+                    category
+                } else {
+                    polymorphic
+                };
+                let mut declaration = super::theorem(1, ty, value);
+                declaration["thm"]["levelParams"] = json!(params);
+                verdict(&append(input, &[declaration]), expected);
+                let mut definition = super::definitions::definition(1, ty, value);
+                definition["def"]["levelParams"] = json!(params);
+                verdict(&append(input, &[definition]), expected);
+            }
         }
     }
 }

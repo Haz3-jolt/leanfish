@@ -7,13 +7,32 @@ pub struct NameId(pub u32);
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ExprId(u32);
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg(kani)]
+pub(crate) fn model_expr_id(index: u32) -> ExprId {
+    ExprId(index)
+}
+
+#[cfg_attr(test, derive(Clone))]
+#[derive(Debug, Eq, PartialEq)]
 pub enum Expr {
     Sort(LevelId),
     BVar(usize),
-    Pi { domain: ExprId, body: ExprId },
-    Lam { domain: ExprId, body: ExprId },
-    App { function: ExprId, argument: ExprId },
+    Const {
+        name: NameId,
+        levels: Box<[LevelId]>,
+    },
+    Pi {
+        domain: ExprId,
+        body: ExprId,
+    },
+    Lam {
+        domain: ExprId,
+        body: ExprId,
+    },
+    App {
+        function: ExprId,
+        argument: ExprId,
+    },
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -22,6 +41,37 @@ pub struct Theorem {
     pub params: Vec<NameId>,
     pub ty: ExprId,
     pub value: ExprId,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub struct Signature {
+    pub name: NameId,
+    pub params: Vec<NameId>,
+    pub ty: ExprId,
+    pub recursor: Option<Recursor>,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub enum Recursor {
+    Structure(StructureRecursor),
+    #[cfg_attr(
+        not(test),
+        allow(dead_code, reason = "enumeration export is not yet supported")
+    )]
+    Enumeration(EnumerationRecursor),
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub struct StructureRecursor {
+    pub family: NameId,
+    pub constructor: NameId,
+    pub field_arity: usize,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub struct EnumerationRecursor {
+    pub family: NameId,
+    pub constructors: Box<[NameId]>,
 }
 
 #[derive(Default)]
