@@ -34,10 +34,10 @@ def differential():
     print(f"Isolated Rust and Lean: {len(wrong)} equalities and {len(wrong)} mismatches")
 
 
-def check_release(binary, data, status, diagnostic):
+def check_release(binary, data, status, diagnostic=None):
     result = subprocess.run([binary], input=data, capture_output=True, env={}, timeout=30)
-    if (result.returncode != status or result.stdout
-            or result.stderr != f"{diagnostic}\n".encode()):
+    expected = f"{diagnostic}\n".encode() if diagnostic else b""
+    if result.returncode != status or result.stdout or result.stderr != expected:
         raise SystemExit(f"expected release exit {status} ({diagnostic}), got {result}")
 
 
@@ -55,15 +55,22 @@ def frozen(binary, archive):
                 if (lean.returncode != 1 or b"type mismatch, 'div_seven_zero'" not in lean.stdout
                         or b"Eq (Nat.div 7 0) 7" not in lean.stdout):
                     raise SystemExit(f"unexpected Lean division outcome: {lean}")
-                record, diagnostic = 17, "unsupported: group size"
+                record = 17
             else:
                 if lean.returncode != 0 or b"default kernel accepts" not in lean.stdout:
                     raise SystemExit(f"changed Lean forgery outcome: {lean}")
-                record, diagnostic = 58, "unsupported: structure shape"
+                record = 84
             lines = data.splitlines(keepends=True)
             if len(lines) < record or "inductive" not in json.loads(lines[record - 1]):
                 raise SystemExit(f"{name}: expected inductive at line {record}")
-            check_release(binary, b"".join(lines[:record - 1]), 1, "malformed: no checked declaration")
+            prefix = b"".join(lines[:record - 1])
+            if name == division:
+                check_release(binary, prefix, 1, "malformed: no checked declaration")
+            else:
+                check_release(binary, b"".join(lines[:57]), 1, "malformed: no checked declaration")
+                check_release(binary, b"".join(lines[:58]), 0)
+                check_release(binary, prefix, 0)
+            diagnostic = "unsupported: group size"
             check_release(binary, b"".join(lines[:record]), 2, diagnostic)
             check_release(binary, data, 2, diagnostic)
             print(f"{name}: Lean exit {lean.returncode}; release {diagnostic} at inductive line {record}")

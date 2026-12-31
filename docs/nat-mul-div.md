@@ -87,14 +87,15 @@ Lean and the isolated Rust tests. It requires an actual type mismatch per
 negative example. Without `--frozen` it still checks the release CLI boundary.
 With the archive it also passes the original bytes on stdin to both tools
 and tests release prefixes immediately before and through each blocking inductive.
-The shorter prefix must exit 1 with `malformed: no checked declaration`.
+Before the first declaration the prefix must exit 1 with `malformed: no checked declaration`.
 Including the inductive must give the same exit 2 and diagnostic as the full export.
 
 On cb9adefe, Lean rejects `div_seven_zero` (`Nat.div 7 0 = 7`, line 5523 of
 `bad/bugs/nat-div-zero.ndjson`). The release checker stops at `False` on line 17
 with `unsupported: group size`. Lean's default kernel **accepts** the three
 `bad/bad-prelude/forged-nat-{mul,mod,gcd}-false.ndjson` exports; the release
-checker stops at `Eq` on line 58 of each with `unsupported: structure shape`.
+checker now checks indexed `Eq` at line 58 of each and accepts the prefix through
+line 83, then stops at `Bool` on line 84 with `unsupported: group size`.
 All four release outcomes are declines, not evidence of arithmetic or forgery detection.
 
 Independent replay P-4387 (`f95da56cb891` vs `fa7a5cfe41ca`) matched all 493

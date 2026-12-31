@@ -13,15 +13,11 @@ fn checked_structures_and_downstream_definitions() {
             Err(CheckError::Invalid("structure eliminator or rule"))
         );
     }
-    for input in [
-        include_str!("fixtures/magma.ndjson"),
-        include_str!("fixtures/zero-add-eq.ndjson"),
-    ] {
-        assert_eq!(
-            check_export(input.as_bytes()),
-            Err(CheckError::Unsupported("structure shape"))
-        );
-    }
+    check_export(include_str!("fixtures/zero-add-eq.ndjson").as_bytes()).unwrap();
+    assert_eq!(
+        check_export(include_str!("fixtures/magma.ndjson").as_bytes()),
+        Err(CheckError::Unsupported("structure shape"))
+    );
     let theorem = include_str!("fixtures/identity.ndjson");
     let definition = theorem.replace(r#""thm":{"#, r#""def":{"safety":"safe","hints":"opaque","#);
     check_export(definition.as_bytes()).unwrap();
