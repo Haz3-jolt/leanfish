@@ -7,7 +7,7 @@ no decoder hook, lookup, registration, global reduction rule or export verdict.
 - AC-1: Regenerate both independently named examples, check Lean's negative
   diagnostics and replay the Rust mutations. Test: `bash scripts/check-indexed.sh`
 - AC-2: Derive the singleton schema, check the recursor and compute on a
-  reflexivity witness without trusting flags. Test: `bash scripts/check-proof.sh`
+  reflexivity witness without trusting flags. Test: `bash scripts/test-kani-setup.sh`
 - AC-3: Preserve the decline at every declaration prefix. Keep independent
   review, CI and operator measurements open. Test: `cargo test --locked --test indexed isolated_validation_never_authorizes_exports -- --exact`
 
@@ -57,7 +57,12 @@ these isolated results for a verdict until the complete stream is checked.
 
 Use x86-64 Linux, Rust 1.100.0 and Lean 4.38.0-rc1 (commit
 `4b0b4e960f459d46bcc702df65fcda065cba602f`, bundled leanexport 3.2.0).
-From the repo root, with the release binaries on PATH:
+From the repo root, with the Lean release's `bin` directory on `PATH`.
+The CI regression `test-kani-setup.sh` makes a temporary default rustup home
+read-only, runs `setup-kani.sh` and the **entire** `check-proof.sh` suite,
+then checks the original sysroot and workspace. It installs Kani 0.69.0 and
+its toolchain under `target/kani` and `target/rustup`; no global Kani setup
+is needed. For a proof-only rerun after setup use `bash scripts/check-proof.sh`.
 
 ```bash
 set -euo pipefail
@@ -70,8 +75,10 @@ cargo build --release --locked
 bash scripts/check-release.sh target/release/leanfish
 bash scripts/test-release-paths.sh
 bash scripts/check-eta.sh target/release/leanfish /opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
-# With kani-verifier 0.69.0 installed and kani setup complete:
-bash scripts/check-proof.sh 2>&1 | tee target/check-proof.log
+bash scripts/test-kani-setup.sh 2>&1 | tee target/check-proof.log
+test "$(grep '^Checking harness ' target/check-proof.log | sort -u | wc -l)" -ge 15
+awk '/cover properties satisfied/ { covered += $2; total += $4 }
+     END { exit !(covered == total && total >= 43) }' target/check-proof.log
 for harness in kernel::eta::proofs::{fresh_index,typed_expansion} \
                only_uniform_direct_fields recursive_calls_in_field_order \
                proof::indexed_{constructor,elimination,computation}; do
@@ -108,12 +115,13 @@ substitution, general inductives or kernel consistency.
 
 ## Decisions and gates
 
-The provider merged `ed0932c51d12` into `e588cbaab9c9` to produce
-`bcceb57f0bd1`. The only change to main's proof script is the addition of
+The provider merged `8dbedd9c043f` (LEAN-50) into `ba362b2c7f35` to produce
+`920d62e7cd32`. The workflow, checkout-local Kani environment, setup and
+read-only regression match main. The only addition to the proof script is
 the three indexed harnesses. On this merge the pinned indexed and eta Lean
 differentials, the [recursive replay](recursive.md#reproduce), formatting,
 strict Clippy, workspace tests (75 passed, one diagnostic ignored) and
-release checks passed locally. One run of `bash scripts/check-proof.sh`
+release checks passed locally. The read-only setup regression
 verified all 15 distinct harnesses and satisfied 43/43 cover properties,
 including both eta, both recursive and all three indexed harnesses.
 
@@ -122,10 +130,13 @@ frozen public archive (digest in `docs/soundness.md`):
 
 ```bash
 set -euo pipefail
-base=ed0932c51d12ff7f2cb5e70416674627fbdb268e
-head=bcceb57f0bd179245fdd4f045c04dbc84862df5a
+base=8dbedd9c043f664f938124f93e33b2882ec64991
+head=920d62e7cd324aace4b9c5015eec3672035bf517
 archive=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
 git merge-base --is-ancestor "$base" "$head"
+git diff --exit-code "$base" "$head" -- .github/workflows scripts/{kani-env,setup-kani,test-kani-setup}.sh
+diff -u <(git show "$base:scripts/check-proof.sh") \
+  <(git show "$head:scripts/check-proof.sh" | sed '/^for harness in indexed_constructor /,/^done$/d')
 mkdir -p target
 pair=$(mktemp -d "$PWD/target/indexed-pair.XXXXXXXX")
 for pin in "$base" "$head"; do
@@ -137,7 +148,7 @@ bins=("$pair/$base/target/release/leanfish" "$pair/$head/target/release/leanfish
 python3 scripts/check-arena.py "$archive" "${bins[@]}"
 ```
 
-| Measure | Main | Refreshed draft |
+| Measure | `8dbedd9c043f` | `920d62e7cd32` |
 | --- | ---: | ---: |
 | Indexed schemas exercised in isolation | 0 | 2 |
 | Indexed groups registered by the checker | 0 | 0 |
@@ -188,15 +199,16 @@ for binary in binaries:
 PY
 ```
 
-To check the two local stops, replay the public case and a small `Init`
-export. For each binary check the prefix before and at the first constant,
-then follow the constructor's result type back to that exact expression.
-The operator can also set `MATHLIB` to the uncompressed private NDJSON to
-test the prefix hypothesis. A mismatch needs investigation, not attribution
-from the `Init` example. This probe does not replace the full run.
+Replay the first archive member and a small `Init` export. The operator can
+also set `MATHLIB` to the uncompressed private NDJSON. Run each binary on
+the file, then locate its first expression decline by replaying prefixes.
+Trace the first group's sole constructor result back to that exact node.
+This diagnostic covers a stop before any checked declaration in the first
+122 records. If the shape differs, inspect the reported record rather than
+inferring a private result from `Init`. Keep the independent full run separate.
 
 ```bash
-tar -xOzf "$archive" bad/bad-prelude/forged-bool-swapped-beq-false.ndjson > "$pair/public.ndjson"
+tar -xOzf "$archive" --occurrence=1 "$(tar -tzf "$archive" | sed -n '1p')" > "$pair/public.ndjson"
 leanexport Init -- Zero Add Eq > "$pair/prefix.ndjson"
 python3 - "$pair" "${bins[@]}" ${MATHLIB:+"$MATHLIB"} <<'PY'
 import itertools, json, subprocess, sys
@@ -208,30 +220,38 @@ for path in [f'{pair}/public.ndjson', f'{pair}/prefix.ndjson', *private]:
     names = {row['in']: row['str'] for row in rows if 'str' in row}
     params = {row['il']: names[row['param']]['str'] for row in rows if 'param' in row}
     terms = {row['ie']: row for row in rows if 'ie' in row}
-    stop = next(index for index, row in enumerate(rows) if 'const' in row)
-    ctor, = next(row['inductive']['ctors'] for row in rows if 'inductive' in row)
-    result = terms[ctor['type']]
-    while 'forallE' in result:
-        result = terms[result['forallE']['body']]
-    while 'app' in result:
-        result = terms[result['app']['fn']]
-    assert result == rows[stop]
-    name = names[ctor['name']]
-    assert name['pre'] == result['const']['name'] == ctor['induct']
-    family = names[name['pre']]['str']
-    level, = result['const']['us']
-    location = stop + 1, result['ie'], family, params[level], name['str']
-    expected = (20, 8, 'Eq', 'u_1', 'refl') if path == f'{pair}/public.ndjson' else (
-        12, 3, 'Zero', 'u', 'mk')
-    assert location == expected, location
     for binary in (base, head):
-        for size in (stop, stop + 1, len(lines)):
+        with open(path, 'rb') as stream:
+            full = subprocess.run([binary], stdin=stream, capture_output=True, timeout=30, env={})
+        print(binary, path, full.returncode, full.stderr.strip())
+        assert (full.returncode, full.stderr.strip()) == (2, b'unsupported: expression')
+        for size, row in enumerate(rows, 1):
             run = subprocess.run([binary], input=b''.join(lines[:size]),
                                  capture_output=True, timeout=30, env={})
-            verdict = (1, b'malformed: no checked declaration') if size == stop else (
-                2, b'unsupported: expression')
-            assert (run.returncode, run.stderr.strip()) == verdict
-        print(binary, path, location)
+            verdict = run.returncode, run.stderr.strip()
+            if verdict == (2, b'unsupported: expression'):
+                print('first stop:', size, row)
+                break
+            assert verdict == (1, b'malformed: no checked declaration'), (size, verdict)
+        else:
+            raise ValueError('no expression stop in prefix')
+        ctor, = next(record['inductive']['ctors'] for record in rows if 'inductive' in record)
+        result = terms[ctor['type']]
+        while 'forallE' in result:
+            result = terms[result['forallE']['body']]
+        while 'app' in result:
+            result = terms[result['app']['fn']]
+        assert result == row
+        name = names[ctor['name']]
+        assert name['pre'] == result['const']['name'] == ctor['induct']
+        family = names[name['pre']]['str']
+        level, = result['const']['us']
+        location = size, result['ie'], family, params[level], name['str']
+        print('line, expression, family, universe, constructor:', location)
+        if path == f'{pair}/public.ndjson':
+            assert location == (20, 8, 'Eq', 'u_1', 'refl')
+        if path == f'{pair}/prefix.ndjson':
+            assert location == (12, 3, 'Zero', 'u', 'mk')
 PY
 ```
 
@@ -242,23 +262,50 @@ and `Eq` at 122 are not reached either.
 
 ### Independent operator evidence
 
-Both operator reports measured the **pre-refresh** head
-`e588cbaab9c91e3be8c52efe9a8dffe9899759e1`, not `bcceb57f0bd1`:
+P-1808 compared `8dbedd9c043f664f938124f93e33b2882ec64991` with the
+**pre-refresh** `ba362b2c7f35ee78e29052f35e3400dafa8e2847`. On each pin
+`cb9adefe` had 28/258 valid accepts and 19/235 invalid rejects, 47 correct
+decisions, no gains, losses, wrong answers or errors. The 446 declines were
+436 expression, six domain, two format, one axiom and one other unsupported.
+Full Mathlib separately declined on expression handling on each pin. Nine
+other large valid inputs were omitted. The specific expression, enclosing
+declaration and verified-declaration counts were unavailable for both pins.
 
-| Report | Base | Correct decisions (base / head) | Full Mathlib (base / head) |
-| --- | --- | --- | --- |
-| P-1317 | `ed0932c51d12ff7f2cb5e70416674627fbdb268e` | 47 / 47 | expression decline / expression decline |
-| P-1587 | `8dbedd9c043f664f938124f93e33b2882ec64991` | 47 / 47 | expression decline / expression decline |
+P-1857 renewed P-1044 for the **refreshed** pair above per P-1814. The
+operator results for that run are pending, not carried over from P-1808:
 
-On each pin `cb9adefe` had 28/258 valid accepts and 19/235 invalid rejects,
-446 declines (436 on expressions), no gains, losses, wrong answers or errors.
-Nine other large valid inputs were omitted. The operator-confirmed expression
-and enclosing declaration and private verified-declaration counts are
-**unavailable** for each pin. The 58 public occurrences and the `Init` prefix
-are not private evidence.
+| Pin | `cb9adefe` decisions | Full Mathlib | First unsupported expression → declaration | Verified declarations |
+| --- | --- | --- | --- | --- |
+| `8dbedd9c043f` | pending | pending | unavailable | unavailable |
+| `920d62e7cd32` | pending | pending | unavailable | unavailable |
 
-P-1436 renewed P-1044 for the local pair. Main advanced again during replay:
-`8dbedd9c043f` was not in the provider checkout. Per P-1595 and P-1604,
-AC-3 remains open for provider refresh, combined checks, operator replay of
-the published pair including separate full Mathlib and per-pin diagnostics,
-CI and fresh independent review.
+Only the public archive is mounted here. Neither its 58 verified occurrences
+nor the `Init` prefix establishes private coverage.
+
+### Hold after main advanced (P-1982, P-2029)
+
+P-1998 measured `2181d3ce907755be703bd73575eca2a02f6b0d29` against the
+**same stale head** `ba362b2c7f35`, not `920d62e7cd32`. The newer main
+had 29 valid accepts, 20 invalid rejects and 444 declines (439 expression,
+two format, two other unsupported, one axiom). The head repeated P-1808:
+49 → 47 correct decisions, two losses, no gains, wrong answers or errors.
+Both declined full Mathlib on expression handling; the exact expression,
+enclosing declaration and verified counts were unavailable for each.
+
+The newer main was absent from this checkout. Both **local** pins decline
+the two affected public cases on a product as a binder domain:
+
+| Case | Declaration | First product domain (expression ID) |
+| --- | --- | --- |
+| `bad/bugs/open-term-cache-context` | `openDagContextLeakFalse`, line 32 | value 20 → function 18 → lambda domain 3 |
+| `good/tutorial/029_defEqLambda` | `defEqLambda`, line 26 | type 11 → product domain 2 |
+
+Replacing only that domain node with `bvar 0` in memory changed both pins'
+diagnostic to `invalid: unbound proposition variable` in each case. This
+localizes the old stops, not the cause of the cross-base losses. Recheck
+both after the provider refresh, preserving LEAN-22, the indexed harnesses
+and the Kani regression. If losses persist, compare the first divergent
+declaration and expression before changing semantics. AC-3 remains open for
+combined checks, P-1044 on the new pair including separate full Mathlib and
+per-pin diagnostics, a recheck on the published docs-only snapshot, CI and
+fresh independent review.
