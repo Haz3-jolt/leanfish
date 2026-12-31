@@ -10,6 +10,8 @@ mod inductives;
 mod products;
 #[path = "cli/prop_elim.rs"]
 mod prop_elim;
+#[path = "cli/recursive.rs"]
+mod recursive;
 #[path = "cli/v31.rs"]
 mod v31;
 #[path = "cli/wide.rs"]
