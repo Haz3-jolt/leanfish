@@ -34,7 +34,9 @@ compare "$out/etaCaptured.ndjson" 1 'product requires conversion'
 for name in good/tutorial/113_funEta good/tutorial/114_funEtaDep bad/tutorial/115_funEtaBad; do
     input="$out/${name##*/}.ndjson"
     tar -xOzf "$archive" "$name.ndjson" > "$input"
-    expected=0
-    if [[ $name == bad/* ]]; then expected=1; fi
-    compare "$input" "$expected" 'structure shape'
+    if [[ $name == bad/* ]]; then
+        compare "$input" 1 'constant in scoped product'
+    else
+        compare "$input" 0 'application in a type'
+    fi
 done
