@@ -1,10 +1,9 @@
-use super::{
-    Arena, CheckError, Checked, Declarations, Invalid, Judgment, Theorem, check_declaration,
-};
+use super::{Arena, CheckError, Declarations, Invalid, Judgment, Theorem, check_declaration};
+use crate::term::Signature;
 
-impl Checked {
+impl Signature {
     pub(super) fn is_rigid(&self) -> bool {
-        self.params.is_empty() && self.definition.is_none()
+        self.params.is_empty() && self.definition.is_none() && self.recursor.is_none()
     }
 }
 
@@ -15,7 +14,7 @@ impl Judgment<'_> {
         declaration: Theorem,
         prior: &Declarations,
         allows_scoped_products: bool,
-    ) -> Result<Checked, CheckError> {
+    ) -> Result<Signature, CheckError> {
         let duplicate = prior.contains_key(&declaration.name);
         self.admit(declaration, duplicate, |decl, rule| {
             check_declaration(arena, decl, prior, rule, allows_scoped_products)
@@ -27,16 +26,18 @@ impl Judgment<'_> {
         declaration: Theorem,
         already_declared: bool,
         check: impl FnOnce(&Theorem, Self) -> Result<(), CheckError>,
-    ) -> Result<Checked, CheckError> {
+    ) -> Result<Signature, CheckError> {
         if already_declared {
             return Err(Invalid("duplicate declaration name"));
         }
         let transparent = matches!(self, Self::Definition);
         check(&declaration, self)?;
-        Ok(Checked {
+        Ok(Signature {
+            name: declaration.name,
             params: declaration.params,
             ty: declaration.ty,
             definition: transparent.then_some(declaration.value),
+            recursor: None,
         })
     }
 }
@@ -105,6 +106,8 @@ fn admission() {
             kani::cover!(opaque && count == 1);
             kani::cover!(!opaque);
             let checked = result.unwrap();
+            assert_eq!(checked.name, name);
+            assert!(checked.recursor.is_none());
             assert_eq!(checked.ty, ty);
             assert_eq!(checked.params, params[..count]);
             assert_eq!(checked.definition, if opaque { None } else { Some(value) });

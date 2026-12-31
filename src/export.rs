@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::io::BufRead;
 
 mod inductive;
+mod structure;
 mod v31;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -187,6 +188,12 @@ struct DeclRefs {
     name: u32,
     level_params: Vec<u32>,
     r#type: u32,
+}
+
+#[derive(Deserialize)]
+struct Quot {
+    #[serde(flatten)]
+    decl: DeclRefs,
     #[serde(flatten)]
     _extra: IgnoredAny,
 }
@@ -229,17 +236,24 @@ struct Definition {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Inductive {
     types: Vec<Object<InductiveType>>,
     ctors: Vec<Object<Constructor>>,
     recs: Vec<Object<Recursor>>,
-    #[serde(flatten)]
-    _extra: IgnoredAny,
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct InductiveType {
+    is_unsafe: bool,
+    is_rec: bool,
+    is_impredicative: bool,
+    is_k: bool,
+    #[serde(rename = "hasEta")]
+    _has_eta: bool,
+    #[serde(rename = "hasProjections")]
+    _has_projections: bool,
     #[serde(flatten)]
     decl: DeclRefs,
     all: Vec<u32>,
@@ -251,8 +265,9 @@ struct InductiveType {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Constructor {
+    is_unsafe: bool,
     #[serde(flatten)]
     decl: DeclRefs,
     induct: u32,
@@ -262,8 +277,10 @@ struct Constructor {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Recursor {
+    is_unsafe: bool,
+    k: bool,
     #[serde(flatten)]
     decl: DeclRefs,
     all: Vec<u32>,
@@ -275,12 +292,11 @@ struct Recursor {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RecursorRule {
     ctor: u32,
     nfields: u32,
     rhs: u32,
-    #[serde(flatten)]
-    _extra: IgnoredAny,
 }
 
 #[derive(Deserialize)]
@@ -311,7 +327,7 @@ enum Field {
     Literal(serde_json::Value),
     Def(Object<Definition>),
     Opaque(Object<Opaque>),
-    Quot(Object<DeclRefs>),
+    Quot(Object<Quot>),
     Inductive(Object<Inductive>),
 }
 
@@ -334,7 +350,7 @@ enum Line {
     OtherExpr { ie: u32, expr: OtherExpr },
     Definition { def: Object<Definition> },
     Opaque { opaque: Object<Opaque> },
-    Quot { quot: Object<DeclRefs> },
+    Quot { quot: Object<Quot> },
     Inductive { inductive: Object<Inductive> },
 }
 
@@ -488,9 +504,14 @@ pub enum Record {
     Theorem(Theorem),
     Definition(Theorem),
     Opaque(Theorem),
+    Structure(structure::CheckedGroup),
 }
 
 pub struct Decoder<R> {
+    #[cfg(test)]
+    pub decoded: usize,
+    #[cfg(test)]
+    position: usize,
     input: R,
     line: String,
     version: Option<Version>,
@@ -499,6 +520,11 @@ pub struct Decoder<R> {
 }
 
 impl<R: BufRead> Decoder<R> {
+    #[cfg(test)]
+    pub(super) fn current_record(&self) -> (usize, &str) {
+        (self.position, &self.line)
+    }
+
     pub(super) fn allows_scoped_products(&self, declaration: &Theorem) -> bool {
         self.version
             .is_some_and(|version| version.allows_scoped_products(declaration.params.len()))
@@ -506,6 +532,10 @@ impl<R: BufRead> Decoder<R> {
 
     pub fn new(input: R) -> Self {
         Self {
+            #[cfg(test)]
+            decoded: 0,
+            #[cfg(test)]
+            position: 0,
             input,
             line: String::new(),
             version: None,
@@ -622,12 +652,20 @@ impl<R: BufRead> Decoder<R> {
         {
             return Ok(None);
         }
+        #[cfg(test)]
+        {
+            self.position += 1;
+        }
         let line = match self.version {
             Some(Version::V31) => v31::decode(&self.line, arena)?,
             None | Some(Version::V32) => Line::canonical_binder(&self.line)
                 .map_or_else(|| serde_json::from_str(&self.line), Ok)
                 .map_err(|_| Malformed("invalid export record"))?,
         };
+        #[cfg(test)]
+        {
+            self.decoded += 1;
+        }
         if self.version.is_none() && !matches!(line, Line::Header { .. }) {
             return Err(Malformed("missing metadata header"));
         }
@@ -769,14 +807,14 @@ impl<R: BufRead> Decoder<R> {
                 Record::Opaque(declaration)
             }
             Line::Quot { quot: Object(quot) } => {
-                self.decl_refs(arena, quot)?;
+                self.decl_refs(arena, quot.decl)?;
                 return Err(Unsupported("declaration"));
             }
             Line::Inductive {
                 inductive: Object(group),
             } => {
                 group.check_structure(self, arena)?;
-                return Err(Unsupported("inductive semantics"));
+                Record::Structure(group.check_semantics(self, arena)?)
             }
         };
         Ok(Some(record))

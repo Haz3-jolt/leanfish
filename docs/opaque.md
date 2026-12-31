@@ -15,16 +15,18 @@ its argument against the domain before substitution, even if nothing in the
 codomain refers to it. For `keepLeft (P Q : Prop) := P`, `keepLeft P P` is
 well typed but `keepLeft P Prop` supplies a `Type` where `Prop` is required.
 
-Only success returns a `Checked` entry to the stream loop. It contains the
-parameters and type; `definition` is `None` for opaque declarations and
-theorems, `Some(value)` for ordinary definitions even with hint `opaque`.
-The raw value remains syntax in the arena, not a body available by constant
+Only success returns a `Signature` to the stream loop. It contains the name,
+parameters and type; `definition` is `None` for opaque declarations, theorems
+and structure members, `Some(value)` for ordinary definitions even with hint
+`opaque`. Only a checked structure recursor carries an elimination descriptor.
+The raw opaque value remains syntax in the arena, not a body available by constant
 lookup. The base has no production delta reduction. Future unfolding must use
 this projection, not recover bodies from syntax.
 
 After exact arity and scope checks, a constant whose signature is a sort,
-with no parameters and no exposed definition, denotes a rigid type. A theorem
-cannot meet the sort-signature condition because its type must be a proposition.
+with no parameters, exposed definition or recursor, denotes a rigid type.
+Theorems must prove propositions and the supported structure members have
+product signatures, so neither can meet the sort-signature condition.
 `Rigid` compares canonical names and is unchanged under lifting and substitution.
 Thus `Hidden → Hidden` differs from `Hidden → Prop` even after
 `opaque Hidden : Type := Prop`. Distinct opaque names with identical values
@@ -39,9 +41,10 @@ admission step. With two symbolic prior names, arbitrary declaration and
 expression IDs, zero or one parameter and either opaque or definition dispatch,
 it checks that a duplicate cannot reach validation. Otherwise the callback
 receives the unchanged roots, scope and rule. Invalid and unsupported results
-propagate; success preserves the signature and exposes a body only for a
-definition. Unwind 32 includes diagnostic string comparisons. The six covers
-exercise a duplicate, both errors, both opaque arities and a definition.
+propagate; success preserves the name and signature, installs no recursor and
+exposes a body only for a definition. Unwind 32 includes diagnostic string
+comparisons. The six covers exercise a duplicate, both errors, both opaque
+arities and a definition.
 
 The callback models the typing outcome. This does not prove the decoder,
 HashMap, inference traversal, actual insertion or EOF handling. The existing
@@ -77,14 +80,15 @@ extract with `tar -xOzf "$archive" "$member" > target/case.ndjson`, then run
 | Member | Lean (exit 1) | leanfish |
 | --- | --- | --- |
 | `bad/tutorial/014_selfProof.ndjson` | unknown constant `selfProof` | 1, invalid: unknown constant (theorem, not opaque) |
-| `bad/other/opaque-unread-arg.ndjson` | type mismatch in `bad`, `o 1 2` vs `o 1 3` | 2, unsupported: inductive semantics (`Eq`, line 60) |
-| `bad/other/opaque-unread-arg-def.ndjson` | type mismatch in `bad_def`, `f x y` vs `f x z` | 2, unsupported: inductive semantics (`Nat`, line 51) |
+| `bad/other/opaque-unread-arg.ndjson` | type mismatch in `bad`, `o 1 2` vs `o 1 3` | 2, unsupported: structure shape (`Eq`, line 60) |
+| `bad/other/opaque-unread-arg-def.ndjson` | type mismatch in `bad_def`, `f x y` vs `f x z` | 2, unsupported: group size (`Nat`, line 51) |
 
 Both unread cases compare well-typed applications with different arguments;
 neither reaches the opaque declaration in leanfish. The local `scripts/check-arena.py`
-comparison against `7a013c839447beb596f80df88437d1ad099d280f` is unchanged:
-31/258 valid accepted, 42/235 invalid rejected, 420 declined. Zero gains,
-losses, wrong decisions or errors on these 493 inputs. This is internal rule
+comparison against `f95da56cb891e13eedb0128c895e811a95b1e4a8` is unchanged:
+32/258 valid accepted, 42/235 invalid rejected, 419 declined. Both binaries
+accept `good/renovation/066_PBox.ndjson`. Zero gains, losses, wrong decisions
+or errors on these 493 inputs. This is internal rule
 progress, not an independent result. Nine omitted cases are unmeasured.
 Require separate revision-pinned operator comparisons on the published integrated
 revision for cb9adefe and full Mathlib, plus CI and independent review.
