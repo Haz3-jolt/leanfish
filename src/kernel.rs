@@ -4,7 +4,9 @@ use crate::level::{LevelId, Scope};
 use crate::term::{Arena, Expr, ExprId, Theorem};
 use lets::Lets;
 
+mod definition;
 mod lets;
+pub use definition::check_definition;
 
 const PREFIX_LIMIT: usize = 1024;
 
@@ -151,7 +153,7 @@ pub fn check_theorem(
     }
     let mut context = local.unwrap_or_else(|| cache.replay(prefix));
     let expected = check_prop(arena, ty, &mut context, &mut scope)?;
-    if infer(arena, value, context, &mut scope)? != expected {
+    if infer::<false>(arena, value, context, &mut scope)? != expected {
         return Err(Invalid("proof type mismatch"));
     }
     Ok(())
@@ -302,7 +304,7 @@ fn check_prop(
     }
 }
 
-fn infer(
+fn infer<const PRODUCT_VALUES: bool>(
     arena: &Arena,
     value: ExprId,
     mut context: LocalContext,
@@ -331,6 +333,10 @@ fn infer(
             }
             Expr::Let { .. } => return Err(Unsupported("unreduced let")),
             Expr::BVar(index) => vec![infer_variable(&context, index)?],
+            Expr::Pi { .. } if PRODUCT_VALUES => {
+                let sort = definition::product_sort(arena, expr, &mut context, &mut lets, scope)?;
+                vec![BinderType::Sort(sort)]
+            }
             Expr::Pi { .. } => return Err(Unsupported("product as a term")),
             Expr::Sort(level) => vec![BinderType::Sort(scope.sort_type(level)?)],
         };
@@ -462,9 +468,12 @@ mod tests {
         let arena = &terms.arena;
         let mut scope = Scope::new(&arena.levels, &[]).unwrap();
         let sort = BinderType::Sort(scope.sort(level).unwrap());
-        assert_eq!(infer(arena, alias, vec![], &mut scope), Ok(vec![sort]));
         assert_eq!(
-            infer(arena, dependent, vec![], &mut scope),
+            infer::<true>(arena, alias, vec![], &mut scope),
+            Ok(vec![sort])
+        );
+        assert_eq!(
+            infer::<true>(arena, dependent, vec![], &mut scope),
             Ok(vec![BinderType::Sort(0); 2])
         );
         assert_eq!(
@@ -498,7 +507,8 @@ mod tests {
                     });
                     let arena = &terms.arena;
                     let mut scope = Scope::new(&arena.levels, &[]).unwrap();
-                    let mut check = |id| infer(arena, id, vec![BinderType::Sort(0); 2], &mut scope);
+                    let mut check =
+                        |id| infer::<false>(arena, id, vec![BinderType::Sort(0); 2], &mut scope);
                     let result = check(binding);
                     assert_eq!(result.is_ok(), argument < 2 && index < depth + 3);
                     assert_eq!(result.ok(), check(applied).ok());
@@ -702,7 +712,7 @@ mod tests {
     fn separate(arena: &Arena, theorem: &Theorem) -> Result<(), CheckError> {
         let mut scope = Scope::new(&arena.levels, &theorem.params)?;
         let expected = check_prop(arena, theorem.ty, &mut LocalContext::new(), &mut scope)?;
-        if infer(arena, theorem.value, LocalContext::new(), &mut scope)? != expected {
+        if infer::<false>(arena, theorem.value, LocalContext::new(), &mut scope)? != expected {
             return Err(Invalid("proof type mismatch"));
         }
         Ok(())

@@ -2,8 +2,9 @@
 
 **Target, not a proved theorem:** exit 0 implies a completely decoded stream
 and a derivation for every declaration, in its actual context, with no imported
-axioms. Only the bounded lookup, application, level, prefix, let and
-inductive telescope lemmas described here are machine-checked.
+axioms. Only the bounded lookup, application, level, prefix and let lemmas below,
+the [definition lemmas](definitions.md) and the [inductive telescope
+lemma](inductives.md) are machine-checked.
 The rest of this document describes the implementation and its test obligations.
 
 ## From bytes to declarations
@@ -18,7 +19,7 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    It accepts a complete final JSON object without a trailing newline. Only a
    zero-byte read yields `None`; blank lines, broken JSON, extra values and
    read errors are malformed. `incremental_shared_decode` withholds the next
-   line and even EOF; `read_error_after_valid` injects an error after a proof.
+   line and even EOF; `read_error_after_valid` injects an error after each kind of declaration.
 2. `Line` and `Object` require the supported object shapes, not positional
    arrays, with no duplicate, missing or extra fields. The first and only
    `meta` header must contain `format.version` equal to `3.2.0`, string
@@ -43,12 +44,12 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    is supported. `bvar` stores a relative index, not
    a typing judgment. Even unused nodes must decode; open syntax need not be
    closed in isolation. Each use must be checked in its context, including
-   the exact prefix match described below.
-5. For `thm`, the name is non-anonymous, `type` and `value` already exist,
+   the exact prefix match described below for theorems only.
+5. For `thm` and `def`, the name is non-anonymous, `type` and `value` already exist,
    `levelParams` lists distinct non-anonymous names and `all` contains
-   exactly the theorem's own name.
+   exactly the declaration's own name.
    `check_export` tracks canonical declaration names and rejects repeats.
-   It calls `check_theorem` on every theorem before proceeding. Metadata,
+   It inserts a name only after `check_theorem` or `check_definition` succeeds. Metadata,
    names and expressions never count as declarations. Success requires clean
    EOF and a nonempty declaration set. Any error propagates immediately;
    there is no second route to exit 0. Tests include multiple theorems, an
@@ -57,7 +58,7 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
 
 ## Universes in `src/level.rs`
 
-Each theorem has a fresh `Scope`. Formal parameters are simultaneously
+Each declaration has a fresh `Scope`. Formal parameters are simultaneously
 substituted by distinct symbolic variables in declaration order. The general
 substitution takes exactly one normal form per formal; actual arguments are
 not recursively resubstituted. Instantiation with composite arguments is
@@ -80,7 +81,7 @@ in its guard. Thus activation and positive value coincide.
   No finite sampling is used for acceptance. For necessity, activate just
   the tested guard: a constant must be covered with all active variables at
   one; a variable must be covered as it grows arbitrarily above the others.
-- Intern equal forms as one sort identifier within this theorem; zero is
+- Intern equal forms as one sort identifier within this declaration; zero is
   reserved for `Prop`. This identifier is **not** a numeric universe height.
   More than 64 formal parameters, checked offset overflow or exhaustion of
   4,000,000 work units (one plus current atom count per insertion attempt
@@ -154,6 +155,9 @@ already been removed from it. No let enters the ordinary context or prefix
 cache. A shared let domain ends the paired walk. Domain-local bindings end
 before the body; an application restores the enclosing stack before its
 argument and uses the reduced argument for dependent substitution.
+Definitions reduce the declared type and infer the value with separate let
+stacks. A product in the value is checked at its reduced head with the
+enclosing bindings, not by restarting at the root of the value.
 
 `let_sort_and_dependent_identity` checks the three tutorial judgments:
 `let X : Type := Prop; X` has type `Type`, `let X : Type := Prop; fun y : X => y`
@@ -161,6 +165,8 @@ has type `Prop → Prop`, and the former let reduces to `Prop` in a type.
 `let_matches_lambda_application` compares variable lets with explicit lambda
 applications under up to five binders. `tests/cli/lets.rs` exercises theorem
 uses and invalid companions, including unused values and trailing input.
+`tests/cli/definitions.rs` pairs the three judgments with invalid definitions
+and checks a product under a let against both the right and wrong universe.
 
 AC-1: Require the paired positive and negative stdin checks, differential
 tests and implementation proofs. Test: `cargo test --locked --workspace && bash scripts/check-proof.sh`
@@ -253,13 +259,14 @@ bash scripts/check-proof.sh
 cargo test --locked lookup_lifts_dependent_binder
 ```
 
-The script checks the Kani version and runs harnesses sequentially on
-`src/export/inductive/arity.rs`, `src/context.rs`, `src/level/atom.rs` and the library via `cargo kani`
+The script checks the Kani version and runs ten harnesses sequentially
+on inductive arity, context, level atoms and the library via `cargo kani`
 (4 GiB virtual memory per process, GNU `timeout` at 120 s
 per harness). Only the harnesses and arbitrary input generator need `cfg(kani)`;
 they call production code. Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
-failed checks and four satisfied covers per context and kernel harness,
-three for levels and two for telescope arity.
+failed checks and four satisfied covers per context, prefix and let harness,
+three each for `guarded_level_rules` and `complete_signature`, and two each
+for `counts_leading_products` and `product_universes`.
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
@@ -343,14 +350,14 @@ optimized machine code. The application lemma assumes supplied type vectors
 and a supplied variable index; it does not establish that inference computes
 these correctly. Larger lengths, context construction, decoding, arena IDs,
 declaration handling, formation, inference frames, vector truncation and the
-final comparison are not verified. We rely on the stated rules matching Lean,
+theorem comparison are not verified. We rely on the stated rules matching Lean,
 Rust and its standard library, Serde/JSON, compilation, OS I/O, hardware and
 sufficient memory. No consistency, resource bound or full Lean result follows.
 
 Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
-mutual groups, product domains, axioms, definitions, opaque declarations,
-quotients, inductives, recursors, applications in types, products as terms,
+mutual groups, product domains, axioms, unsafe or partial definitions, opaque declarations,
+quotients, inductives, recursors, applications in types, products as theorem terms,
 computed types as `Sort` arguments, constants, lets outside the fragment above, projections,
 literals and expression metadata. Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the
@@ -410,32 +417,35 @@ checks moved the first blocker from a universe parameter on line 4 to the
 constant `Zero.{u}` on line 12, before the first inductive on line 81.
 This is prerequisite progress, not a new completed proof.
 
-### Local let prerequisite (LEAN-20)
+### Local let replay (LEAN-20)
 
-Against `a27137ea` on `cb9adefe`, the three valid tutorials now reach the
-safe `def` declaration, which this base cannot check. Decoding a let before
-declining a definition does **not** verify its type. `014_selfProof` still
-declines at `const`, not a correct rejection. The local comparison retained
-8 bad rejections, 0 good acceptances and 485 declines. The published revision
-needs independent paired measurement, with full Mathlib separately.
-
-For this base and prerequisite head, use the paired replay variables above:
+With standalone definitions on `f12a9b2ba103` as `BASE`, adding checked lets
+changes only three verdicts on `cb9adefe`: the following valid definitions
+move from expression declines to acceptance. Valid accepts rise from 28 to
+31 of 258, invalid rejections stay at 19 of 235 and declines fall from 446
+to 443. There were no wrong or lost decisions or errors. `014_selfProof`
+still declines at `const`, not a correct rejection. Independent paired
+measurement and full Mathlib are separate operator checks.
 
 ```sh
 set -euo pipefail
-let_prerequisite_replay() {
+let_replay() {
     python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD"
     for case in 033_letType 034_letTypeDep 035_letRed; do
         status=0
-        reason=$(tar xOzf "$ARCHIVE" "good/tutorial/$case.ndjson" | "$HEAD" 2>&1) || status=$?
-        [[ $status == 2 && $reason == 'unsupported: declaration' ]]
+        reason=$(tar xOzf "$ARCHIVE" "good/tutorial/$case.ndjson" | "$BASE" 2>&1) || status=$?
+        [[ $status == 2 && $reason == 'unsupported: expression' ]]
+        tar xOzf "$ARCHIVE" "good/tutorial/$case.ndjson" | "$HEAD"
     done
+    status=0
+    tar xOzf "$ARCHIVE" bad/tutorial/014_selfProof.ndjson | "$HEAD" || status=$?
+    [[ $status == 1 || $status == 2 ]]
 }
-let_prerequisite_replay
+let_replay
 ```
 
-AC-2: Require the three next blockers above and no lost or incorrect decisions
-or errors in the paired suite. Test: `let_prerequisite_replay`
+AC-2: Require all three acceptances, no acceptance of the negative control,
+and no lost or incorrect decisions or errors in the paired suite. Test: `let_replay`
 
 ## Release stdin: dependent application
 

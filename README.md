@@ -10,8 +10,9 @@ It supports universe-polymorphic theorems with `Sort` levels built from
 zero, parameters, successor, `max` and `imax`, dependent products with simple
 domains, annotated lambdas, bound variables, ordinary lets binding sorts or
 variables, and restricted dependent application.
-The conclusion must be a proposition. Global constant references and Mathlib
-remain unsupported.
+Theorem conclusions must be propositions. [Standalone definitions](docs/definitions.md)
+can also have non-propositional types, for example `def propAtType : Type := Prop`.
+Global constant references and Mathlib remain unsupported.
 
 From the repository root on x86-64 Linux, use Rust 1.100.0 with Cargo,
 rustfmt and Clippy, Bash and the default Cargo target directory:
@@ -25,7 +26,8 @@ cargo test --locked
 bash scripts/check-release.sh target/release/leanfish
 ```
 
-Exit 0 is silent and requires at least one theorem and clean EOF. Exit 1
+Exit 0 is silent and requires at least one checked theorem or definition,
+validation of every record and clean EOF. Exit 1
 reports `malformed:` (including read failures) or `invalid:` on stderr.
 Exit 2 reports `unsupported:`. The release script repeats the stdin integration
 suite against the supplied executable with its environment cleared and `PATH`
@@ -33,8 +35,9 @@ empty. No Lean installation, solver or external verdict is used by the checker.
 See [fixture provenance](tests/fixtures/README.md) for optional regeneration.
 
 The machine-checked results cover **bounded context lookup, lifting, argument
-type comparison, codomain substitution, let binding and substitution, and
-guarded level operations**. For the separate proof check,
+type comparison, codomain substitution, let binding and substitution, guarded
+level operations, definition signature comparison and product universe folding**.
+For the separate proof check,
 with rustup, GNU `timeout` and Cargo's bin directory on `PATH`:
 
 ```sh

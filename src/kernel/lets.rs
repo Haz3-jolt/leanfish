@@ -23,10 +23,21 @@ impl Lets {
         context: &[BinderType],
         scope: &mut Scope,
     ) -> Result<BinderType, CheckError> {
-        let saved = self.len();
-        let expr = self.head(arena, id, context, scope)?;
-        self.truncate(saved);
+        let expr = self.domain_head(arena, id, context, scope)?;
         check_domain(context, &expr, |level| scope.sort(level))
+    }
+
+    pub(super) fn domain_head(
+        &mut self,
+        arena: &Arena,
+        id: ExprId,
+        context: &[BinderType],
+        scope: &mut Scope,
+    ) -> Result<Expr, CheckError> {
+        let saved = self.len();
+        let expr = self.head(arena, id, context, scope);
+        self.truncate(saved);
+        expr
     }
 
     pub(super) fn head(

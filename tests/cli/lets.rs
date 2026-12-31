@@ -1,6 +1,6 @@
 use super::*;
 
-fn binding(index: u32, ty: u32, value: u32, body: u32) -> Value {
+pub(super) fn binding(index: u32, ty: u32, value: u32, body: u32) -> Value {
     json!({"ie":index,"letE":{"name":2,"nondep":false,"type":ty,"value":value,"body":body}})
 }
 
