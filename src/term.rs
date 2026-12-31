@@ -7,6 +7,12 @@ pub struct NameId(pub u32);
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ExprId(u32);
 
+impl ExprId {
+    pub fn index(self) -> u32 {
+        self.0
+    }
+}
+
 #[cfg(kani)]
 pub(crate) fn model_expr_id(index: u32) -> ExprId {
     ExprId(index)
@@ -55,10 +61,7 @@ pub struct Signature {
 pub enum Recursor {
     Structure(StructureRecursor),
     Direct,
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "enumeration export is not yet supported")
-    )]
+    Indexed(crate::indexed::Eliminator),
     Enumeration(EnumerationRecursor),
 }
 
@@ -82,6 +85,14 @@ pub struct Arena {
 }
 
 impl Arena {
+    #[cfg(kani)]
+    pub(crate) fn model(expressions: Vec<Expr>) -> Self {
+        Self {
+            expressions,
+            levels: Levels::default(),
+        }
+    }
+
     pub fn check_next(&self, index: u32) -> Result<(), CheckError> {
         if index as usize != self.expressions.len() {
             return Err(CheckError::Malformed("nonconsecutive expression index"));

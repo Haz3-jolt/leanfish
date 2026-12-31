@@ -14,6 +14,19 @@ fn capture_changes_the_goal() {
 }
 
 #[test]
+fn enumeration_preserves_pending_beta_and_annotation() {
+    let stream = concat!(
+        include_str!("../fixtures/enumeration.ndjson"),
+        include_str!("../fixtures/beta-enumeration.ndjson")
+    );
+    verdict(stream, "");
+    let off = stream.replace(r#""fn":27,"arg":3"#, r#""fn":27,"arg":2"#);
+    assert!(verdict(&off, "invalid").contains("definition type mismatch"));
+    let partial = stream.replace(r#""fn":29,"arg":28"#, r#""fn":29,"arg":27"#);
+    assert!(verdict(&partial, "unsupported").contains("partial enumeration recursor"));
+}
+
+#[test]
 fn computed_arrow_lifts_both_endpoints() {
     for (result, category) in [(7, ""), (2, "invalid")] {
         let stream = append(

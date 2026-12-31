@@ -1,0 +1,12 @@
+{"in":6,"str":{"pre":0,"str":"forwardSwitch"}}
+{"ie":22,"const":{"name":4,"us":[2]}}
+{"ie":23,"app":{"fn":22,"arg":7}}
+{"ie":24,"bvar":2}
+{"ie":25,"app":{"fn":23,"arg":24}}
+{"ie":26,"app":{"fn":25,"arg":6}}
+{"ie":27,"app":{"fn":26,"arg":5}}
+{"ie":28,"lam":{"binderInfo":"default","name":0,"type":1,"body":27}}
+{"ie":29,"lam":{"binderInfo":"default","name":0,"type":9,"body":28}}
+{"ie":30,"lam":{"binderInfo":"default","name":0,"type":8,"body":29}}
+{"ie":31,"lam":{"binderInfo":"default","name":0,"type":11,"body":30}}
+{"def":{"all":[6],"hints":"opaque","levelParams":[5],"name":6,"safety":"safe","type":15,"value":31}}

@@ -12,6 +12,9 @@ pub(super) fn check_definition(
     simple: &mut Simple,
 ) -> Result<(), CheckError> {
     let mut scope = Scope::new(&arena.levels, &declaration.params)?;
+    if super::enumeration::forwards(arena, declaration, simple.declarations) {
+        return Ok(());
+    }
     let declared = signature(arena, declaration.ty, &mut scope, simple)?;
     let inferred = infer::<true>(
         arena,

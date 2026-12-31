@@ -53,11 +53,10 @@ replacement, sort and arrow insertion and overflow. Unwind bound 6. This does no
 establish the spine invariant for the entire traversal or prove general
 definitional equality.
 
-R-833 ran `bash scripts/test-kani-setup.sh` on the integrated checkout.
-All 30 harnesses passed with 101/101 covers, including six for
-`application_and_substitution`, eight per head step and five across
-`strictly_positive_function_fields` and `occurrence::higher_order_ih_preserves_bindings`.
-The pending-frame budget check is a Rust regression test, not a Kani claim.
+R-933 ran `bash scripts/test-kani-setup.sh` on the integrated checkout.
+`application_and_substitution` passed with six covers and each head step
+passed with eight. Pending-frame budgeting and preservation of outer frames
+during enumeration reduction are Rust regression tests, not Kani claims.
 
 ## Release stdin
 
@@ -67,10 +66,10 @@ hypothesis. Changing both hypothesis annotations from `P` to `Q` would pass
 if substitution captured the first argument. Put the [pinned Lean
 v4.38.0-rc1](../tests/fixtures/README.md) toolchain's `bin` on `PATH`.
 The replay checks the revision of `lean` beside `leanchecker-paranoid`.
-Set `BASE` to a locked release executable from `b37515c42d91`.
+Set `BASE` to a locked release executable from `69dfb2566ac5`.
 
 ```sh
-git merge-base --is-ancestor b37515c42d91 HEAD || exit 1
+git merge-base --is-ancestor 69dfb2566ac5 HEAD || exit 1
 cargo build --release --locked
 HEAD_BIN=${CARGO_TARGET_DIR:-target}/release/leanfish
 ARCHIVE=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
@@ -78,8 +77,7 @@ bash scripts/check-beta.sh "$HEAD_BIN" "$ARCHIVE"
 python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD_BIN"
 ```
 
-R-833 compared that base with the provider merge `491e1c192285`
-(`6195277f9bff` plus `b37515c42d91`) including the pending-frame fix.
+R-933 compared that base with its merge into `71dacf56d88d`.
 The reference is Lean `4b0b4e960f45`.
 Exit 0 accepts, 1 rejects and 2 declines.
 
@@ -87,12 +85,23 @@ Exit 0 accepts, 1 rejects and 2 declines.
 | --- | ---: | ---: | ---: | --- |
 | Isolated `beta.ndjson` | 0 | 2 | 0 | Checked proof of `P` |
 | Capture mutation | 1 | 2 | 1 | Proof of `Q` does not prove `P` |
+| `Switch.on` in a beta annotation | 0 | 2 | 0 | Selected `Q` |
+| `Switch.off` mutation | 1 | 2 | 1 | Selected `P` instead of `Q` |
 | Computed `unpack` branch annotation | 0 | 2 | 0 | Checked branch and payload |
 | Value instead of type in annotation | 1 | 2 | 1 | Argument type mismatch |
 | `006_betaReduction` | 0 | 2 | 2 | Definition result `ie=10` |
 | `007_betaReduction2` | 0 | 2 | 2 | Definition result `ie=10` |
 | `008_forallSortWhnf` | 0 | 2 | 2 | Product domain `ie=11` |
 | `009_forallSortBad` | 1 | 2 | 2 | Product domain `ie=11` |
+
+`enumeration_preserves_pending_beta_and_annotation` appends the synthetic
+`beta-enumeration.ndjson` suffix to `enumeration.ndjson`. The definition
+expects `∀ P Q : Prop, Q → Q`. Its last lambda binds a proof of
+`(fun X : Prop => X) (Switch.rec (fun _ => Prop) P Q Switch.on)` and returns it.
+Enumeration reduction must leave both the pending beta application and the
+annotation frame intact. Removing the major premise declines rather than
+consuming a surrounding frame. Neither parent decides the on/off pair:
+`71dacf56d88d` declines the group size and the base declines the annotation.
 
 Both builds check the tutorial prefixes up to the last declaration, then
 decline `application in a type`. The applications require unfolding checked
@@ -105,20 +114,17 @@ agree on arrow capture and unused neutral proof arguments (0/1 each). A
 constant applied in a goal requires unfolding (Lean 0, merge 2); both reject
 its ill-typed operand mutation.
 
-The local cb9adefe pair had 33/258 valid accepts, 44/235 invalid rejections
-(23 malformed, 21 invalid) and 416 declines on each build. All 493 outcomes
-matched: zero gains, losses, wrong decisions or errors. Both builds and Lean
-accept `renovation/066_PBox` and `tutorial/044_natDef` and reject tutorials
-116 and 117. Lean rejects the recursive occurrences, whereas both release
-builds reject inconsistent recursor parameters. `05c0b6332cd0` declined
-044, 116 and 117 at group size.
-The [direct recursion checks](recursive.md) from the base recover all three;
-they are not beta gains.
+The local cb9adefe pair had 43/258 valid accepts, 57/235 invalid rejections
+(28 malformed, 29 invalid) and 393 declines on each build. All 493 decisions
+matched: zero gains, losses, wrong decisions or errors. Only tutorials
+099 and 100 changed decline reason, from `application in a type` to
+`computed type argument`. Relative to `71dacf56d88d`, the merge restores
+10 accepts and 13 rejections previously blocked at group size or structure
+shape. These recoveries are already present on the pinned base.
 This sample excludes nine large valid cases and full Mathlib.
-Per P-5258, retain HOLD for independent paired cb9adefe and full Mathlib
+Per P-6049, retain HOLD for independent paired cb9adefe and full Mathlib
 measurements, CI and independent review on the same published revision.
-The comparison of `6195277f9bff` against `b37515c42d91` predates integration
-and does not satisfy those gates.
+The local comparison uses the pinned merge parent, not the later `26a35317856e`.
 
 AC-1: Check capture, typed unused operands, scope, computed annotations,
 arguments and termination. Tests: `cargo test --locked --test cli beta::`

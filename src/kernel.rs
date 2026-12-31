@@ -7,6 +7,7 @@ use beta::{Budget, Inferred};
 
 mod beta;
 mod definition;
+mod enumeration;
 #[cfg(any(test, kani))]
 mod eta;
 mod product;
@@ -174,6 +175,10 @@ pub(super) fn check_declaration(
 ) -> Result<(), CheckError> {
     let mut simple = Simple::new(declarations, allows_scoped_products);
     let theorem = matches!(judgment, Judgment::Theorem(_));
+    if !theorem && let Some(result) = crate::indexed::computation(arena, declaration, declarations)
+    {
+        return result;
+    }
     let result = match judgment {
         Judgment::Theorem(cache) => check_simple(arena, declaration, &mut simple, cache),
         Judgment::Definition => definition::check_definition(arena, declaration, &mut simple),
@@ -464,6 +469,13 @@ fn expand_result(ty: &mut Vec<BinderType>) -> Result<(), CheckError> {
     Ok(())
 }
 
+enum Frame {
+    Annotation(ExprId),
+    Lambda,
+    Function(ExprId),
+    Argument(Inferred),
+}
+
 fn infer<const DEFINITION: bool>(
     arena: &Arena,
     mut value: ExprId,
@@ -471,12 +483,6 @@ fn infer<const DEFINITION: bool>(
     scope: &mut Scope,
     simple: &mut Simple,
 ) -> Result<Inferred, CheckError> {
-    enum Frame {
-        Annotation(ExprId),
-        Lambda,
-        Function(ExprId),
-        Argument(Inferred),
-    }
     let mut pending = Vec::new();
     'visit: loop {
         let mut inferred = match *arena.get(value) {
@@ -533,12 +539,24 @@ fn infer<const DEFINITION: bool>(
                             [next()?, next()?, next()?, next()?],
                         )?]
                     }
+                    Some(Recursor::Enumeration(recursor)) => {
+                        if levels.len() != decl.params.len() {
+                            return Err(Invalid("universe arity mismatch"));
+                        }
+                        value = enumeration::reduce(
+                            arena,
+                            context,
+                            scope,
+                            recursor,
+                            levels,
+                            &mut pending,
+                        )?;
+                        continue;
+                    }
                     Some(Recursor::Direct) => {
                         return Err(Unsupported("direct recursion elimination"));
                     }
-                    Some(Recursor::Enumeration(_)) => {
-                        return Err(Unsupported("enumeration recursor"));
-                    }
+                    Some(Recursor::Indexed(_)) => return Err(Unsupported("indexed recursor")),
                     None => {
                         let mut signature =
                             scope.with_arguments(&decl.params, levels, |instance| {
@@ -660,7 +678,10 @@ mod tests {
                 family,
                 constructors: constructors.into_boxed_slice(),
             });
-            assert_eq!(check(enumeration), Err(Unsupported("enumeration recursor")));
+            assert_eq!(
+                check(enumeration),
+                Err(Unsupported("partial enumeration recursor"))
+            );
         }
     }
 
