@@ -176,6 +176,13 @@ fn validate_indexed_application_shape_and_scope() {
 
 #[test]
 fn decline_unresolved_indexed_prerequisites() {
+    const LIMIT: usize = 1 << 20;
+    let split_utf8 = " ".repeat(LIMIT - CARRY.find('α').unwrap()) + CARRY;
+    assert_eq!(
+        validate(split_utf8.as_bytes()).unwrap_err(),
+        Unsupported("probe size")
+    );
+    assert_eq!(validate(&[0xff][..]).unwrap_err(), Malformed("stdin"));
     for input in [
         variant(true, &[(25, 7)]),
         change(SHIFT, 7, "/app/arg", json!(1)),

@@ -12,14 +12,15 @@ type Result<T> = std::result::Result<T, CheckError>;
 
 pub fn validate(input: impl Read) -> Result<Vec<ConstructorEvidence>> {
     const LIMIT: u64 = 1 << 20;
-    let mut data = String::new();
+    let mut data = Vec::new();
     input
         .take(LIMIT + 1)
-        .read_to_string(&mut data)
+        .read_to_end(&mut data)
         .map_err(|_| Malformed("stdin"))?;
     if data.len() as u64 > LIMIT {
         return Err(Unsupported("probe size"));
     }
+    let data = std::str::from_utf8(&data).map_err(|_| Malformed("stdin"))?;
     let mut tables = Tables::default();
     let mut lines = data.lines().peekable();
     let parse =

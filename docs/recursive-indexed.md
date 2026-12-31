@@ -9,8 +9,9 @@ malformed input or a rule violation; exit 2 declines an unresolved prerequisite.
 ## Rule and limits
 
 * One final safe, monomorphic, non-nested family in `Prop` or `Type`, format
-  3.2.0, input at most 1 MiB. Check 0–2 parameters, 1–2 indices, 1–8 listed
-  constructors and 0–8 fields per constructor. Check the family telescope,
+  3.2.0, input at most 1 MiB. Decline oversized input before decoding UTF-8,
+  even if the read limit splits a character. Check 0–2 parameters, 1–2 indices,
+  1–8 listed constructors and 0–8 fields per constructor. Check the family telescope,
   constructor ownership, parameter domains and field domains before using them.
   Ordinary domains are `Prop`, `Type` or a local previously bound at one of
   those sorts. Decline `Type` fields in a `Type` family. Other field types
@@ -54,8 +55,8 @@ byte-for-byte with `recursive-indexed.ndjson` and `recursive-indexed-dependent.n
 with one altered application or change `Carry α β y` to `Carry α α y` for
 `y : β`, preserving backward edges, arity and the original recursor. Each
 case goes unchanged to `leanchecker --from-export /dev/stdin`,
-the isolated probe and release `leanfish`. Observed on base `e795b0b` plus
-this change: **every release run exited 2, `unsupported: expression`**.
+the isolated probe and release `leanfish`. On the refreshed worktree described
+below, **every release run exited 2, `unsupported: expression`**.
 
 | Input | Lean kernel | Constructor probe |
 | --- | --- | --- |
@@ -105,11 +106,19 @@ checked group registration (LEAN-15) and verification of indexed motives,
 minors, elimination restrictions and computation rules. Do not register this
 evidence in place of those checks.
 
+The provider merged `8dbedd9c043f664f938124f93e33b2882ec64991` into
+`5fdc700290822559cd7d898b8b26cc24724c5797` as
+`bd51865edb9fe666f3e3ca8c0843f8aa3ca18583`, retaining the typed eta proofs
+and isolated Kani setup. R-367 applied the byte-limit fix on that merge.
 Local `python3 scripts/check-arena.py "$archive" "$BASE" "$HEAD"` compared
-locked release builds of `e795b0b76a86e5c01349cb16c65ff8b1dc1d6fcd` and
-this worktree. The binaries were identical. All 493 public verdicts and first
-blockers were unchanged: 28 good accepted, 15 bad invalid, 4 bad malformed,
+locked release builds of `8dbedd9c` and this corrected worktree. The binaries
+were identical. All 493 public verdicts and first blockers were unchanged:
+28 good accepted, 15 bad invalid, 4 bad malformed,
 230 good and 216 bad unsupported. **Zero fully checked gains**, wrong decisions,
 losses or execution errors. The isolated successes do not count as gains.
-Independent paired cb9adefe and full Mathlib results for the published
-integrated SHA, CI and review remain required; refresh them if that SHA moves.
+
+The earlier independent comparison (P-1560) used `5fdc7002`, not the corrected
+head. Its unchanged Mathlib decline is historical only. P-1753 requests paired
+cb9adefe and full Mathlib results for the provider's **post-fix snapshot**.
+Record both full SHAs and transitions on the LEAN-47 board. CI and independent
+review must also pass on that snapshot; refresh and replay if the base moves.
