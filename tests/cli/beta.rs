@@ -14,6 +14,71 @@ fn capture_changes_the_goal() {
 }
 
 #[test]
+fn computed_arrow_lifts_both_endpoints() {
+    for (result, category) in [(7, ""), (2, "invalid")] {
+        let stream = append(
+            primitives(),
+            &[
+                json!({"ie":7,"bvar":2}),
+                binder(8, "forallE", 2, result),
+                binder(9, "lam", 0, 2),
+                binder(10, "lam", 0, 9),
+                app(11, 10, 8),
+                app(12, 11, 1),
+                binder(13, "forallE", 0, 12),
+                binder(14, "forallE", 0, 13),
+                binder(15, "lam", 2, 1),
+                binder(16, "lam", 0, 15),
+                binder(17, "lam", 0, 16),
+                theorem(1, 14, 17),
+            ],
+        );
+        verdict(&stream, category);
+    }
+}
+
+#[test]
+fn constant_application_has_no_beta_body() {
+    for (argument, category) in [(2, "unsupported"), (1, "invalid")] {
+        let stream = append(
+            primitives(),
+            &[
+                binder(7, "forallE", 0, 0),
+                binder(8, "lam", 0, 1),
+                definitions::definition(1, 7, 8),
+                json!({"ie":9,"const":{"name":1,"us":[]}}),
+                app(10, 9, argument),
+                binder(11, "forallE", 1, 10),
+                binder(12, "forallE", 0, 11),
+                theorem(3, 12, 6),
+            ],
+        );
+        verdict(&stream, category);
+    }
+}
+
+#[test]
+fn unused_neutral_proof_needs_only_its_type() {
+    for (argument, category) in [(1, ""), (2, "invalid")] {
+        let stream = append(
+            IDENTITY,
+            &[
+                json!({"ie":7,"const":{"name":1,"us":[]}}),
+                app(8, 7, 2),
+                app(9, 8, argument),
+                json!({"ie":10,"bvar":2}),
+                binder(11, "lam", 2, 10),
+                app(12, 11, 9),
+                binder(13, "forallE", 1, 12),
+                binder(14, "forallE", 0, 13),
+                theorem(3, 14, 6),
+            ],
+        );
+        verdict(&stream, category);
+    }
+}
+
+#[test]
 fn unused_operands_still_require_typing() {
     for (argument, category, reason) in [
         (2, "", ""),

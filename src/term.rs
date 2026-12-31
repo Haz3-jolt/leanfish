@@ -7,13 +7,32 @@ pub struct NameId(pub u32);
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ExprId(u32);
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg(kani)]
+pub(crate) fn model_expr_id(index: u32) -> ExprId {
+    ExprId(index)
+}
+
+#[cfg_attr(test, derive(Clone))]
+#[derive(Debug, Eq, PartialEq)]
 pub enum Expr {
     Sort(LevelId),
     BVar(usize),
-    Pi { domain: ExprId, body: ExprId },
-    Lam { domain: ExprId, body: ExprId },
-    App { function: ExprId, argument: ExprId },
+    Const {
+        name: NameId,
+        levels: Box<[LevelId]>,
+    },
+    Pi {
+        domain: ExprId,
+        body: ExprId,
+    },
+    Lam {
+        domain: ExprId,
+        body: ExprId,
+    },
+    App {
+        function: ExprId,
+        argument: ExprId,
+    },
 }
 
 #[derive(Debug, Eq, PartialEq)]

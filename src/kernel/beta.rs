@@ -25,26 +25,33 @@ pub(super) struct Inferred {
 impl Inferred {
     pub(super) fn as_type(&self) -> Result<BinderType, CheckError> {
         match self.ty.as_slice() {
-            [BinderType::Sort(_)] => self.body.ok_or(Unsupported("computed product domain")),
+            [BinderType::Sort(_)] => self.body.ok_or(Unsupported("computed type body")),
             _ => Err(Invalid("term used as a type")),
         }
     }
 
     pub(super) fn apply(mut self, argument: Self, budget: &mut Budget) -> Result<Self, CheckError> {
+        use BinderType::{Arrow, Sort};
         budget.spend(self.ty.len())?;
-        if argument.body.is_none()
-            && let [domain] = argument.ty.as_slice()
+        let replacement = argument.body.filter(|_| argument.ty.len() == 1);
+        if replacement.is_none()
+            && let [domain @ Sort(_)] = argument.ty.as_slice()
             && self.ty.last() == Some(domain)
         {
-            return Err(Unsupported("product as a beta argument"));
+            return Err(Unsupported("computed type argument"));
         }
-        let length = apply(&mut self.ty, &argument.ty, argument.body)
+        if matches!(replacement, Some(Arrow(..)))
+            && self.ty.iter().any(|entry| matches!(entry, Arrow(..)))
+        {
+            return Err(Unsupported("nested product substitution"));
+        }
+        let length = apply(&mut self.ty, &argument.ty, replacement)
             .ok_or(Invalid("argument type mismatch"))?;
         if let Some(body) = self.body {
-            self.body = Some(
-                instantiate(body, length - 1, argument.body)
-                    .ok_or(Unsupported("beta index overflow"))?,
-            );
+            self.body = instantiate(body, length - 1, replacement);
+            if self.body.is_none() && replacement.is_some() {
+                return Err(Unsupported("beta body substitution"));
+            }
         }
         self.ty.truncate(length);
         Ok(self)
@@ -55,12 +62,32 @@ impl Inferred {
 #[kani::proof]
 #[kani::unwind(6)]
 fn checked_head_step() {
-    use BinderType::{Sort, Var};
-    let mut source: [BinderType; 4] = kani::any();
-    let actual: [BinderType; 2] = kani::any();
     let length: usize = kani::any();
+    kani::assume(length <= 2);
+    verify_step::<2>(length);
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(6)]
+fn checked_head_step_under_binder() {
+    verify_step::<3>(3);
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(6)]
+fn checked_head_step_under_two_binders() {
+    verify_step::<4>(4);
+}
+
+#[cfg(kani)]
+fn verify_step<const SIZE: usize>(length: usize) {
+    use BinderType::{Arrow, Sort, Var};
+    let mut source: [BinderType; SIZE] = kani::any();
+    let actual: [BinderType; 2] = kani::any();
     let arity: usize = kani::any();
-    kani::assume(length <= source.len() && arity <= actual.len());
+    kani::assume(arity <= actual.len());
     let mut function = Inferred {
         ty: source.to_vec(),
         body: kani::any(),
@@ -72,33 +99,65 @@ fn checked_head_step() {
     function.ty.truncate(length);
     argument.ty.truncate(arity);
     let body = function.body;
-    let replacement = argument.body;
+    let replacement = argument.body.filter(|_| arity == 1);
     let result = function.apply(argument, &mut Budget::new());
-    let Some(replacement) = replacement else {
-        kani::cover!(arity == 1 && length == 2 && actual[0] == source[1]);
+    if arity == 1
+        && length >= 2
+        && actual[0] == source[length - 1]
+        && matches!(actual[0], Sort(_))
+        && replacement.is_none()
+    {
+        kani::cover!(length == SIZE);
         assert!(result.is_err());
         return;
-    };
-    if apply(&mut source[..length], &actual[..arity], Some(replacement)).is_none() {
-        kani::cover!(arity == 1 && length == 2 && actual[0] != source[1]);
+    }
+    if matches!(replacement, Some(Arrow(..)))
+        && source[..length]
+            .iter()
+            .any(|entry| matches!(entry, Arrow(..)))
+    {
+        assert!(result.is_err());
+        return;
+    }
+    if apply(&mut source[..length], &actual[..arity], replacement).is_none() {
+        kani::cover!(arity == 1 && length == SIZE && actual[0] != source[SIZE - 1]);
         assert!(result.is_err());
         return;
     }
     let depth = length - 2;
-    let expected = match body {
-        Some(Var(index)) if index > depth => Some(Var(index - 1)),
-        Some(Var(index)) if index == depth => match replacement {
-            Var(outer) => usize::try_from(outer as u128 + depth as u128).ok().map(Var),
+    let lifted = |index: usize| usize::try_from(index as u128 + depth as u128).ok();
+    let edit = |index: usize| match index.cmp(&depth) {
+        std::cmp::Ordering::Less => Some(Var(index)),
+        std::cmp::Ordering::Greater => Some(Var(index - 1)),
+        std::cmp::Ordering::Equal => match replacement? {
+            Var(outer) => lifted(outer).map(Var),
             Sort(level) => Some(Sort(level)),
+            Arrow(from, to) => Some(Arrow(lifted(from)?, lifted(to)?)),
+        },
+    };
+    let expected = match body {
+        Some(Var(index)) => edit(index),
+        Some(Arrow(from, to)) => match (edit(from), edit(to)) {
+            (Some(Var(left)), Some(Var(right))) => Some(Arrow(left, right)),
+            _ => None,
         },
         other => other,
     };
-    kani::cover!(depth == 2 && body == Some(Var(2)) && expected == Some(Var(3)));
-    kani::cover!(depth == 1 && body == Some(Var(0)) && replacement == Var(usize::MAX));
-    kani::cover!(depth == 0 && body == Some(Var(0)) && replacement == Sort(0));
+    let unused = if depth == 0 { Sort(0) } else { Var(depth - 1) };
+    kani::cover!(body == Some(Var(depth)) && expected == Some(Var(depth + 1)));
+    kani::cover!(body == Some(unused) && replacement == Some(Var(usize::MAX)));
+    kani::cover!(body == Some(Var(depth)) && expected == Some(Arrow(depth, depth + 1)));
+    kani::cover!(body == Some(Var(depth)) && replacement == Some(Sort(0)));
+    kani::cover!(
+        body == Some(Var(depth))
+            && replacement == Some(Var(usize::MAX))
+            && expected.is_none() == (depth > 0)
+    );
     kani::cover!(body.is_none());
-    kani::cover!(body.is_some() && expected.is_none());
-    assert_eq!(result.is_ok(), body.is_none() || expected.is_some());
+    assert_eq!(
+        result.is_ok(),
+        body.is_none() || replacement.is_none() || expected.is_some()
+    );
     if let Ok(reduced) = result {
         assert_eq!(reduced.ty.len(), length - 1);
         let index: usize = kani::any();
