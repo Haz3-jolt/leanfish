@@ -5,6 +5,8 @@ mod context;
 mod export;
 mod kernel;
 mod level;
+#[cfg(test)]
+mod quotient;
 mod term;
 
 #[derive(Debug, PartialEq, Eq)]
