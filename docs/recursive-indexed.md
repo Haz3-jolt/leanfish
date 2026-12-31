@@ -55,8 +55,10 @@ byte-for-byte with `recursive-indexed.ndjson` and `recursive-indexed-dependent.n
 with one altered application or change `Carry α β y` to `Carry α α y` for
 `y : β`, preserving backward edges, arity and the original recursor. Each
 case goes unchanged to `leanchecker --from-export /dev/stdin`,
-the isolated probe and release `leanfish`. On the refreshed worktree described
-below, **every release run exited 2, `unsupported: expression`**.
+the isolated probe and release `leanfish`. With `f95da56` integrated, release
+declines `Shift` and its four mutations on `structure shape`, and `Carry`,
+`dependent-index`, `Stride` and 095–097 on `group size` (exit 2). Only 053
+exits 1, `malformed: inconsistent recursor parameters`.
 
 | Input | Lean kernel | Constructor probe |
 | --- | --- | --- |
@@ -99,12 +101,13 @@ substitution, the entire constructor validator or release soundness.
 
 Reproduce with `cargo build --release --locked` and
 `"${CARGO_TARGET_DIR:-target}/release/leanfish" < tests/fixtures/recursive-indexed.ndjson`.
-The first constant (`ie:3`) hits `Decoder::next_record`'s `OtherExpr` decline
-in `src/export.rs`. Beyond that, the group path checks structure but declines
-inductive semantics. Integration requires scoped constants (LEAN-12), atomic
-checked group registration (LEAN-15) and verification of indexed motives,
-minors, elimination restrictions and computation rules. Do not register this
-evidence in place of those checks.
+Constants now decode. After `check_structure`, LEAN-15's `Inductive::check_semantics`
+in `src/export/structure.rs` requires one constructor and a nonindexed,
+one-field structure with one parameter. `Shift` has one index and three fields;
+`Carry` and `Stride` each have two constructors. Registration still requires
+an indexed group checker verifying motives, minors, elimination restrictions
+and computation rules. Neither the constructor evidence nor the earlier
+metadata rejection of 053 adds a fully checked indexed decision.
 
 ### Paired replay
 

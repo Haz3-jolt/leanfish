@@ -57,11 +57,11 @@ fn variant(field: bool, applications: &[(usize, usize)]) -> String {
     })
 }
 
-fn adverse(case: &str, input: String, reason: &'static str) {
+fn adverse(case: &str, input: String, reason: &'static str, blocker: &'static str) {
     assert_eq!(validate(input.as_bytes()).unwrap_err(), Invalid(reason));
     assert_eq!(
         leanfish::check_export(input.as_bytes()),
-        Err(Unsupported("expression"))
+        Err(Unsupported(blocker))
     );
     if let Some(dir) = std::env::var_os("LEANFISH_INDEXED_CASES") {
         std::fs::write(PathBuf::from(dir).join(case), input).unwrap();
@@ -88,6 +88,7 @@ fn reject_nonuniform_result_parameter() {
         "result-parameter",
         variant(false, &[(5, 4)]),
         "nonuniform parameter",
+        "structure shape",
     );
 }
 
@@ -97,6 +98,7 @@ fn reject_nonuniform_recursive_parameter() {
         "field-parameter",
         variant(true, &[(3, 6), (41, 6)]),
         "nonuniform parameter",
+        "structure shape",
     );
 }
 
@@ -107,6 +109,7 @@ fn reject_recursion_in_result_index() {
         "result-index",
         nested.clone(),
         "recursive occurrence in index",
+        "structure shape",
     );
     let hidden = nested.replace("\"isRec\":true", "\"isRec\":false");
     assert_eq!(
@@ -128,6 +131,7 @@ fn reject_recursion_in_field_index() {
         "field-index",
         variant(true, &[(5, 7)]),
         "recursive occurrence in index",
+        "structure shape",
     );
 }
 
@@ -152,6 +156,7 @@ fn validate_indexed_application_shape_and_scope() {
         "dependent-index",
         change(CARRY, 19, "/app/arg", json!(17)),
         "index type",
+        "group size",
     );
     for (input, reason) in [
         (change(SHIFT, 3, "/const/us", json!([0])), "family universe"),
@@ -207,11 +212,11 @@ fn indexed_validation_is_name_independent() {
 
 #[test]
 fn indexed_release_authorization_boundary() {
-    for input in [SHIFT, CARRY] {
+    for (input, blocker) in [(SHIFT, "structure shape"), (CARRY, "group size")] {
         validate(input.as_bytes()).unwrap();
         assert_eq!(
             leanfish::check_export(input.as_bytes()),
-            Err(Unsupported("expression"))
+            Err(Unsupported(blocker))
         );
     }
 }

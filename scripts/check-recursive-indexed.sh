@@ -32,20 +32,21 @@ compare() {
     local case_name=$1
     expect "$2" "$3" leanchecker --from-export /dev/stdin
     expect "$4" "$5" "$release/examples/recursive_indexed"
-    expect 2 'unsupported: expression' "$release/leanfish"
+    expect "$6" "$7" "$release/leanfish"
 }
 
-for family in Shift Carry Stride; do
-    compare "$family" 0 'accepts the solution' 0 'prerequisite only: indexed constructors'
+compare Shift 0 'accepts the solution' 0 'prerequisite only: indexed constructors' 2 'unsupported: structure shape'
+for family in Carry Stride; do
+    compare "$family" 0 'accepts the solution' 0 'prerequisite only: indexed constructors' 2 'unsupported: group size'
 done
 for case_id in result-parameter field-parameter; do
-    compare "$case_id" 1 'must be applied to the parameters' 1 'invalid: nonuniform parameter'
+    compare "$case_id" 1 'must be applied to the parameters' 1 'invalid: nonuniform parameter' 2 'unsupported: structure shape'
 done
-compare result-index 1 'invalid return type' 1 'invalid: recursive occurrence in index'
-compare field-index 1 'non valid occurrence' 1 'invalid: recursive occurrence in index'
-compare dependent-index 1 'application type mismatch' 1 'invalid: index type'
-compare 053 1 'invalid return type' 1 'invalid: recursive occurrence in index'
-compare 095 0 'accepts the solution' 2 'unsupported: additional records'
+compare result-index 1 'invalid return type' 1 'invalid: recursive occurrence in index' 2 'unsupported: structure shape'
+compare field-index 1 'non valid occurrence' 1 'invalid: recursive occurrence in index' 2 'unsupported: structure shape'
+compare dependent-index 1 'application type mismatch' 1 'invalid: index type' 2 'unsupported: group size'
+compare 053 1 'invalid return type' 1 'invalid: recursive occurrence in index' 1 'malformed: inconsistent recursor parameters'
+compare 095 0 'accepts the solution' 2 'unsupported: additional records' 2 'unsupported: group size'
 for case_id in 096 097; do
-    compare "$case_id" 1 'invalid projection' 2 'unsupported: additional records'
+    compare "$case_id" 1 'invalid projection' 2 'unsupported: additional records' 2 'unsupported: group size'
 done
