@@ -1,6 +1,6 @@
-mod check;
-mod field;
-mod input;
+pub mod check;
+pub mod field;
+pub mod input;
 
 use input::{Record, Tables, keys};
 use leanfish::CheckError::{self, Invalid, Malformed, Unsupported};
@@ -67,7 +67,7 @@ pub fn validate(input: impl Read) -> Result<(usize, usize)> {
 }
 
 #[cfg(not(test))]
-fn main() -> std::process::ExitCode {
+pub fn main() -> std::process::ExitCode {
     use std::io::Write;
     let (reason, code) = match validate(std::io::stdin().lock()) {
         Ok((groups, folds)) => (
