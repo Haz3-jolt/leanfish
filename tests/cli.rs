@@ -2,6 +2,9 @@ use serde_json::{Value, json};
 use std::io::Write;
 use std::process::{Command, Stdio};
 
+#[path = "cli/definitions.rs"]
+mod definitions;
+
 const IDENTITY: &str = include_str!("fixtures/identity.ndjson");
 
 fn verdict(input: &str, category: &str) -> String {
@@ -569,7 +572,7 @@ fn bad_references() {
         ),
         (
             json!({"def":{"name":2,"levelParams":[3],"type":4,"value":6,
-                          "hints":"abbrev","safety":"safe","all":[2]}}),
+                          "hints":"abbrev","safety":"unsafe","all":[2]}}),
             &[
                 "/def/name",
                 "/def/levelParams/0",

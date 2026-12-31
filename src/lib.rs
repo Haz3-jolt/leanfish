@@ -19,21 +19,25 @@ pub fn check_export<R: BufRead>(input: R) -> Result<(), CheckError> {
     let mut arena = term::Arena::default();
     let mut declarations = HashSet::new();
     while let Some(record) = decoder.next_record(&mut arena)? {
-        match record {
+        let declaration = match &record {
             export::Record::Metadata
             | export::Record::Name(_)
             | export::Record::Expr(_)
-            | export::Record::Level(_) => {}
-            export::Record::Theorem(theorem) => {
-                if !declarations.insert(theorem.name) {
-                    return Err(CheckError::Invalid("duplicate theorem name"));
-                }
-                kernel::check_theorem(&arena, &theorem)?;
-            }
+            | export::Record::Level(_) => continue,
+            export::Record::Theorem(decl) | export::Record::Definition(decl) => decl,
+        };
+        if declarations.contains(&declaration.name) {
+            return Err(CheckError::Invalid("duplicate declaration name"));
         }
+        if matches!(record, export::Record::Definition(_)) {
+            kernel::check_definition(&arena, declaration)?;
+        } else {
+            kernel::check_theorem(&arena, declaration)?;
+        }
+        declarations.insert(declaration.name);
     }
     if declarations.is_empty() {
-        return Err(CheckError::Malformed("no theorem"));
+        return Err(CheckError::Malformed("no checked declaration"));
     }
     Ok(())
 }
@@ -47,7 +51,14 @@ fn read_error_after_valid() {
             Err(io::Error::other("injected failure"))
         }
     }
-    let valid = &include_bytes!("../tests/fixtures/identity.ndjson")[..];
-    let input = io::BufReader::new(valid.chain(Failed));
-    assert!(matches!(check_export(input), Err(CheckError::Malformed(_))));
+    let theorem = include_str!("../tests/fixtures/identity.ndjson");
+    let definition = theorem.replace(r#""thm":{"#, r#""def":{"safety":"safe","hints":"opaque","#);
+    for valid in [theorem, &definition] {
+        check_export(valid.as_bytes()).unwrap();
+        let input = io::BufReader::new(valid.as_bytes().chain(Failed));
+        assert_eq!(
+            check_export(input),
+            Err(CheckError::Malformed("input read failure"))
+        );
+    }
 }
