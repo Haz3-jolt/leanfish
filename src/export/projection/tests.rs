@@ -168,12 +168,7 @@ fn constructor_reduction_checks_the_entire_instance() {
             &arena,
             Some(&descriptor),
             (owner, index, other),
-            |_| {
-                Ok(Receiver {
-                    ty,
-                    constructor: Some(constructor),
-                })
-            },
+            |_| Ok(Receiver { ty, constructor }),
             |arg| {
                 Ok(vec![match *arena.get(arg) {
                     Expr::BVar(3) => Sort(1),
@@ -186,22 +181,23 @@ fn constructor_reduction_checks_the_entire_instance() {
         )
     };
     let owner = descriptor.name;
+    assert_eq!(check(owner, 0, ty, None), Ok((vec![Var(3)], None)));
     assert_eq!(
-        check(owner, 0, ty, constructor),
+        check(owner, 0, ty, Some(constructor)),
         Ok((vec![Var(3)], Some(first)))
     );
     assert_eq!(
-        check(owner, 1, ty, constructor),
+        check(owner, 1, ty, Some(constructor)),
         Ok((vec![Var(2)], Some(second)))
     );
     for index in [2, usize::MAX] {
         assert!(matches!(
-            check(owner, index, ty, constructor),
+            check(owner, index, ty, Some(constructor)),
             Err(Invalid(_))
         ));
     }
     assert!(matches!(
-        check(NameId(22), 0, ty, constructor),
+        check(NameId(22), 0, ty, Some(constructor)),
         Err(Invalid(_))
     ));
     let swapped = [levels[1], levels[0]];
@@ -214,7 +210,7 @@ fn constructor_reduction_checks_the_entire_instance() {
         (owner, &levels, &ty.args[..1]),
     ] {
         let wrong = Application { head, levels, args };
-        assert!(check(owner, 0, wrong, constructor).is_err());
+        assert!(check(owner, 0, wrong, None).is_err());
     }
     let mismatched = [beta, alpha, first, second];
     let wrong_field = [alpha, beta, first, first];
@@ -229,7 +225,7 @@ fn constructor_reduction_checks_the_entire_instance() {
         (ctor, &levels, &constructor.args[..3]),
     ] {
         let wrong = Application { head, levels, args };
-        assert!(check(owner, 0, ty, wrong).is_err());
+        assert!(check(owner, 0, ty, Some(wrong)).is_err());
     }
 }
 
