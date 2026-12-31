@@ -98,6 +98,9 @@ impl Inductive {
         let [Object(ctor)] = &*self.ctors else {
             return Err(Unsupported("group size"));
         };
+        if owner.num_params == 2 && owner.num_indices == 1 {
+            return owner.check_indexed(ctor, rec, decoder, arena);
+        }
         if owner.num_indices != 0 || ctor.num_fields == 0 || rec.rules.is_empty() {
             return Err(Unsupported("structure shape"));
         }
@@ -118,9 +121,9 @@ impl Inductive {
         if owner.has_eta && !owner.has_projections {
             return Err(Invalid("structure eta requires projections"));
         }
-        let family = decoder.signature(arena, &owner.decl)?;
-        let constructor = decoder.signature(arena, &ctor.decl)?;
-        let mut recursor = decoder.signature(arena, &rec.decl)?;
+        let family = owner.decl.signature(decoder, arena)?;
+        let constructor = ctor.decl.signature(decoder, arena)?;
+        let mut recursor = rec.decl.signature(decoder, arena)?;
         let telescope = formation::check(arena, declarations, &family, &constructor)?;
         let target = decoder
             .recursor_target(&family.params, &recursor.params, true)?

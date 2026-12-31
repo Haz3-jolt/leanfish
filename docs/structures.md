@@ -92,8 +92,9 @@ The definition path in `kernel::infer` dispatches on the checked recursor
 descriptor before taking arguments. An enumeration descriptor stores its
 constructors in tag order, including an empty sequence for an empty family.
 Enumeration elimination and [direct recursive elimination](recursive.md)
-return unsupported without consuming frames.
-General structure elimination also declines, before consuming arguments.
+return unsupported without consuming frames, as does general structure
+elimination. The [indexed computation](indexed.md) runs before ordinary
+inference. The ordinary path declines indexed elimination.
 Only the original single parameter, single field fragment, with a checked
 field arity for `A → … → A`, consumes exactly four
 arguments for the following restricted application, with `A` and `B` local
@@ -169,6 +170,32 @@ These are bounded
 implementation checks, not proofs of decoding, map publication, full inference,
 arbitrary graph shapes or consistency. All earlier proof gates remain required.
 
+## LEAN-55 indexed refresh
+
+R-896 compared locked release builds of `df458343660e55a3e19f1ae98e76c0944fe8c94f`
+and the scratch merge of that revision into `df717dbfb7b64e9190e2405f754a6fe9aa18148c`.
+Both run the indexed validator before the nonindexed structure guard. The merge
+uses one generated target check for both schemas.
+
+| cb9adefe | Valid accepted / 258 | Invalid rejected / 235 | Declines | Parsed | Verified declarations | Groups |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Indexed base | 35 | 45 | 413 | 31,491 | 1,112 | 296 |
+| Scratch merge | 40 | 46 | 407 | 34,175 | 1,520 | 423 |
+
+**Complete decisions:** 80 → 86, no losses, wrong decisions or errors in
+493 pairs. New accepts: renovation 116 and 125, tutorial 040, 059 and 060.
+New rejection: renovation 074. Both builds accept KEq and eqType and reject
+LEqNoK, restoring the three decisions lost on the stale head below.
+
+**Prefix only:** the last three columns are separate `frozen_progress`
+diagnostics. Of 407 continuing declines, 61 advanced in parsed records,
+verified declarations and first stop position; the other 346 were unchanged
+on those measures. First stops at `inductive` fell from 349 to 291, while
+`proj` rose from 3 to 52, `def` from 30 to 32 and `thm` from 2 to 3.
+The private Mathlib stream was not mounted. AC-3 remains on hold for the
+independent locked replay of both published revisions on all 493 cases and
+real Mathlib, including first blockers and diagnostic counts.
+
 ## LEAN-55 preliminary local comparison
 
 R-830 compared `cargo build --release --locked` at assigned base
@@ -216,7 +243,7 @@ P-5654 compared the newer indexed base
 `df458343660e55a3e19f1ae98e76c0944fe8c94f` with the stale reviewed head
 `63544268a2e4e7f2e3dacbbdf3881c4913ee335d`. Across 493 inputs this was
 80 → 83 correct (six gains, **three losses**, no wrong decisions or errors).
-Neither the assigned base nor this worktree contains `src/export/indexed.rs`.
+Neither the R-873 base nor its corrected worktree contained `src/export/indexed.rs`.
 The release prefix probe and separate local counter runs found these same
 stops on both local trees:
 
@@ -272,9 +299,10 @@ regenerated Lean `zero-add-eq.ndjson` fixture:
 | Pinned base | 43 | 0 | 43 `inductive` |
 | Integrated | 122 | 6 | 122 `inductive` (indexed Eq) |
 
-The release probe accepted prefixes through Zero at 43 and Add at 81.
-`semantic_frontier` verifies that the indexed group leaves the six entries
-unchanged. No benchmark names or positions enter the checker.
+The structure-only release probe accepted prefixes through Zero at 43 and Add
+at 81. With [indexed reflexivity](indexed.md), `semantic_frontier` now checks
+nine signatures at 122 and verifies that a forged indexed rule leaves the six
+prior entries unchanged. No benchmark names or positions enter the checker.
 
 ## Independent operator replay
 

@@ -20,6 +20,7 @@ for harness in kernel::prefix_reuse_matches_validation kernel::borrowed_tail_che
                export::recursive::direct_call_operand \
                export::inductive::motive_universes \
                export::structure::proofs::{structure_formation,structure_rule} \
+               indexed::schema::proof::indexed_{constructor,elimination,computation} \
                kernel::eta::proofs::fresh_index kernel::eta::proofs::typed_expansion \
                kernel::definition::complete_signature level::product_universes \
                kernel::structure::structure_application \

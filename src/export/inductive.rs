@@ -7,7 +7,7 @@ use std::io::BufRead;
 
 mod arity;
 
-fn motive_target(
+pub(crate) fn motive_target(
     family: &[NameId],
     levels: &[NameId],
     large: bool,
