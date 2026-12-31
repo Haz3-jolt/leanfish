@@ -6,6 +6,7 @@ use crate::term::{Arena, Expr, ExprId, NameId, Recursor, Theorem};
 use lets::Lets;
 
 mod definition;
+mod enumeration;
 #[cfg(any(test, kani))]
 mod eta;
 mod lets;
@@ -451,6 +452,12 @@ fn expand_result(ty: &mut Vec<BinderType>) -> Result<(), CheckError> {
     Ok(())
 }
 
+enum Frame {
+    Lambda,
+    Function(ExprId, usize),
+    Argument(Vec<BinderType>),
+}
+
 fn infer<const DEFINITION: bool>(
     arena: &Arena,
     value: ExprId,
@@ -458,11 +465,6 @@ fn infer<const DEFINITION: bool>(
     scope: &mut Scope,
     simple: &mut Simple,
 ) -> Result<Vec<BinderType>, CheckError> {
-    enum Frame {
-        Lambda,
-        Function(ExprId, usize),
-        Argument(Vec<BinderType>),
-    }
     let mut pending = Vec::new();
     let mut lets = Lets::default();
     let mut expr = lets.head(arena, value, &context, scope)?;
@@ -518,13 +520,26 @@ fn infer<const DEFINITION: bool>(
                             [next()?, next()?, next()?, next()?],
                         )?]
                     }
+                    Some(Recursor::Enumeration(recursor)) => {
+                        if levels.len() != decl.params.len() {
+                            return Err(Invalid("universe arity mismatch"));
+                        }
+                        let selected = enumeration::reduce(
+                            arena,
+                            &context,
+                            scope,
+                            recursor,
+                            levels,
+                            &mut pending,
+                        )?;
+                        lets.truncate(0);
+                        expr = lets.head(arena, selected, &context, scope)?;
+                        continue;
+                    }
                     Some(Recursor::Direct) => {
                         return Err(Unsupported("direct recursion elimination"));
                     }
                     Some(Recursor::Indexed(_)) => return Err(Unsupported("indexed recursor")),
-                    Some(Recursor::Enumeration(_)) => {
-                        return Err(Unsupported("enumeration recursor"));
-                    }
                     None => {
                         let mut signature =
                             scope.with_arguments(&decl.params, levels, |instance| {
@@ -649,7 +664,10 @@ mod tests {
                 family,
                 constructors: constructors.into_boxed_slice(),
             });
-            assert_eq!(check(enumeration), Err(Unsupported("enumeration recursor")));
+            assert_eq!(
+                check(enumeration),
+                Err(Unsupported("partial enumeration recursor"))
+            );
         }
     }
 

@@ -123,6 +123,17 @@ fn definition_let_scope() {
 }
 
 #[test]
+fn anonymous_definition_uses_the_same_checked_environment() {
+    let prefix = append(&sorts(), &[json!({"ie":8,"const":{"name":0,"us":[]}})]);
+    let source = definition(0, 7, 0);
+    let alias = definition(3, 7, 8);
+    verdict(&append(&prefix, &[source.clone(), alias.clone()]), "");
+    verdict(&append(&prefix, &[alias]), "invalid");
+    verdict(&append(&prefix, &[source.clone(), source]), "invalid");
+    verdict(&append(&prefix, &[definition(0, 7, 8)]), "invalid");
+}
+
+#[test]
 fn standalone_definitions() {
     let prefix = sorts();
     let mut decl = definition(1, 7, 0);
@@ -238,7 +249,9 @@ fn definition_authority() {
         decl["def"][key] = field;
         verdict(&append(primitives(), &[decl]), expected);
     }
-    verdict(&append(primitives(), &[definition(0, 4, 6)]), "malformed");
+    let mut missing = definition(0, 4, 6);
+    missing["def"]["all"] = json!([1]);
+    verdict(&append(primitives(), &[missing]), "malformed");
     verdict(
         &append(primitives(), &[json!({"opaque":base["def"]})]),
         "unsupported",

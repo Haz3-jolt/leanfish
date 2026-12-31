@@ -59,13 +59,14 @@ fn structural_pass(prefix: &str, group: &Value, reason: &str) {
 
 #[test]
 fn lean_inductive_differentials() {
-    verdict(EXPORT, "unsupported");
-    let groups = group_inputs(EXPORT, true);
+    verdict(EXPORT, "");
+    let groups = group_inputs(EXPORT, false);
     assert_eq!(groups.len(), 3);
-    let reasons = ["group size", "inductive semantics", "group size"];
-    for ((prefix, group), reason) in groups.iter().zip(reasons) {
-        structural_pass(prefix, group, reason);
+    for (prefix, group) in &groups {
+        verdict(&append(prefix, std::slice::from_ref(group)), "");
     }
+    let (prefix, projected) = &group_inputs(EXPORT, true)[1];
+    structural_pass(prefix, projected, "inductive semantics");
 
     let (prefix, hollow) = &groups[0];
     let mut duplicate = hollow.clone();

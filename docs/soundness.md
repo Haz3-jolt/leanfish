@@ -5,8 +5,9 @@ and a derivation for every declaration, in its actual context, with no imported
 axioms. Only the [bounded export profile checks](export31.md), the bounded
 lookup, application, parameter pairing, level, prefix and let lemmas below,
 the [definition lemmas](definitions.md), [scoped product steps](products.md),
-the [inductive telescope lemma](inductives.md), selected [structure rules](structures.md)
-and [bounded indexed schema checks](indexed.md) are machine-checked.
+the [inductive telescope lemma](inductives.md), selected [structure](structures.md)
+and [enumeration rules](enumerations.md), plus [bounded indexed schema checks](indexed.md)
+are machine-checked.
 Separate bounded proofs cover [recursive fields and operands](recursive.md)
 in production and [function eta](eta.md) in the test/Kani-only module.
 The rest of this document describes the implementation and its test obligations.
@@ -50,7 +51,7 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    a typing judgment. Even unused nodes must decode; open syntax need not be
    closed in isolation. Each use must be checked in its context, including
    the exact prefix match described below for theorems only.
-5. For `thm` and `def`, the name is non-anonymous, `type` and `value` already exist,
+5. For `thm` and `def`, name zero denotes the anonymous name. `type` and `value` already exist,
    `levelParams` lists distinct non-anonymous names and `all` contains
    exactly the declaration's own name.
    `check_export` rejects repeated canonical names across all kinds. It adds
@@ -58,7 +59,7 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    `check_declaration` succeeds. Polymorphic 3.1.0 declarations use only the
    simple checker, without product retry. A 3.2.0 inductive must independently pass
    structural validation and one of the [one-field](structures.md),
-   [indexed](indexed.md) or [direct recursion](recursive.md) schemas.
+   [enumeration](enumerations.md), [indexed](indexed.md) or [direct recursion](recursive.md) schemas.
    `CheckedGroup::publish` preflights the family, all constructors and the
    recursor before inserting any signature. Metadata,
    names and expressions never count as declarations. Success requires clean
@@ -107,16 +108,19 @@ and differential results across the 64-bit boundary.
 
 ## Checked constant references (LEAN-12)
 
-`const` contains exactly a non-anonymous name and a list `us`. The decoder
+`const` contains a name and a list `us`. Name zero follows the same signature
+lookup and duplicate checks as other definition names. The decoder
 checks table references even in unused syntax. The 3.1.0 profile declines
 constants after these checks. In 3.2.0, declaration order is checked
 at **use**: allocating syntax does not introduce a declaration. In `infer`,
 the current declaration and all later ones are absent from the environment.
 Only signatures of checked theorems, safe definitions and complete inductive
-groups are available. The table stores no bodies. Structure and indexed
-recursors carry descriptors for [structure elimination](structures.md#publication-and-downstream-use)
-and [reflexivity computation](indexed.md). The direct recursion marker does
-not authorize reduction. There is no unfolding path.
+groups are available, never an axiom, opaque declaration or a provisional member.
+The table stores no bodies. Checked recursor descriptors authorize only
+[structure elimination](structures.md#publication-and-downstream-use) in a definition,
+[restricted enumeration use](enumerations.md#downstream-use) or
+[reflexivity computation](indexed.md) in a definition. The direct recursion
+marker does not authorize reduction. There is no unfolding path.
 
 `Scope::with_arguments` checks exact arity and normalizes every actual in
 the caller, including arguments for unused parameters. `bind` pairs results
@@ -255,6 +259,9 @@ result or the `Tally.tick` computation rule
 The structure schema declines let nodes. Structure elimination also reads
 raw argument indices, so all four argument frames must have been saved at
 let depth zero (`structure_rules_do_not_skip_let_bindings`).
+Enumeration reduction likewise requires zero saved let depth for the motive,
+every minor and the major. A let local to the recursor head ends before
+resuming inference at the selected minor (`enumeration_argument_scopes`).
 The indexed schema and computation check also decline let nodes rather
 than reading their bodies without checking the bindings
 (`indexed_rules_and_computations_do_not_skip_lets`).
@@ -371,8 +378,9 @@ LEAN-50 AC-1: With a read-only default rustup home, setup and proofs use
 Test: `bash scripts/test-kani-setup.sh`
 
 `scripts/check-proof.sh` checks the Kani version and runs harnesses sequentially with
-`kani` on inductive arity, context, level atoms, universe bindings, structure and
-indexed schemas and recursive fields, and with `cargo kani` on the library (4 GiB virtual memory per
+`kani` on inductive arity, enumeration rules, context, level atoms, universe
+bindings, structure and indexed schemas and recursive fields, and with
+`cargo kani` on the library (4 GiB virtual memory per
 process, GNU `timeout` at 120 s per harness).
 The [eta harnesses](eta.md) exercise a test/Kani-only module; the recursive
 field checks (`only_uniform_direct_fields`, `recursive_calls_in_field_order`)
@@ -385,6 +393,7 @@ five for application, three each for `guarded_level_rules`,
 for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
 The five [scoped product harnesses](products.md) have fifteen covers in total.
 The three [structure harnesses](structures.md) have six covers.
+The four [enumeration harnesses](enumerations.md) have eleven covers.
 The two eta harnesses have seven covers and the two recursive-field
 harnesses have three. The operand harness has three more.
 The two [export profile harnesses](export31.md) have five.
@@ -566,15 +575,15 @@ This is prerequisite progress, not a new completed proof.
 
 ### Local let replay (LEAN-20)
 
-With direct recursion on `dfda29fef86c` as `BASE`, adding checked lets
+With enumerations on `69dfb2566ac5` as `BASE`, adding checked lets
 changes only three verdicts on `cb9adefe`: the following valid definitions
-move from expression declines to acceptance. Valid accepts rise from 33 to
-36 of 258, rejections stay at 44 of 235 (21 invalid and 23 malformed) and
-declines fall from 416 to 413. There were no wrong or lost decisions or
+move from expression declines to acceptance. Valid accepts rise from 43 to
+46 of 258, rejections stay at 57 of 235 (29 invalid and 28 malformed) and
+declines fall from 393 to 390. There were no wrong or lost decisions or
 errors. Both builds accept `066_PBox` and `044_natDef`, reject `014_selfProof`
 as an unknown constant and report inconsistent recursor parameters on
 `116_reflOccLeft` and `117_reflOccInIndex`. The largest remaining decline
-reason is `structure shape` (165 valid, 101 invalid).
+reason is `structure shape` (121 valid, 68 invalid).
 Independent paired measurement and full Mathlib are
 separate operator checks.
 
