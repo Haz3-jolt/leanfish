@@ -1,10 +1,11 @@
 # Checked definition heads (LEAN-26)
 
-**Prerequisite only.** Base `74fd6f0b068d` checks the first definition in
-both isolated exports (LEAN-14), but retains only the checked name. It lacks
-LEAN-12's `Expr::Const` and `Scope::with_arguments`. The executable declines
-both exports at `const`, before conversion. The delta module is compiled for
-tests and Kani only. No additional axiom or acceptance path is enabled.
+**Prerequisite only.** Base `f95da56cb891` checks the first definition in
+both isolated exports and publishes its signature, not its body or commit
+ordinal. It resolves the constant and checks its universe arguments, but
+`kernel::type_head` declines both exports with `constant in a type`. The
+delta module is compiled for tests and Kani only. No additional axiom or
+acceptance path is enabled.
 
 ## Rule and handoff
 
@@ -26,10 +27,9 @@ For integration:
    The caller still has to check the reference's type and levels. Missing
    prerequisites must decline before lookup; `None` as input means a genuinely
    absent name in a complete prefix.
-2. Delegate `Substitution::with_arguments` to LEAN-12's method. The test
-   adapter in `src/level/delta.rs` instead uses this base's `Scope::instantiate`
-   and shared sort interner and budget. Replace it on integration. Normalize
-   actuals in the caller, use fresh callee memoization, and return a scoped
+2. Keep the delegation in `src/level/delta.rs` to LEAN-12's
+   `Scope::with_arguments`. It normalizes actuals in the caller, uses fresh
+   callee memoization and shares the sort interner and budget. Return a scoped
    result, not a raw body ID to be interpreted in the caller.
 3. Reduce the closed body in an empty term context. LEAN-23 keeps the
    application spine, caller argument scopes and operand validation. Do not
@@ -46,6 +46,8 @@ descent and result propagation. The scope is a probe, not a proof of level
 normalization, environment construction, body typing or end-to-end conversion.
 Rust tests exercise the real level evaluator, including swapped parameters,
 shadowing, unbound actuals, arity errors, stuck heads and a two-node cycle.
+The CLI test also requires rejection of a missing level and a self-reference
+before the unsupported conversion step.
 Test: `cargo test --locked delta && bash scripts/check-proof.sh`
 
 AC-2: `tests/fixtures/delta.ndjson` is a synthetic 3.2.0 encoding of
@@ -81,11 +83,14 @@ archive=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
 
 Test: `python3 scripts/check-delta.py --blocked "$head" "$archive"`
 
-AC-3: The local locked release pair versus `74fd6f0b068d` is unchanged on all 493
-downloadable cases: 30/258 valid accepted, 20/235 invalid rejected, 443 declines,
-zero gains, losses, wrong decisions or errors. Both accept `perf/level-max-imax`;
+AC-3: The local locked release pair versus `f95da56cb891` is unchanged on all 493
+downloadable cases: 32/258 valid accepted, 42/235 invalid rejected, 419 declines,
+zero gains, losses, wrong decisions or errors. Both accept `renovation/066_PBox`
+and `perf/level-max-imax`;
 `bash scripts/check-wide.sh "$archive"` also checks its invalid mutation against
-Lean. All five delta perf inputs stop at `const` (`unsupported: expression`).
+Lean. Both `loop-unfolded-once` inputs stop at `unsupported: group size`;
+`args-before-unfold` and both `unfold-before-literal` inputs stop at
+`unsupported: structure shape`. None reaches delta conversion.
 This does not measure the nine omitted large cases or Mathlib.
 Require independent replay on the integrated revision,
 including full Mathlib, CI and review. With `base` and `head` the paired

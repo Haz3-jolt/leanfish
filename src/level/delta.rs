@@ -9,18 +9,7 @@ impl Substitution for Scope<'_> {
         levels: &[LevelId],
         check: impl FnOnce(&mut Self) -> Result<Output, CheckError>,
     ) -> Result<Output, CheckError> {
-        let mut arguments = Vec::new();
-        for level in levels {
-            self.normalize(*level)?;
-            arguments.push(self.memo[level].clone());
-        }
-        let mut instance = Scope::instantiate(self.levels, params, arguments.into_iter())?;
-        instance.sorts = std::mem::take(&mut self.sorts);
-        instance.budget = self.budget;
-        let result = check(&mut instance);
-        self.budget = instance.budget;
-        self.sorts = instance.sorts;
-        result
+        Scope::with_arguments(self, params, levels, check)
     }
 }
 
