@@ -1,6 +1,6 @@
 use crate::CheckError::{self, Malformed, Unsupported};
 use crate::level::{Level, LevelId};
-use crate::term::{Arena, Expr, ExprId, NameId, Theorem};
+use crate::term::{Arena, Expr, ExprId, NameId, Signature, Theorem};
 use serde::Deserialize;
 use serde::de::{
     Deserializer, Error, IgnoredAny, MapAccess, Visitor, value::MapAccessDeserializer,
@@ -11,6 +11,7 @@ use std::io::BufRead;
 
 mod indexed;
 mod inductive;
+mod structure;
 mod v31;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -188,6 +189,25 @@ struct DeclRefs {
     name: u32,
     level_params: Vec<u32>,
     r#type: u32,
+}
+
+impl DeclRefs {
+    fn signature(
+        &self,
+        decoder: &Decoder<impl BufRead>,
+        arena: &Arena,
+    ) -> Result<Signature, CheckError> {
+        Ok(Signature {
+            name: decoder.name(self.name)?,
+            params: self
+                .level_params
+                .iter()
+                .map(|&id| decoder.name(id))
+                .collect::<Result<_, _>>()?,
+            ty: arena.resolve(self.r#type)?,
+            recursor: None,
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -498,10 +518,14 @@ pub enum Record {
     Expr(ExprId),
     Theorem(Theorem),
     Definition(Theorem),
-    Indexed([crate::term::Signature; 3]),
+    Structure(structure::CheckedGroup),
 }
 
 pub struct Decoder<R> {
+    #[cfg(test)]
+    pub decoded: usize,
+    #[cfg(test)]
+    position: usize,
     input: R,
     line: String,
     version: Option<Version>,
@@ -510,6 +534,11 @@ pub struct Decoder<R> {
 }
 
 impl<R: BufRead> Decoder<R> {
+    #[cfg(test)]
+    pub(super) fn current_record(&self) -> (usize, &str) {
+        (self.position, &self.line)
+    }
+
     pub(super) fn allows_scoped_products(&self, declaration: &Theorem) -> bool {
         self.version
             .is_some_and(|version| version.allows_scoped_products(declaration.params.len()))
@@ -517,6 +546,10 @@ impl<R: BufRead> Decoder<R> {
 
     pub fn new(input: R) -> Self {
         Self {
+            #[cfg(test)]
+            decoded: 0,
+            #[cfg(test)]
+            position: 0,
             input,
             line: String::new(),
             version: None,
@@ -633,12 +666,20 @@ impl<R: BufRead> Decoder<R> {
         {
             return Ok(None);
         }
+        #[cfg(test)]
+        {
+            self.position += 1;
+        }
         let line = match self.version {
             Some(Version::V31) => v31::decode(&self.line, arena)?,
             None | Some(Version::V32) => Line::canonical_binder(&self.line)
                 .map_or_else(|| serde_json::from_str(&self.line), Ok)
                 .map_err(|_| Malformed("invalid export record"))?,
         };
+        #[cfg(test)]
+        {
+            self.decoded += 1;
+        }
         if self.version.is_none() && !matches!(line, Line::Header { .. }) {
             return Err(Malformed("missing metadata header"));
         }
@@ -777,7 +818,7 @@ impl<R: BufRead> Decoder<R> {
                 inductive: Object(group),
             } => {
                 group.check_structure(self, arena)?;
-                Record::Indexed(group.check_indexed(self, arena)?)
+                Record::Structure(group.check_semantics(self, arena)?)
             }
         };
         Ok(Some(record))

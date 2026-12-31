@@ -1,59 +1,45 @@
-use super::{Arena, DeclRefs, Decoder, Inductive, Object};
+use super::structure::CheckedGroup;
+use super::{Arena, Constructor, Decoder, InductiveType, Object, Recursor};
 use crate::CheckError::{self, Unsupported};
 use crate::indexed::{Candidate, Flags};
-use crate::term::Signature;
+use crate::term;
 use std::io::BufRead;
 
-impl Inductive {
+impl InductiveType {
     pub(super) fn check_indexed(
         &self,
+        ctor: &Constructor,
+        rec: &Recursor,
         decoder: &Decoder<impl BufRead>,
         arena: &Arena,
-    ) -> Result<[Signature; 3], CheckError> {
-        let ([Object(owner)], [Object(ctor)], [Object(rec)]) =
-            (&*self.types, &*self.ctors, &*self.recs)
-        else {
-            return Err(Unsupported("inductive semantics"));
-        };
+    ) -> Result<CheckedGroup, CheckError> {
         let flags = Flags {
-            large: owner.has_large_elim,
-            is_k: owner.is_k,
+            large: self.has_large_elim,
+            is_k: self.is_k,
             rec_k: rec.k,
-            impredicative: owner.is_impredicative,
-            eta: owner.has_eta,
-            projections: owner.has_projections,
-            recursive: owner.is_rec,
-            unsafe_decl: owner.is_unsafe || ctor.is_unsafe || rec.is_unsafe,
+            impredicative: self.is_impredicative,
+            eta: self.has_eta,
+            projections: self.has_projections,
+            recursive: self.is_rec,
+            unsafe_decl: self.is_unsafe || ctor.is_unsafe || rec.is_unsafe,
         };
-        if owner.num_params != 2 || owner.num_indices != 1 || flags.recursive || flags.unsafe_decl {
+        if flags.recursive || flags.unsafe_decl {
             return Err(Unsupported("inductive semantics"));
         }
-        let signature = |decl: &DeclRefs| -> Result<_, CheckError> {
-            Ok(Signature {
-                name: decoder.name(decl.name)?,
-                params: decl
-                    .level_params
-                    .iter()
-                    .map(|&id| decoder.name(id))
-                    .collect::<Result<_, _>>()?,
-                ty: arena.resolve(decl.r#type)?,
-                recursor: None,
-            })
-        };
-        let family = signature(&owner.decl)?;
-        let constructor = signature(&ctor.decl)?;
-        let mut recursor = signature(&rec.decl)?;
+        let family = self.decl.signature(decoder, arena)?;
+        let constructor = ctor.decl.signature(decoder, arena)?;
+        let mut recursor = rec.decl.signature(decoder, arena)?;
         let candidate = Candidate {
             family: (&family).into(),
             ctor: (&constructor).into(),
             rec: (&recursor).into(),
-            params: owner.num_params,
-            indices: owner.num_indices,
+            params: self.num_params,
+            indices: self.num_indices,
             fields: ctor.num_fields,
             rhs: rec.rules.first().map(|Object(rule)| rule.rhs),
             flags,
         };
-        recursor.recursor = Some(candidate.check(arena)?);
-        Ok([family, constructor, recursor])
+        recursor.recursor = Some(term::Recursor::Indexed(candidate.check(arena)?));
+        Ok(CheckedGroup::new(family, [constructor], recursor))
     }
 }

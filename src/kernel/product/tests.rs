@@ -59,4 +59,17 @@ fn definition_mode_still_checks_the_entire_type() {
         check(&arena, &declaration, &declarations, false),
         Err(Invalid("product type mismatch"))
     );
+    declaration.value = arena
+        .push(
+            6,
+            Expr::Const {
+                name: NameId(2),
+                levels: Box::new([]),
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        check(&arena, &declaration, &declarations, false),
+        Err(Invalid("unknown constant"))
+    );
 }

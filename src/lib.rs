@@ -8,6 +8,9 @@ mod kernel;
 mod level;
 mod term;
 
+#[cfg(test)]
+mod structures;
+
 type Declarations = HashMap<term::NameId, term::Signature>;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -22,15 +25,18 @@ pub fn check_export<R: BufRead>(input: R) -> Result<(), CheckError> {
 }
 
 fn check_stream<R: BufRead>(input: R, cache: &mut kernel::PrefixCache) -> Result<(), CheckError> {
-    check_into(input, cache, &mut Declarations::new())
+    check_records(
+        &mut export::Decoder::new(input),
+        cache,
+        &mut Declarations::new(),
+    )
 }
 
-fn check_into<R: BufRead>(
-    input: R,
+fn check_records<R: BufRead>(
+    decoder: &mut export::Decoder<R>,
     cache: &mut kernel::PrefixCache,
     declarations: &mut Declarations,
 ) -> Result<(), CheckError> {
-    let mut decoder = export::Decoder::new(input);
     let mut arena = term::Arena::default();
     while let Some(record) = decoder.next_record(&mut arena)? {
         let (declaration, judgment) = match record {
@@ -38,14 +44,8 @@ fn check_into<R: BufRead>(
             | export::Record::Name(_)
             | export::Record::Expr(_)
             | export::Record::Level(_) => continue,
-            export::Record::Indexed(group) => {
-                if group
-                    .iter()
-                    .any(|member| declarations.contains_key(&member.name))
-                {
-                    return Err(CheckError::Invalid("duplicate declaration name"));
-                }
-                declarations.extend(group.map(|member| (member.name, member)));
+            export::Record::Structure(group) => {
+                group.publish(declarations)?;
                 continue;
             }
             export::Record::Theorem(decl) => (decl, kernel::Judgment::Theorem(cache)),
@@ -86,8 +86,8 @@ fn indexed_registration_is_atomic() {
     let mut cache = kernel::PrefixCache::default();
     let forged = group.replace(r#""rhs":41"#, r#""rhs":37"#);
     assert!(matches!(
-        check_into(
-            format!("{prefix}{forged}").as_bytes(),
+        check_records(
+            &mut export::Decoder::new(format!("{prefix}{forged}").as_bytes()),
             &mut cache,
             &mut declarations
         ),
@@ -99,8 +99,8 @@ fn indexed_registration_is_atomic() {
 {"def":{"all":[10],"name":10,"type":42,"value":43,"levelParams":[2],"hints":"opaque","safety":"safe"}}
 "#;
     assert_eq!(
-        check_into(
-            format!("{prefix}{prior}{group}").as_bytes(),
+        check_records(
+            &mut export::Decoder::new(format!("{prefix}{prior}{group}").as_bytes()),
             &mut cache,
             &mut declarations
         ),
@@ -137,7 +137,8 @@ fn read_error_after_valid() {
         .split_once(r#"{"in":15,"#)
         .unwrap()
         .0;
-    for valid in [theorem, &definition, indexed] {
+    let structure = include_str!("../tests/fixtures/nbox.ndjson");
+    for valid in [theorem, &definition, structure, indexed] {
         check_export(valid.as_bytes()).unwrap();
         let input = io::BufReader::new(valid.as_bytes().chain(Failed));
         assert_eq!(

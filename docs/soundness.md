@@ -5,8 +5,8 @@ and a derivation for every declaration, in its actual context, with no imported
 axioms. Only the [bounded export profile checks](export31.md), the bounded
 lookup, application, parameter pairing, level and prefix lemmas below,
 the [definition lemmas](definitions.md), [scoped product steps](products.md),
-the [inductive telescope lemma](inductives.md) and [bounded indexed
-schema checks](indexed.md) are machine-checked.
+the [inductive telescope lemma](inductives.md), selected [structure rules](structures.md)
+and [bounded indexed schema checks](indexed.md) are machine-checked.
 Separate bounded proofs cover [recursive fields](recursive.md) in the
 standalone example and [function eta](eta.md) in the test/Kani-only module.
 Neither extends release acceptance.
@@ -52,18 +52,17 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
 5. For `thm` and `def`, the name is non-anonymous, `type` and `value` already exist,
    `levelParams` lists distinct non-anonymous names and `all` contains
    exactly the declaration's own name.
-   `check_export` rejects repeated canonical names across both kinds. It adds
-   a declaration to the shared environment **only after** `check_declaration`
-   succeeds for the corresponding theorem or definition judgment. Metadata,
+   `check_export` rejects repeated canonical names across all kinds. It adds
+   a theorem or definition signature to the shared environment **only after**
+   `check_declaration` succeeds. A 3.2.0 inductive must independently pass
+   structural validation and either the [one-field schema](structures.md) or
+   the [indexed schema](indexed.md) before `CheckedGroup::publish` preflights
+   all three canonical names and inserts any signature. Metadata,
    names and expressions never count as declarations. Success requires clean
    EOF and a nonempty declaration set. Any error propagates immediately;
    there is no second route to exit 0. Tests include multiple theorems, an
    invalid second proof, a shared variable escaping its scope and truncated
    or unsupported suffixes, also run against the release binary.
-6. For a 3.2.0 `inductive`, structural checks precede the indexed schema
-   judgment. The stream loop checks all three canonical names for collisions
-   before publishing any member. The group cannot refer to provisional
-   signatures through ordinary constant lookup.
 
 ## Universes in `src/level.rs`
 
@@ -110,9 +109,12 @@ checks table references even in unused syntax. The 3.1.0 profile declines
 constants after these checks. In 3.2.0, declaration order is checked
 at **use**: allocating syntax does not introduce a declaration. In `infer`,
 the current declaration and all later ones are absent from the environment.
-Only checked theorems, safe definitions and checked group members are available, never an axiom,
-opaque declaration or an inductive group's provisional signature. `with_constant`
-exposes only the declared type, not the body. There is no unfolding path.
+Only checked theorem, safe definition and complete group signatures are
+available, never an axiom, opaque declaration or a provisional member.
+The table stores no bodies. A checked recursor additionally carries a derived
+descriptor for [structure elimination](structures.md#publication-and-downstream-use)
+or [indexed reflexivity computation](indexed.md) in a definition body.
+There is no unfolding path.
 
 `Scope::with_arguments` checks exact arity and normalizes every actual in
 the caller, including arguments for unused parameters. `bind` pairs results
@@ -323,6 +325,7 @@ five for application, three each for `guarded_level_rules`,
 `exact_simultaneous_bindings` and `complete_signature`, and two each
 for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
 The five [scoped product harnesses](products.md) have fifteen covers in total.
+The three [structure harnesses](structures.md) have six covers.
 The two eta harnesses have seven covers and the two recursive-field
 harnesses have three. The two [export profile harnesses](export31.md) have five.
 The three [indexed harnesses](indexed.md) have seven covers.
@@ -425,14 +428,15 @@ sufficient memory. No consistency, resource bound or full Lean result follows.
 Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
 mutual groups, axioms, unsafe or partial definitions, opaque declarations,
-quotients, inductives and recursors outside the [indexed fragment](indexed.md), type aliases, lets, projections,
+quotients, inductives and recursors outside the [one-field](structures.md)
+and [indexed](indexed.md) fragments, type aliases, lets, projections,
 literals and expression metadata. Outside the scoped product fragment the
 checker also declines applications in types, general products as theorem terms and
 computed types as `Sort` arguments. Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the
 tables so far, including nested inductive declarations and recursor rules.
 See [inductive structure and its bounded telescope proof](inductives.md) for
-additional checks on the decline path; structural checks alone never authorize registration.
+the common checks that precede the separate semantic judgment.
 `bad_references` mutates these fields independently. A decline does not imply
 that non-reference fields, group semantics or typing were validated. Unknown
 record shapes in 3.2.0 are malformed; out-of-profile 3.1.0 tags decline.
@@ -485,7 +489,7 @@ The 420 level stops moved to expressions (357), declarations (62) and an
 axiom (1). Of the 414 expression stops, 411 were `const` (212 valid, 199
 invalid) and 3 were `letE`. Separately, full Mathlib still declined: prefix
 checks moved the first blocker from a universe parameter on line 4 to the
-constant `Zero.{u}` on line 12, before the first inductive on line 81.
+constant `Zero.{u}` on line 12, before Zero on line 43 and Add on line 81.
 This is prerequisite progress, not a new completed proof.
 
 ## Release stdin: dependent application

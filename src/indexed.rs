@@ -3,7 +3,7 @@ mod schema;
 use crate::CheckError::{self, Invalid, Unsupported};
 use crate::Declarations;
 use crate::level::{Level, LevelId};
-use crate::term::{Arena, NameId, Signature, Theorem};
+use crate::term::{Arena, NameId, Recursor, Signature, Theorem};
 pub(crate) use schema::{Candidate, Eliminator, Flags};
 use schema::{Error, Term, Terms};
 
@@ -58,7 +58,9 @@ pub fn computation(
     let terms = Terms(&|id| project(arena, id));
     let value = declaration.value.index();
     let name = NameId(terms.recursor(value)?);
-    let eliminator = declarations.get(&name)?.recursor.as_ref()?;
+    let Recursor::Indexed(eliminator) = declarations.get(&name)?.recursor.as_ref()? else {
+        return None;
+    };
     let probe = schema::Signature {
         name: declaration.name.0,
         params: declaration.params.iter().map(|param| param.0).collect(),

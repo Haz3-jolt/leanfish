@@ -1,9 +1,9 @@
-# Inductive groups: structural checks
+# Inductive groups: structural validation
 
 `Inductive::check_structure` in `src/export/inductive.rs` borrows the decoder
-and expression arena. It cannot install a declaration. Only the separate
-[indexed reflexivity check](indexed.md) can turn a structurally valid group
-into checked signatures. Other shapes still decline.
+and expression arena. It cannot install a declaration. Success allows a
+separate semantic check for [one-field structures](structures.md) or
+[indexed reflexivity families](indexed.md). Other shapes still decline.
 
 - AC-1: Check nonempty, non-nested groups, including mutual groups, by canonical
   name, not raw index. Test: `cargo test --locked --test cli inductives`
@@ -21,7 +21,7 @@ nonanonymous; the types and constructors agree on their ordered list and
 parameter count. A recursor may prepend a fresh universe parameter. Leading
 `forallE` counts must match parameters plus indices (types), parameters plus
 fields (constructors), or parameters, motives, minor premises, indices and
-the major premise (recursors). A short prefix ending in an application can
+the major premise (recursors). A short prefix ending in an application or constant can
 require reduction; decline rather than rule that out.
 
 Each listed constructor consumes one declaration with the specified owner

@@ -60,8 +60,8 @@ The frozen streams are unmodified.
 | --- | --- | --- |
 | `etaPlain`, `etaDependent`, `etaOuter` | 0 | 2, product requires conversion |
 | `etaCaptured` mutation | 1, type mismatch | 2, product requires conversion |
-| 113, 114 | 0 | 2, inductive semantics |
-| 115 | 1, type mismatch | 2, inductive semantics |
+| 113, 114 | 0 | 2, application in a type |
+| 115 | 1, type mismatch | 2, constant in scoped product |
 
 AC-2: Require the isolated valid, dependent and capture-sensitive conversions,
 the bounded proofs and the differential results above. The declines are

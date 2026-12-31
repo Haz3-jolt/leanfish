@@ -76,6 +76,11 @@ fn constructor_index_universes_and_eliminator() {
 #[test]
 fn computation_checks_index_witness_and_minor() {
     let call = through(r#"{"def""#);
+    let bare = call.replace(r#""type":52,"value":63"#, r#""type":0,"value":53"#);
+    assert_eq!(
+        verdict(&bare, "unsupported"),
+        "unsupported: indexed recursor\n"
+    );
     for (before, after) in [
         (r#""arg":13,"fn":57"#, r#""arg":2,"fn":57"#),
         (r#""arg":47,"fn":58"#, r#""arg":13,"fn":58"#),

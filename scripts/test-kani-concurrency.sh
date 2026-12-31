@@ -49,8 +49,9 @@ for pid in "${pids[@]}"; do
 done
 [[ $status == 0 && ! -e target/kani/kani-release.tar.gz ]]
 for pid in "${pids[@]:2}"; do
-    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 24 ]]
-    for harness in proof::indexed_{constructor,elimination,computation}; do
+    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 27 ]]
+    for harness in kernel::structure::structure_application lifted_field structure_rule \
+                   proof::indexed_{constructor,elimination,computation}; do
         grep -Fq -- "--harness $harness --exact" "target/harnesses-$pid"
     done
 done
