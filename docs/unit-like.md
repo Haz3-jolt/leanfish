@@ -28,10 +28,11 @@ checker.
 
 Provider errors propagate. Missing evidence and exhaustion of the 128-node
 per-query budget (including cycles) are unsupported, not mismatches.
-Base `f95da56cb891e13eedb0128c895e811a95b1e4a8` decodes 3.2 constants and
-publishes [checked one-field structures](structures.md). But the group check
-requires exactly one constructor, one parameter, one field and no indices.
-It cannot supply the empty-field or enumeration prerequisites below. Activation
+Base `dfda29fef86cda9d0dbb0bf8c4755e3fc09623de` decodes 3.2 constants and
+checks [direct recursive families](recursive.md) separately from
+[one-field structures](structures.md). The nonrecursive path still requires
+one constructor, one parameter, one field and no indices. It cannot supply
+the empty-field or enumeration prerequisites below. Activation
 still requires verified eta eligibility, instantiated fields under binders
 (LEAN-15/19) and typed comparison at a common type (LEAN-30). A declaration
 signature alone cannot authorize `P x ≡ P y` (LEAN-31 P-4195).
@@ -44,7 +45,7 @@ Build the pinned baseline separately; keep outputs in `target`.
 
 ```sh
 mkdir -p target/base
-git archive f95da56cb891e13eedb0128c895e811a95b1e4a8 | tar -x -C target/base
+git archive dfda29fef86cda9d0dbb0bf8c4755e3fc09623de | tar -x -C target/base
 cargo build --release --locked --manifest-path target/base/Cargo.toml --target-dir target/base-build
 cp target/base-build/release/leanfish target/unit-base
 export LEAN_PATH=target
@@ -159,11 +160,12 @@ the declaration alone in 134.
 | renovation/134_UnitFieldNoEta | 0 | 2 | 2 | PUnit (26) |
 | renovation/135_notUnitLikeNoEta | 1 | 2 | 2 | PUnit (26) |
 
-Local author replay against `f95da56cb891`: all 493 outcomes
-unchanged (32 accepted, 21 invalid, 21 malformed, 419 unsupported), zero
-wrong or lost decisions or execution errors. This is **not** independent
-revision-pinned validation. Neither P-1518 nor P-1739 covers the corrected
-draft. Per P-1815, the independent report on C-32 must pin the published
+Local author replay against `dfda29fef86c`: all 493 outcomes
+unchanged (33 accepted, 21 invalid, 23 malformed, 416 unsupported), zero
+wrong or lost decisions or execution errors. Both binaries accept tutorial
+044 and reject 116 and 117 for inconsistent recursor parameters. This is
+**not** independent revision-pinned validation. P-4648 measured the previous
+head. Per P-1815, the independent report on C-32 must pin the published
 head and `git merge-base origin/main HEAD` by full SHA and be repeated after
 any refresh. Record new correct decisions separately from lost correct
 decisions, wrong decisions and execution errors (each must be zero for the
