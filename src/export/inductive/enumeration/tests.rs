@@ -1,66 +1,37 @@
 use super::*;
-use crate::export::Line;
+use crate::{Declarations, check_export, check_records, kernel::PrefixCache};
 use serde_json::{Value, json};
 
 const SWITCH: &str = include_str!("../../../../tests/fixtures/enumeration.ndjson");
+const APPLICATION: &str = include_str!("../../../../tests/fixtures/enumeration-application.ndjson");
+const FORWARD: &str = include_str!("../../../../tests/fixtures/enumeration-forward.ndjson");
 const INDUCTIVES: &str = include_str!("../../../../tests/fixtures/inductives.ndjson");
 
-fn groups(input: &str) -> Vec<Result<(), CheckError>> {
-    visit_groups(input, &HashSet::new(), |_| {})
-}
-
-fn visit_groups(
-    input: &str,
-    declarations: &HashSet<NameId>,
-    mut receive: impl FnMut(&[&DeclRefs]),
-) -> Vec<Result<(), CheckError>> {
-    let mut decoder = Decoder::new(&[][..]);
-    let mut arena = Arena::default();
-    let mut params = Vec::new();
-    let mut results = Vec::new();
-    for record in input.lines() {
-        let line: Line = serde_json::from_str(record).unwrap();
-        match line {
-            Line::Inductive {
-                inductive: Object(group),
-            } => {
-                let checked = check(&group, &decoder, &arena, declarations, |id| {
-                    params
-                        .iter()
-                        .find_map(|&(key, name)| (id == key).then_some(name))
-                });
-                results.push(checked.map(|members| receive(&members)));
-            }
-            Line::Definition { .. } | Line::Theorem { .. } => break,
-            _ => {
-                decoder.input = record.as_bytes();
-                if let Err(error) = decoder.next_record(&mut arena) {
-                    results.push(Err(error));
-                    break;
-                }
-                if let Line::Param { il, param } = line {
-                    params.push((
-                        arena.levels.resolve(il).unwrap(),
-                        decoder.name(param).unwrap(),
-                    ));
-                }
-            }
-        }
-    }
-    results
+fn publish(input: &str, declarations: &mut Declarations) -> Result<(), CheckError> {
+    check_records(
+        &mut Decoder::new(input.as_bytes()),
+        &mut PrefixCache::default(),
+        declarations,
+    )
 }
 
 #[test]
 fn empty_and_two_constructors() {
-    let [empty, recursive, prop] = groups(INDUCTIVES).try_into().unwrap();
-    assert_eq!(empty, Ok(()));
-    assert!(matches!(recursive, Err(Unsupported(_))));
-    assert_eq!(prop, Ok(()));
-    assert_eq!(groups(SWITCH), [Ok(())]);
+    let mut declarations = Declarations::new();
+    assert!(matches!(
+        publish(INDUCTIVES, &mut declarations),
+        Err(Unsupported(_))
+    ));
+    assert_eq!(declarations.len(), 2);
+    assert!(declarations.contains_key(&NameId(1)));
     assert_eq!(
-        crate::check_export(SWITCH.as_bytes()),
-        Err(Unsupported("inductive semantics"))
+        declarations[&NameId(2)].recursor,
+        Some(Recursor::Enumeration(EnumerationRecursor {
+            family: NameId(1),
+            constructors: Box::new([]),
+        }))
     );
+    assert_eq!(check_export(SWITCH.as_bytes()), Ok(()));
 }
 
 #[test]
@@ -77,7 +48,6 @@ fn constants_follow_the_export_decoder() {
     ] {
         let outcome = crate::check_export(input.as_bytes());
         assert_eq!(outcome, Err(expected));
-        assert_eq!(groups(&input), [outcome]);
     }
 }
 
@@ -103,54 +73,46 @@ fn change(path: &str, value: Value) -> String {
 
 #[test]
 fn handoff_only_after_the_final_rule() {
-    let declarations = HashSet::new();
-    let mut batches = Vec::new();
-    let mut receive = |members: &[&DeclRefs]| {
-        batches.push(members.iter().map(|decl| decl.name).collect::<Vec<_>>());
-    };
-    visit_groups(INDUCTIVES, &declarations, &mut receive);
+    let mut declarations = Declarations::new();
+    let forged = change("/recs/0/rules/1/rhs", json!(18));
+    assert_eq!(
+        publish(&forged, &mut declarations),
+        Err(Invalid("incorrect enumeration branch"))
+    );
+    assert!(declarations.is_empty());
     let reversed = edit(|record| {
         if let Some(group) = record.get_mut("inductive") {
             group["ctors"].as_array_mut().unwrap().reverse();
         }
     });
+    publish(&reversed, &mut declarations).unwrap();
+    assert_eq!(declarations.len(), 4);
     assert_eq!(
-        visit_groups(&reversed, &declarations, &mut receive),
-        [Ok(())]
-    );
-    let forged = change("/recs/0/rules/1/rhs", json!(18));
-    assert_eq!(
-        visit_groups(&forged, &declarations, receive),
-        [Err(Invalid("incorrect enumeration branch"))]
-    );
-    assert_eq!(
-        batches,
-        [vec![1, 2], vec![17, 18, 19, 20], vec![1, 2, 3, 4]]
+        declarations[&NameId(4)].recursor,
+        Some(Recursor::Enumeration(EnumerationRecursor {
+            family: NameId(1),
+            constructors: Box::new([NameId(2), NameId(3)]),
+        }))
     );
 }
 
 #[test]
 fn recursor_collision_withholds_the_entire_group() {
-    let duplicate = Err(Invalid("duplicate declaration name"));
-    let declarations = HashSet::from([NameId(2)]);
-    let mut delivered = Vec::new();
-    let results = visit_groups(INDUCTIVES, &declarations, |members| {
-        delivered.extend(members.iter().map(|decl| decl.name));
-    });
-    assert_eq!(results[0], duplicate);
-    assert_eq!(delivered, [17, 18, 19, 20]);
-    assert_eq!(declarations, HashSet::from([NameId(2)]));
-
     let alias = change("/recs/0/name", json!(6));
     let mut records: Vec<_> = alias.lines().collect();
     records.insert(records.len() - 1, r#"{"in":6,"str":{"pre":1,"str":"rec"}}"#);
     let alias = records.join("\n");
-    assert_eq!(groups(&alias), [Ok(())]);
+    assert_eq!(check_export(alias.as_bytes()), Ok(()));
     for occupied in 1..=4 {
-        let declarations = HashSet::from([NameId(occupied)]);
-        let results = visit_groups(&alias, &declarations, |_| panic!("partial handoff"));
-        assert_eq!(results[0], duplicate);
-        assert_eq!(declarations, HashSet::from([NameId(occupied)]));
+        let mut declarations = Declarations::new();
+        publish(SWITCH, &mut declarations).unwrap();
+        declarations.retain(|name, _| *name == NameId(occupied));
+        assert_eq!(
+            publish(&alias, &mut declarations),
+            Err(Invalid("duplicate declaration name"))
+        );
+        assert_eq!(declarations.len(), 1);
+        assert!(declarations.contains_key(&NameId(occupied)));
     }
 }
 
@@ -173,7 +135,10 @@ fn forged_reductions_and_signatures() {
     ] {
         let input = change(path, value).replace("Switch", "Bool");
         assert!(
-            matches!(&groups(&input)[..], [Err(Invalid(_) | Malformed(_))]),
+            matches!(
+                check_export(input.as_bytes()),
+                Err(Invalid(_) | Malformed(_))
+            ),
             "{path}"
         );
     }
@@ -203,13 +168,9 @@ fn check_every_binder_and_the_major() {
             }
         });
         assert!(
-            matches!(&groups(&input)[..], [Err(Invalid(_))]),
+            matches!(check_export(input.as_bytes()), Err(Invalid(_))),
             "{id}: {path}"
         );
-        assert!(matches!(
-            crate::check_export(input.as_bytes()),
-            Err(Unsupported(_))
-        ));
     }
 }
 
@@ -221,8 +182,8 @@ fn short_product_ending_in_application_still_needs_reduction() {
         }
     });
     assert_eq!(
-        groups(&short),
-        [Err(Unsupported("inductive arity requires reduction"))]
+        check_export(short.as_bytes()),
+        Err(Unsupported("inductive arity requires reduction"))
     );
 }
 
@@ -234,7 +195,7 @@ fn match_by_canonical_tag_not_storage_order() {
             group["recs"][0]["rules"].as_array_mut().unwrap().reverse();
         }
     });
-    assert_eq!(groups(&reordered), [Ok(())]);
+    assert_eq!(check_export(reordered.as_bytes()), Ok(()));
     let swapped = edit(|record| {
         if let Some(group) = record.get_mut("inductive") {
             group["types"][0]["ctors"] = json!([3, 2]);
@@ -242,7 +203,7 @@ fn match_by_canonical_tag_not_storage_order() {
             group["ctors"][1]["cidx"] = json!(0);
         }
     });
-    assert!(matches!(&groups(&swapped)[..], [Err(Invalid(_))]));
+    assert!(matches!(check_export(swapped.as_bytes()), Err(Invalid(_))));
 }
 
 #[test]
@@ -254,27 +215,42 @@ fn only_bare_canonical_constants_can_name_constructors() {
     });
     let mut records: Vec<_> = alias.lines().collect();
     records.insert(6, r#"{"in":6,"str":{"pre":1,"str":"off"}}"#);
-    assert_eq!(groups(&records.join("\n")), [Ok(())]);
+    assert_eq!(check_export(records.join("\n").as_bytes()), Ok(()));
     let with_levels = edit(|record| {
         if record["ie"] == 2 {
             record["const"]["us"] = json!([1]);
         }
     });
-    assert!(matches!(&groups(&with_levels)[..], [Err(Invalid(_))]));
+    assert!(matches!(
+        check_export(with_levels.as_bytes()),
+        Err(Invalid(_))
+    ));
 }
 
 #[test]
-fn claimed_small_elimination_cannot_hide_missing_rules() {
-    let hidden = edit(|record| {
-        if let Some(group) = record.get_mut("inductive") {
-            group["types"][0]["hasLargeElim"] = json!(false);
-            group["recs"][0]["levelParams"] = json!([]);
-            group["recs"][0]["rules"] = json!([]);
-        }
-    });
+fn small_elimination_requires_prop_motive_and_no_rules_even_for_data() {
+    let small = |prop_motive: bool, keep_rules: bool| {
+        edit(|record| {
+            if prop_motive && record["ie"] == 4 {
+                record["sort"] = json!(0);
+            }
+            if let Some(group) = record.get_mut("inductive") {
+                group["types"][0]["hasLargeElim"] = json!(false);
+                group["recs"][0]["levelParams"] = json!([]);
+                if !keep_rules {
+                    group["recs"][0]["rules"] = json!([]);
+                }
+            }
+        })
+    };
+    assert_eq!(check_export(small(true, false).as_bytes()), Ok(()));
     assert_eq!(
-        groups(&hidden),
-        [Err(Invalid("incorrect enumeration elimination"))]
+        check_export(small(false, false).as_bytes()),
+        Err(Invalid("incorrect enumeration motive or minor"))
+    );
+    assert_eq!(
+        check_export(small(true, true).as_bytes()),
+        Err(Invalid("incorrect enumeration elimination"))
     );
 }
 
@@ -293,8 +269,8 @@ fn unsupported_flags_never_grant_elimination() {
     ] {
         assert!(
             matches!(
-                &groups(&change(path, json!(true)))[..],
-                [Err(Unsupported(_))]
+                check_export(change(path, json!(true)).as_bytes()),
+                Err(Unsupported(_))
             ),
             "{path}"
         );
@@ -302,12 +278,67 @@ fn unsupported_flags_never_grant_elimination() {
 }
 
 #[test]
-#[ignore = "supply a Lean export on stdin to inspect isolated groups"]
-fn inspect_enumerations() {
-    let input = std::io::read_to_string(std::io::stdin()).unwrap();
-    let results = groups(&input);
-    assert!(!results.is_empty());
-    for result in results {
-        println!("isolated group: {result:?}");
+fn forwarding_requires_the_checked_type_and_identity_arguments() {
+    let run = |suffix: &str| check_export(format!("{SWITCH}{suffix}").as_bytes());
+    assert_eq!(run(FORWARD), Ok(()));
+    assert_eq!(
+        run(&FORWARD.replace(r#""value":31"#, r#""value":22"#)),
+        Ok(())
+    );
+    for (from, to) in [
+        (r#""arg":24"#, r#""arg":6"#),
+        (r#""type":9,"body"#, r#""type":8,"body"#),
+        (r#""us":[2]"#, r#""us":[1]"#),
+        (r#""us":[2]"#, r#""us":[]"#),
+        (r#""levelParams":[5]"#, r#""levelParams":[]"#),
+        (r#""type":15"#, r#""type":14"#),
+        (r#""name":4"#, r#""name":3"#),
+    ] {
+        assert!(run(&FORWARD.replace(from, to)).is_err(), "{to}");
+    }
+}
+
+#[test]
+fn reduction_checks_every_minor_and_substitutes_the_selected_type() {
+    let run = |suffix: &str| check_export(format!("{SWITCH}{suffix}").as_bytes());
+    assert_eq!(run(APPLICATION), Ok(()));
+    for (from, to, error) in [
+        (
+            r#""fn":30,"arg":3"#,
+            r#""fn":30,"arg":2"#,
+            Invalid("argument type mismatch"),
+        ),
+        (
+            r#""fn":28,"arg":24"#,
+            r#""fn":28,"arg":5"#,
+            Invalid("enumeration minor type"),
+        ),
+        (
+            r#""fn":30,"arg":3"#,
+            r#""fn":30,"arg":1"#,
+            Unsupported("not an enumeration constructor"),
+        ),
+        (
+            r#""fn":30,"arg":3"#,
+            r#""fn":30,"arg":5"#,
+            Unsupported("neutral or computed enumeration major"),
+        ),
+        (
+            r#""us":[1]"#,
+            r#""us":[0]"#,
+            Invalid("enumeration elimination universe"),
+        ),
+        (
+            r#""us":[1]"#,
+            r#""us":[]"#,
+            Invalid("universe arity mismatch"),
+        ),
+        (
+            r#""fn":26,"arg":31"#,
+            r#""fn":26,"arg":30"#,
+            Unsupported("partial enumeration recursor"),
+        ),
+    ] {
+        assert_eq!(run(&APPLICATION.replace(from, to)), Err(error), "{to}");
     }
 }

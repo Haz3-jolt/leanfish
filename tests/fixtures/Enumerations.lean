@@ -34,6 +34,24 @@ def LargeChoice := (motive : ChoiceProof → Type) →
 
 noncomputable section
 
+def forwardVoid := @VoidToken.rec.{u}
+
+def forwardSwitch (motive : Switch → Sort u) (off : motive Switch.off)
+    (on : motive Switch.on) (t : Switch) : motive t :=
+  Switch.rec (motive := motive) off on t
+
+theorem pickOn (P Q : Prop) (h : Q) : Q :=
+  (fun (R : Prop) (r : R) => r) (Switch.rec (motive := fun _ => Prop) P Q Switch.on) h
+
+theorem pickOff (P Q : Prop) (h : P) : P :=
+  (fun (R : Prop) (r : R) => r) (Switch.rec (motive := fun _ => Prop) P Q Switch.off) h
+
+theorem pickMiddle (P Q R : Prop) (h : Q) : Q :=
+  (fun (S : Prop) (s : S) => s) (Signal.rec (motive := fun _ => Prop) P Q R Signal.waitHere) h
+
+def pickValue (A : Sort u) (left right : A) : A :=
+  Switch.rec (motive := fun _ => A) left right Switch.on
+
 example : EmptySignature.{u} := @VoidToken.rec.{u}
 example : SwitchSignature.{u} := @Switch.rec.{u}
 

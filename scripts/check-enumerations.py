@@ -10,10 +10,10 @@ import tempfile
 
 FIXTURES = Path("tests/fixtures")
 PIN = "4b0b4e960f459d46bcc702df65fcda065cba602f"
-OK = "Ok(())"
-BAD_PARAMS = 'Err(Malformed("inconsistent recursor parameters"))'
-BAD_TYPE = 'Err(Invalid("incorrect enumeration motive or minor"))'
-BAD_BRANCH = 'Err(Invalid("incorrect enumeration branch"))'
+OK = ""
+BAD_PARAMS = "malformed: inconsistent recursor parameters"
+BAD_TYPE = "invalid: incorrect enumeration motive or minor"
+BAD_BRANCH = "invalid: incorrect enumeration branch"
 CASES = {
     "MissingBranch": ("Switch.rec", BAD_PARAMS),
     "SwappedTags": ("Switch.rec", BAD_TYPE),
@@ -25,21 +25,12 @@ CASES = {
 
 def check(binary, label, records, expected):
     data = "".join(json.dumps(record) + "\n" for record in records).encode()
-    output = subprocess.check_output(
-        ["cargo", "test", "--quiet", "--locked", "--lib", "inspect_enumerations",
-         "--", "--ignored", "--nocapture"], input=data,
-    ).decode()
-    actual = [line for line in output.splitlines() if line.startswith("isolated group:")]
-    if actual != [f"isolated group: {expected}"]:
-        raise SystemExit(f"{label}: expected {expected}, got {output}")
     release = subprocess.run([binary], input=data, capture_output=True, timeout=30)
-    if expected == BAD_PARAMS:
-        status, message = 1, "malformed: inconsistent recursor parameters"
-    else:
-        status, message = 2, "unsupported: inductive semantics"
-    if (release.returncode, release.stdout, release.stderr) != (status, b"", f"{message}\n".encode()):
+    status = 0 if expected == OK else 1
+    stderr = b"" if expected == OK else f"{expected}\n".encode()
+    if (release.returncode, release.stdout, release.stderr) != (status, b"", stderr):
         raise SystemExit(f"{label}: unexpected release outcome {release}")
-    print(f"{label}: isolated {expected}; release {message}")
+    print(f"{label}: release {expected or 'accepted'}")
 
 
 def check_selection(binary, records):
@@ -79,8 +70,8 @@ def diagnostics():
         raise SystemExit(f"unexpected Lean errors: {errors}")
 
 
-def export(name):
-    data = subprocess.check_output(["leanexport", "Enumerations", "--", name])
+def export(name, module="Enumerations"):
+    data = subprocess.check_output(["leanexport", module, "--", name])
     records = [json.loads(line) for line in data.splitlines()]
     meta = records[0]["meta"]
     if meta["lean"]["githash"] != PIN or meta["exporter"] != {"name": "lean4export", "version": "3.2.0"}:
@@ -112,10 +103,14 @@ def compare(binary):
     if "4.38.0-rc1" not in version or PIN not in version:
         raise SystemExit(f"unexpected Lean: {version}")
     print(version.strip())
-    subprocess.run(["lean", "-R", FIXTURES, "-o", Path(os.environ["LEAN_PATH"]) / "Enumerations.olean",
-                    FIXTURES / "Enumerations.lean"], check=True)
+    for module in ["Enumerations", "SmallEnumerations"]:
+        subprocess.run(["lean", "-R", FIXTURES, "-o", Path(os.environ["LEAN_PATH"]) / f"{module}.olean",
+                        FIXTURES / f"{module}.lean"], check=True)
     diagnostics()
-    for name in ["VoidToken", "Signal", "ChoiceProof"]:
+    for name in ["SmallToken", "SmallSwitch"]:
+        check(binary, name, export(name, "SmallEnumerations"), OK)
+    for name in ["VoidToken", "Signal", "ChoiceProof", "pickOn", "pickOff", "pickMiddle", "pickValue",
+                 "forwardVoid", "forwardSwitch"]:
         check(binary, name, export(name), OK)
     check_selection(binary, export("Switch"))
     for name in ["EmptySignature", "SwitchSignature", *CASES]:
@@ -125,7 +120,7 @@ def compare(binary):
         candidate = records.pop()["def"]
         expected = CASES[name][1] if name in CASES else OK
         check(binary, name, signature(records, candidate), expected)
-    print("Pinned Lean differential passed for isolated groups; release checked structure only")
+    print("Pinned Lean differential passed for the locked release")
 
 
 def replay(binary):
@@ -136,6 +131,8 @@ def replay(binary):
     small = [record for record in inductives if "inductive" not in record] + [prop]
     check(binary, "Truce", small, OK)
     switch = list(map(json.loads, (FIXTURES / "enumeration.ndjson").read_text().splitlines()))
+    suffix = (FIXTURES / "enumeration-application.ndjson").read_text().splitlines()
+    check(binary, "pickOn", switch + list(map(json.loads, suffix)), OK)
     for name, (_, expected) in CASES.items():
         if name == "selectedOn":
             check_selection(binary, deepcopy(switch))

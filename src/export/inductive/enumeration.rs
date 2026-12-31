@@ -1,49 +1,39 @@
 use super::*;
-use crate::level::{LevelId, Scope};
+use crate::export::structure::CheckedGroup;
+use crate::level::{Level, LevelId, Scope};
+use crate::term::{EnumerationRecursor, Recursor};
 use rules::Domain;
 
 mod rules;
+#[cfg(test)]
 mod tests;
 
-pub(super) fn check<'group, R: BufRead>(
-    group: &'group Inductive,
+pub(in crate::export) fn check<R: BufRead>(
+    group: &Inductive,
     decoder: &Decoder<R>,
     arena: &Arena,
-    declarations: &HashSet<NameId>,
-    parameter: impl Fn(LevelId) -> Option<NameId>,
-) -> Result<Vec<&'group DeclRefs>, CheckError> {
-    group.check_structure(decoder, arena)?;
+) -> Result<CheckedGroup, CheckError> {
     let ([Object(ty)], [Object(rec)]) = (&group.types[..], &group.recs[..]) else {
         return Err(Unsupported("mutual enumeration"));
     };
-    if ty.num_params != 0
-        || ty.num_indices != 0
-        || !ty.decl.level_params.is_empty()
-        || ty.ctors.len() == 1
-        || group.ctors.iter().any(|Object(ctor)| ctor.num_fields != 0)
-    {
+    if ty.num_params != 0 || ty.num_indices != 0 || !ty.decl.level_params.is_empty() {
         return Err(Unsupported("not a closed empty type or enumeration"));
     }
-    if [
-        ty.is_unsafe,
-        ty.is_rec,
-        ty.is_k,
-        ty.has_eta,
-        ty.has_projections,
-        ty.is_impredicative,
-        rec.is_unsafe,
-        rec.k,
-    ]
-    .iter()
-    .any(|&flag| flag != Some(false))
-        || group
-            .ctors
-            .iter()
-            .any(|Object(ctor)| ctor.is_unsafe != Some(false))
+    if ty.is_unsafe
+        || ty.is_rec
+        || ty.is_k
+        || ty.has_eta
+        || ty.has_projections
+        || ty.is_impredicative
+        || rec.is_unsafe
+        || rec.k
+        || group.ctors.iter().any(|Object(ctor)| ctor.is_unsafe)
     {
         return Err(Unsupported("enumeration flags"));
     }
-    let Expr::Sort(level) = arena.get(arena.resolve(ty.decl.r#type)?) else {
+    let family = decoder.signature(arena, &ty.decl)?;
+    let mut recursor = decoder.signature(arena, &rec.decl)?;
+    let Expr::Sort(level) = arena.get(family.ty) else {
         return Err(Unsupported("enumeration sort requires reduction"));
     };
     let prop = Scope::new(&arena.levels, &[])?.sort(*level)? == 0;
@@ -57,39 +47,34 @@ pub(super) fn check<'group, R: BufRead>(
     ) {
         return Err(Invalid("incorrect enumeration elimination"));
     }
-    let owner = decoder.name(ty.decl.name)?;
+    let owner = family.name;
     let constant = |id| match arena.get(id) {
         Expr::Const { name, levels } if levels.is_empty() => Some(*name),
         _ => None,
     };
-    for Object(ctor) in &group.ctors {
-        let result = arena.resolve(ctor.decl.r#type)?;
-        if matches!(arena.get(result), Expr::App { .. }) {
+    let mut ordered = group.ctors.iter().collect::<Vec<_>>();
+    ordered.sort_unstable_by_key(|Object(ctor)| ctor.cidx);
+    let mut signatures = Vec::with_capacity(count);
+    for Object(ctor) in ordered {
+        let signature = decoder.signature(arena, &ctor.decl)?;
+        if matches!(arena.get(signature.ty), Expr::App { .. }) {
             return Err(Unsupported("constructor result requires reduction"));
         }
-        if constant(result) != Some(owner) {
+        if constant(signature.ty) != Some(owner) {
             return Err(Invalid("incorrect enumeration constructor result"));
         }
+        signatures.push(signature);
     }
-    let constructors = ty
-        .ctors
-        .iter()
-        .map(|&id| decoder.name(id).map(|name| name.0))
-        .collect::<Result<Vec<_>, _>>()?;
-    let universe = rec
-        .decl
-        .level_params
-        .first()
-        .map(|&id| decoder.name(id))
-        .transpose()?;
+    let constructors: Vec<_> = signatures.iter().map(|ctor| ctor.name.0).collect();
+    let universe = recursor.params.first().copied();
     let domain = |id| match *arena.get(id) {
         Expr::Pi { domain, body } if constant(domain) == Some(owner) => {
             let Expr::Sort(level) = arena.get(body) else {
                 return None;
             };
-            match universe {
-                Some(name) if parameter(*level) == Some(name) => Some(Domain::Motive),
-                None if *level == LevelId::ZERO => Some(Domain::Motive),
+            match (universe, arena.levels.get(*level)) {
+                (Some(name), Some(Level::Param(actual))) if actual == name => Some(Domain::Motive),
+                (None, _) if *level == LevelId::ZERO => Some(Domain::Motive),
                 _ => None,
             }
         }
@@ -101,7 +86,7 @@ pub(super) fn check<'group, R: BufRead>(
         }
         _ => None,
     };
-    let major = rules::prefix(arena.resolve(rec.decl.r#type)?, &constructors, |id| {
+    let major = rules::prefix(recursor.ty, &constructors, |id| {
         let Expr::Pi { domain: ty, body } = *arena.get(id) else {
             return None;
         };
@@ -145,15 +130,9 @@ pub(super) fn check<'group, R: BufRead>(
             return Err(Invalid("incorrect enumeration branch"));
         }
     }
-    let mut members = vec![&ty.decl; count + 1];
-    for Object(ctor) in &group.ctors {
-        members[1 + ctor.cidx as usize] = &ctor.decl;
-    }
-    members.push(&rec.decl);
-    for member in &members {
-        if declarations.contains(&decoder.name(member.name)?) {
-            return Err(Invalid("duplicate declaration name"));
-        }
-    }
-    Ok(members)
+    recursor.recursor = Some(Recursor::Enumeration(EnumerationRecursor {
+        family: owner,
+        constructors: signatures.iter().map(|ctor| ctor.name).collect(),
+    }));
+    Ok(CheckedGroup::new(family, signatures, recursor))
 }

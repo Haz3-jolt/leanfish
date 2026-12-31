@@ -1,11 +1,10 @@
-# Empty types and enumerations: isolated prerequisite
+# Empty types and enumerations in 3.2.0
 
-**No release authorization.** With LEAN-12 (`7a013c839447`), the release
-decoder reads 3.2.0 constants and checks group structure, but declines
-unresolved inductive semantics. In the isolated checker, after validating
-the last rule, `src/export/inductive/enumeration.rs` returns borrowed declaration
-records in family, constructor-tag, recursor order. These are test-only inputs
-for a future builder, not checked environment entries or permission to reduce.
+**No release authorization pending independent verification.** After structural
+validation, `src/export/inductive/enumeration.rs` derives signatures from the
+shared decoder and arena. Only a complete validation returns a `CheckedGroup`
+in family, constructor-tag, recursor order. Publication uses the same atomic
+preflight and declaration table as [structures](structures.md).
 
 - AC-1: Validate canonical empty and multi-constructor groups, recursor types
   and each computation rule. Test: `cargo test --locked --lib enumeration`
@@ -26,13 +25,14 @@ groups, unsafe declarations, recursion, K, eta or projections. Require each
 constructor result to be exactly `T` with no universe arguments. In this
 fragment there is no recursive argument to justify by positivity.
 
-Use the normalized closed sort, not `hasLargeElim`, to determine elimination:
+Use the normalized closed sort and constructor count to bound the permitted
+elimination. `hasLargeElim` can restrict that permission, never extend it:
 
 | Group | Motive | Recursor universe parameters | Rules |
 | --- | --- | --- | --- |
-| Empty, including an empty proposition | `T → Sort u` | `u` | none |
-| Nonempty data | `T → Sort u` | `u` | one per constructor |
-| Multi-constructor proposition | `T → Prop` | none | none |
+| Large, empty (including an empty proposition) | `T → Sort u` | `u` | none |
+| Large, nonempty data outside `Prop` | `T → Sort u` | `u` | one per constructor |
+| Small, any supported group (mandatory for nonempty `Prop`) | `T → Prop` | none | none |
 
 Check `Π (M : T → Sort u) (b₀ : M c₀) … (bₙ₋₁ : M cₙ₋₁) (t : T), M t`
 with `Sort u` replaced by `Prop` for small elimination. At minor `i`, `M` is
@@ -44,35 +44,51 @@ application type check but violates this equation. The walk checks generated
 syntax, not general conversion. More than one million minor visits across
 RHSs, or an arity shortfall ending in an application, declines.
 
+## Downstream use
+
+For a safe definition forwarding a checked enumeration recursor, require the
+same arena type ID, the same validated universe parameters and each formal
+instantiated by itself. The value may be the constant or a lambda prefix
+over exactly the corresponding product domains, applying the constant to
+those variables in binder order. Under `k` binders, stripping applications
+from outside in must encounter `#0` through `#(k-1)`. By the product rules
+each application reinstates its own binder in the codomain. The head is a
+closed checked constant, so no free term variable needs lifting. No general
+conversion, unfolding or inheritance of the recursor descriptor is implied.
+
+For reduction in the simple inference path, require a large eliminator and
+exactly the motive, `n` minors and major at the top of the application stack.
+Remaining frames are preserved. The major must be a bare constructor from
+the checked descriptor; an empty family has no such redex. Accept motives
+`fun (_ : T) => A` for a local type or a sort at the supplied elimination
+universe. Check **every** minor as a local variable of type `A`, including
+unselected alternatives. Resume inference at the minor for the major's tag,
+in the original context. A selected type variable therefore participates in
+ordinary dependent application. Small elimination has no computation rules.
+Neutral majors, computed branches and general dependent motives decline.
+
 ## Evidence and limits
 
-`enumeration_telescope` proves the actual prefix walk against an unrolled
-specification for 0, 2 and 3 constructors with arbitrary names, classified
-domains and missing steps. `enumeration_elimination` checks the policy for
-all machine-word counts except one and checks the selector against the wider
-equation `tag + index + 1 = n`. Both Kani harnesses passed, with all five
-cover goals. These are not proofs of decoding, classification of arena nodes,
-the major/result check, general telescope induction, registration or consistency.
+`scripts/check-proof.sh` runs four Kani harnesses on implementation functions:
 
-`tests/fixtures/enumeration.ndjson` is an independently written `Switch`
-example. The existing Lean export `inductives.ndjson` supplies `Hollow`,
-`Sprout` (unsupported) and `Truce`. Tests retain flags that the release
-decoder discards. The fixture reader uses the shared decoder and arena.
-Only an `Expr::Const` with no level arguments can name a family or constructor.
-`constants_follow_the_export_decoder` checks that 3.1.0 constants still
-decline and anonymous constants are malformed. Parameter lookup uses decoded
-`param` records. The reader stops at a definition or
-theorem and is not a stream checker. `handoff_only_after_the_final_rule` tests
-the two- and four-member batches, reversed storage order, and that a forged
-last branch gives the consumer nothing.
+- `enumeration_telescope`: prefix walk for 0, 2 and 3 constructors, symbolic
+  names, classified domains and missing steps.
+- `enumeration_elimination`: both modes for all machine-word counts except
+  one; RHS selection against the wider equation `tag + index + 1 = n`.
+- `enumeration_application`: extraction and selection on stacks up to six
+  entries for 0, 2 and 3 distinct constructor names, including partial stacks,
+  unknown majors and surrounding frames.
+- `enumeration_forwarding`: stripping zero or two lambdas in a fixed arena
+  with symbolic annotation IDs and argument indices.
 
-`recursor_collision_withholds_the_entire_group` checks the batch against a
-borrowed set of occupied canonical names before handoff. An occupied
-`Hollow.rec` withholds `Hollow` without suppressing the independent `Truce`
-batch. For `Switch`, wire ID 6 aliases `Switch.rec` at ID 4. The batch passes
-with an empty namespace, but a collision at any member delivers nothing and
-leaves the set unchanged. This is read-only preflight, not publication or a
-test of rollback in the shared environment.
+These do not prove the decoder, arena classification, environment, major or
+minor typing, universe substitution, unbounded induction or kernel soundness.
+Rust tests use the production checker. They exercise successful publication,
+reversed storage, forged final rules, and a collision at each canonical name
+including a second wire ID for the final recursor. Both failed validation and
+failed publication leave the old environment intact. The synthetic suffixes
+`enumeration-application.ndjson` and `enumeration-forward.ndjson` each append
+to `enumeration.ndjson` independently.
 
 ## Differential protocol
 
@@ -88,9 +104,9 @@ the generated group after its expression dependencies, replace the recursor
 type with that value and derive the minor count from the candidate telescope
 (subtract motive and major). Drop the helper definition. For the false equation,
 assign the `off` rule's RHS to the `on` rule, keeping the same motive and minors.
-Run the isolated Rust check and the locked release on each resulting stream.
+Run the locked release on each resulting stream.
 
-| Source check | Expected Lean result | Required isolated result |
+| Source check | Expected Lean result | Required release result |
 | --- | --- | --- |
 | `EmptySignature`, `SwitchSignature`, generated groups and true selections | success | complete batch |
 | `MissingBranch` | `Switch.rec` type mismatch | inconsistent recursor parameters |
@@ -98,85 +114,56 @@ Run the isolated Rust check and the locked release on each resulting stream.
 | `LargeChoice` | `ChoiceProof.rec` type mismatch | incorrect motive or minor |
 | `selectedOn` used to claim `off` | equation type mismatch | incorrect branch |
 
-**Required pinned differential passed in R-324.** `bash scripts/check-enumerations.sh`
-ran with Lean 4.38.0-rc1 (`4b0b4e960f459d46bcc702df65fcda065cba602f`)
-and lean4export 3.2.0. The positive recursor examples use `noncomputable
-section` so Lean checks their types without trying to generate executable
-code for the recursors. The isolated checker accepted the four generated
-groups and both signature ascriptions. All five Lean type mismatches matched
-the isolated rejections in the table. These compare source judgments with
-export mutations, not Lean importing a forged recursor.
-
-CI runs this differential unconditionally with the pinned tools in a scratch
-directory. The separate `bash scripts/check-enumerations.sh --fixtures` replay
-passed on `Hollow`, `Truce`, the synthetic `Switch` and five mutations. It
-cannot substitute for the differential. On the LEAN-12 refresh (R-624), both
-checks passed. In each suite the locked release rejects `MissingBranch` with
-exit 1 and `malformed: inconsistent recursor parameters`. The other ten
-differential streams and seven fixture probes exit 2 with `unsupported: inductive
-semantics`. This includes both the correct and forged `Switch.on` rules. The
-structural rejection does not establish semantic validation.
+CI checks both `bash scripts/check-enumerations.sh --fixtures` and the
+required Lean 4.38.0-rc1 (`4b0b4e960f459d46bcc702df65fcda065cba602f`)
+differential. `SmallEnumerations.lean` uses `addDecl` to generate restricted
+eliminators for an empty type and a binary data type. `pickOn`, `pickOff`
+and `pickMiddle` make the selected type observable via dependent application.
+`pickValue` exercises a local type motive and the two forwarding definitions
+exercise a bare and a lambda-wrapped recursor. No Lean tools run in leanfish.
 
 ## Public replay
+
+R-696 local locked stdin pair against `f95da56cb891`, cb9adefe (493 streams,
+nine large valid streams omitted). Not an independent run or a Mathlib result.
+
+| Metric | Base | Integrated |
+| --- | ---: | ---: |
+| Accepted valid / 258 | 32 | 40 |
+| Rejected invalid / 235 | 42 | 51 |
+| Declined | 419 | 402 |
+| Wrong, lost or errored decisions | 0 | 0 |
+| Parsed records (diagnostic) | 21,206 | 23,305 |
+| Published signatures (diagnostic) | 78 | 294 |
+| Published groups (diagnostic) | 4 | 78 |
+
+`structures::frozen_progress` counts signatures even before later declines;
+these are not additional completed decisions. First unsupported variants on
+the integrated stream were 374 inductives, 18 definitions, 3 lets, 2 axioms,
+2 constants, one natural literal, one projection and one theorem. PBox stays
+accepted. The seven requested tutorials all originally declined at group size.
+
+| Tutorial | Pinned `leanchecker-paranoid` | Integrated release |
+| --- | --- | --- |
+| 036, 037, 062, 063 | accept | accept |
+| 038, 064 | accept | decline at record 63: field-bearing structure, four signatures published |
+| 073 | reject at recursor universe arity | reject earlier: inconsistent recursor parameters |
 
 ```bash
 archive=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
 mkdir -p target/arena
-tar -xzf "$archive" -C target/arena --wildcards 'good/tutorial/03[678]*' 'good/tutorial/06[234]*' 'bad/tutorial/073*'
+tar -xzf "$archive" -C target/arena
 cargo build --locked --release
 head="${CARGO_TARGET_DIR:-target}/release/leanfish"
 for file in target/arena/{good/tutorial/{03[678],06[234]},bad/tutorial/073}_*.ndjson; do
     echo "$file"
     leanchecker-paranoid --from-export "$file" || echo "Lean: $?"
     "$head" <"$file" || echo "release: $?"
-    cargo test --locked --lib inspect_enumerations -- --ignored --nocapture <"$file"
 done
+find "$PWD/target/arena" -type f | sort | cargo test --release --locked --lib structures::frozen_progress -- --ignored --exact --nocapture
 ```
 
-| Tutorial | First release stop before LEAN-12 (line) | Isolated groups only |
-| --- | --- | --- |
-| 036, 062 | `const` (10) | empty data passes |
-| 037, 063 | `const` (7) | two constructors pass |
-| 038, 064 | `const` (7) | same, then `TwoBool` has fields and declines |
-| 073 | `const` (9) | empty proposition passes, LEAN-11 rejects the next recursor counts |
-
-On these same raw exports, pinned `leanchecker-paranoid` accepted all six
-valid streams and rejected 073 at `bogusRecursorFalse`: `BogusRecursor.rec`
-expected one universe argument but got none. The isolated structural check
-stops earlier. All seven release runs exited 2 with **zero verified declarations**.
-
-Local locked release pair, `ed0932c51d12` versus R-324 on `131f843`,
-cb9adefe (493 public streams, nine large valid cases omitted):
-
-- Both accept 28/258 valid and reject 19/235 invalid (15 invalid, four
-  malformed). Both decline 446. No gains, losses, wrong decisions or errors.
-  No new checked enumeration decisions.
-- First declines: 436 expressions, six product binder domains,
-  two format versions, one axiom and one universe-parameter limit.
-- Replaying each preceding definition/theorem prefix through its own EOF on
-  both binaries verified 58 declaration occurrences on each: 28 in accepted
-  streams, 29 before expression declines and one before a duplicate-name
-  rejection. These are not counts of parsed records or additional verdicts.
-- No full Mathlib input was mounted. The independent P-1312 comparison of
-  `ed0932c51d12` and `d51e6c3ed37d` had the same public totals and both
-  declined full Mathlib at an expression. Neither pair tests integration.
-
 ## Integration gate
-
-P-1736 independently compared `8dbedd9c` and `6bcf84cd` with the same public
-totals and both declining full Mathlib at an expression. R-376's local
-locked-release replay on the refreshed checkout also returned 28 accepts,
-19 rejects and 446 declines, including all seven tutorial stops above. This
-is not an independent integrated pair or a gain in checked declarations.
-
-The LEAN-12 refresh does not include LEAN-15's builder. The draft at
-`773207b16a36` uses `[Signature; 3]` and a single constructor, not the `n+2`
-signatures and distinct enumeration descriptor required here. After the
-shared provider lands, replace the fixture's parameter lookup, retain flags
-in production, and feed only a successful batch to `CheckedGroup`.
-Preflight all names before one atomic publication, including a collision on
-the last name. Do not add a second environment or enable application reduction
-without a checked major and the corresponding kernel proof.
 
 After integration, have the independent runner set `base` and `head` to the paired locked binaries,
 `archive` as above and `mathlib` to the full valid export. Report the SHAs,

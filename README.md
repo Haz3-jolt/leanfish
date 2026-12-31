@@ -14,8 +14,10 @@ and restricted dependent application.
 Theorem conclusions must be propositions. [Standalone definitions](docs/definitions.md)
 can also have non-propositional types, for example `def propAtType : Type := Prop`.
 In 3.2.0 the simple checker can reference earlier checked theorems and safe definitions
-at exactly their declared universe arity. The scoped product fallback still
-declines constant references. Unfolding and Mathlib remain unsupported.
+at exactly their declared universe arity. It also checks [one-field structures](docs/structures.md),
+[empty types and enumerations](docs/enumerations.md) and restricted uses of their recursors.
+The scoped product fallback still
+declines constant references. Indexed and recursive groups, unfolding and Mathlib remain unsupported.
 
 From the repository root on x86-64 Linux, use Rust 1.100.0 with Cargo,
 rustfmt and Clippy, Bash and the default Cargo target directory:
@@ -29,7 +31,7 @@ cargo test --locked
 bash scripts/check-release.sh target/release/leanfish
 ```
 
-Exit 0 is silent and requires at least one checked theorem or definition,
+Exit 0 is silent and requires at least one checked theorem, definition or inductive group,
 validation of every record and clean EOF. Exit 1
 reports `malformed:` (including read failures) or `invalid:` on stderr.
 Exit 2 reports `unsupported:`. The release script repeats the stdin integration
@@ -39,8 +41,8 @@ See [fixture provenance](tests/fixtures/README.md) for optional regeneration.
 
 The machine-checked results cover **bounded context lookup, lifting, argument
 type comparison, codomain substitution, universe argument pairing, guarded
-level operations, definition signature comparison, product formation steps
-and product universe folding**.
+level operations, definition signature comparison, product formation steps,
+product universe folding and selected structure and enumeration rules**.
 For the separate proof check,
 with rustup, `flock`, GNU `timeout` and Cargo's bin directory on `PATH`:
 

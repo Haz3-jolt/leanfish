@@ -3,6 +3,27 @@ use serde_json::{Value, json};
 
 const EXPORT: &str = include_str!("../fixtures/inductives.ndjson");
 
+#[test]
+fn checked_structure_stream() {
+    let input = include_str!("../fixtures/structures.ndjson");
+    verdict(input, "");
+    for (from, to, expected) in [
+        (r#""rhs":55"#, r#""rhs":54"#, "invalid"),
+        (r#""us":[1,4]"#, r#""us":[4,1]"#, "invalid"),
+        (r#""isUnsafe":false"#, r#""isUnsafe":true"#, "unsupported"),
+        (r#""isRec":false"#, r#""isRec":true"#, "unsupported"),
+        (r#""rhs":27"#, r#""rhs":1000"#, "malformed"),
+        (
+            r#""body":66,"name":21"#,
+            r#""body":63,"name":21"#,
+            "unsupported",
+        ),
+    ] {
+        verdict(&input.replacen(from, to, 1), expected);
+    }
+    verdict(&format!("{input}{{}}\n"), "malformed");
+}
+
 fn group_inputs(export: &str, project: bool) -> Vec<(String, Value)> {
     let mut prefix = String::new();
     let mut groups = Vec::new();
@@ -30,19 +51,20 @@ fn group_inputs(export: &str, project: bool) -> Vec<(String, Value)> {
 
 fn structural_pass(prefix: &str, group: &Value) {
     let input = append(prefix, std::slice::from_ref(group));
-    assert_eq!(
-        verdict(&input, "unsupported"),
-        "unsupported: inductive semantics\n"
-    );
+    assert_eq!(verdict(&input, "unsupported"), "unsupported: group size\n");
 }
 
 #[test]
 fn lean_inductive_differentials() {
     verdict(EXPORT, "unsupported");
-    let groups = group_inputs(EXPORT, true);
+    let groups = group_inputs(EXPORT, false);
     assert_eq!(groups.len(), 3);
-    for (prefix, group) in &groups {
-        structural_pass(prefix, group);
+    for (index, (prefix, group)) in groups.iter().enumerate() {
+        if index == 1 {
+            structural_pass(prefix, group);
+        } else {
+            verdict(&append(prefix, std::slice::from_ref(group)), "");
+        }
     }
 
     let (prefix, hollow) = &groups[0];
@@ -90,6 +112,8 @@ fn inductive_relationships() {
         ("/types/0/all", json!([1])),
         ("/types/0/ctors", json!([8, 8])),
         ("/types/0/ctors", json!([8])),
+        ("/types/0/hasEta", json!("true")),
+        ("/types/0/hasProjections", Value::Null),
         ("/ctors", json!([])),
         ("/ctors/0/name", json!(6)),
         ("/ctors/0/induct", json!(1)),
@@ -115,6 +139,13 @@ fn inductive_relationships() {
         *bad["inductive"].pointer_mut(path).unwrap() = replacement;
         verdict(&append(prefix, &[bad]), "malformed");
     }
+
+    let mut missing = sprout.clone();
+    missing["inductive"]["types"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("hasEta");
+    verdict(&append(prefix, &[missing]), "malformed");
 
     let aliases = append(
         prefix,

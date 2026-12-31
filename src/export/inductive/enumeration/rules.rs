@@ -6,10 +6,11 @@ pub enum Domain {
 }
 
 pub fn elimination(prop: bool, count: usize, large: bool, levels: usize, rules: usize) -> bool {
-    let unrestricted = !prop || count == 0;
-    large == unrestricted
-        && levels == usize::from(unrestricted)
-        && rules == if unrestricted { count } else { 0 }
+    if large {
+        (!prop || count == 0) && levels == 1 && rules == count
+    } else {
+        levels == 0 && rules == 0
+    }
 }
 
 pub fn prefix<Id>(
@@ -65,10 +66,10 @@ fn enumeration_elimination() {
     let large: bool = kani::any();
     let levels: usize = kani::any();
     let rules: usize = kani::any();
-    let valid = match (count, prop) {
-        (0, _) => large && levels == 1 && rules == 0,
-        (_, true) => !large && levels == 0 && rules == 0,
-        (_, false) => large && levels == 1 && rules == count,
+    let valid = match (levels, rules) {
+        (0, 0) => !large,
+        (1, branches) if branches == count => large && !(prop && count > 0),
+        _ => false,
     };
     assert_eq!(elimination(prop, count, large, levels, rules), valid);
     let tag: usize = kani::any();
@@ -77,4 +78,5 @@ fn enumeration_elimination() {
     assert_eq!(selected, tag as u128 + index as u128 + 1 == count as u128);
     kani::cover!(valid && selected && tag == 1 && count == 3 && !prop);
     kani::cover!(valid && prop && count == 2);
+    kani::cover!(valid && !prop && !large && count == 2);
 }
