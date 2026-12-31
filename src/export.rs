@@ -303,39 +303,67 @@ impl<'de> Deserialize<'de> for Line {
 }
 
 impl Line {
-    fn canonical_binder(input: &str) -> Option<Self> {
-        fn index(input: &str) -> Option<(u32, &str)> {
-            let end = input.bytes().position(|byte| !byte.is_ascii_digit())?;
-            let (digits, rest) = input.split_at(end);
-            if digits.len() > 1 && digits.starts_with('0') {
-                return None;
+    fn canonical_binder(mut input: &str) -> Option<Self> {
+        fn field<'a>(input: &mut &'a str, separator: char) -> Option<&'a str> {
+            let rest = input.strip_prefix(separator)?;
+            let (key, value) = rest.strip_prefix(' ').unwrap_or(rest).split_once(':')?;
+            *input = value.strip_prefix(' ').unwrap_or(value);
+            key.strip_prefix('"')?.strip_suffix('"')
+        }
+
+        fn index(input: &mut &str) -> Option<u32> {
+            let mut value = 0u32;
+            for (offset, byte) in input.bytes().enumerate() {
+                if !byte.is_ascii_digit() {
+                    *input = &input[offset..];
+                    return (offset != 0).then_some(value);
+                }
+                if offset != 0 && value == 0 {
+                    return None;
+                }
+                value = value.checked_mul(10)?.checked_add(u32::from(byte - b'0'))?;
             }
-            Some((digits.parse().ok()?, rest))
+            None
         }
 
-        fn binder(input: &str) -> Option<(Object<Binder>, &str)> {
-            let (body, rest) = index(input.strip_prefix(r#"{"binderInfo":"default","body":"#)?)?;
-            let (name, rest) = index(rest.strip_prefix(r#","name":"#)?)?;
-            let (r#type, rest) = index(rest.strip_prefix(r#","type":"#)?)?;
-            let binder = Binder {
-                name,
-                r#type,
-                body,
-                binder_info: Cow::Borrowed("default"),
-            };
-            Some((Object(binder), rest.strip_prefix('}')?))
+        fn binder(input: &mut &str) -> Option<Object<Binder>> {
+            let (mut name, mut ty, mut body, mut info) = (None, None, None, None);
+            for separator in ['{', ',', ',', ','] {
+                match field(input, separator)? {
+                    "name" => name = Some(index(input)?),
+                    "type" => ty = Some(index(input)?),
+                    "body" => body = Some(index(input)?),
+                    "binderInfo" => {
+                        *input = input.strip_prefix(r#""default""#)?;
+                        info = Some(Cow::Borrowed("default"));
+                    }
+                    _ => return None,
+                }
+            }
+            *input = input.strip_prefix('}')?;
+            Some(Object(Binder {
+                name: name?,
+                r#type: ty?,
+                body: body?,
+                binder_info: info?,
+            }))
         }
 
-        let input = input.strip_suffix('\n').unwrap_or(input);
-        if let Some(rest) = input.strip_prefix(r#"{"ie":"#) {
-            let (ie, rest) = index(rest)?;
-            let (lam, rest) = binder(rest.strip_prefix(r#","lam":"#)?)?;
-            (rest == "}").then_some(Self::Lam { ie, lam })
-        } else {
-            let (forall_e, rest) = binder(input.strip_prefix(r#"{"forallE":"#)?)?;
-            let (ie, rest) = index(rest.strip_prefix(r#","ie":"#)?)?;
-            (rest == "}").then_some(Self::Pi { ie, forall_e })
+        fn entry(input: &mut &str, separator: char) -> Option<Field> {
+            match field(input, separator)? {
+                "ie" => Some(Field::Ie(index(input)?)),
+                "lam" => Some(Field::Lam(binder(input)?)),
+                "forallE" => Some(Field::ForallE(binder(input)?)),
+                _ => None,
+            }
         }
+
+        let first = entry(&mut input, '{')?;
+        let second = entry(&mut input, ',')?;
+        if !matches!(input, "}" | "}\n") {
+            return None;
+        }
+        Self::indexed(first, second)
     }
 
     fn indexed(first: Field, second: Field) -> Option<Self> {
@@ -638,7 +666,12 @@ mod binder_tests {
     use super::*;
 
     const LAM: &str = r#"{"ie":7,"lam":{"binderInfo":"default","body":5,"name":2,"type":0}}"#;
-    const PI: &str = r#"{"forallE":{"binderInfo":"default","body":5,"name":2,"type":0},"ie":7}"#;
+    const BINDERS: [&str; 4] = [
+        LAM,
+        r#"{"forallE":{"binderInfo":"default","body":5,"name":2,"type":0},"ie":7}"#,
+        r#"{"ie":7,"forallE":{"name":2,"type":0,"body":5,"binderInfo":"default"}}"#,
+        r#"{"lam":{"type":0,"name":2,"binderInfo":"default","body":5},"ie":7}"#,
+    ];
 
     fn fields(line: Line) -> (&'static str, u32, u32, u32, u32, String) {
         let (kind, ie, binder) = match line {
@@ -658,10 +691,11 @@ mod binder_tests {
 
     #[test]
     fn canonical_matches_typed() {
-        for line in [LAM, PI] {
+        for line in BINDERS {
             for input in [
                 line.to_owned(),
                 format!("{line}\n"),
+                line.replace(',', ", ").replace(':', ": "),
                 line.replace('5', "4294967295"),
             ] {
                 let fast = Line::canonical_binder(&input).expect("canonical binder");
@@ -681,7 +715,7 @@ mod binder_tests {
 
     #[test]
     fn binder_stream_verdicts() {
-        for line in [LAM, PI] {
+        for line in BINDERS {
             compare_suffix(line, Ok(()));
             compare_suffix(&format!("{line}\r\n"), Ok(()));
             compare_suffix(&line.replace(':', " :\t"), Ok(()));
@@ -724,10 +758,6 @@ mod binder_tests {
             );
         }
         compare_suffix(
-            r#"{"lam":{"type":0,"name":2,"binderInfo":"default","body":5},"ie":7}"#,
-            Ok(()),
-        );
-        compare_suffix(
             &format!("{LAM}\n{{"),
             Err(Malformed("invalid export record")),
         );
@@ -740,7 +770,7 @@ mod binder_tests {
             assert!(serde_json::from_str::<Line>(input).is_err(), "{input:?}");
             compare_suffix(input, Err(Malformed("invalid export record")));
         };
-        for line in [LAM, PI] {
+        for line in BINDERS {
             for end in 1..line.len() {
                 reject(&line[..end]);
             }
@@ -769,6 +799,11 @@ mod binder_tests {
             for bad in [r#"\ud800"#, r#"\q"#, "\0", "\t"] {
                 reject(&line.replace("default", bad));
             }
+            reject(&line.replace("name", "body"));
+            reject(&line.replace("type", "name"));
+            reject(&line.replace("body", "type"));
+            reject(&line.replace(r#""binderInfo":"default""#, r#""body":5"#));
+            reject(&line.replace(',', ",\u{a0}"));
             reject(&line.replace(r#""ie":7"#, r#""ie":7,"ie":7"#));
             reject(&line.replace(r#""ie":7"#, r#""ie":7,"extra":0"#));
             reject(&format!("{line}{{}}"));
