@@ -55,6 +55,10 @@ fn binder(index: u32, kind: &str, domain: u32, body: u32) -> Value {
     json!({"ie":index,kind:{"binderInfo":"implicit","name":0,"type":domain,"body":body}})
 }
 
+fn app(index: u32, function: u32, argument: u32) -> Value {
+    json!({"ie":index,"app":{"fn":function,"arg":argument}})
+}
+
 fn append(prefix: &str, records: &[Value]) -> String {
     let mut stream = prefix.to_owned();
     for record in records {
@@ -67,6 +71,113 @@ fn append(prefix: &str, records: &[Value]) -> String {
 #[test]
 fn identity_stdin() {
     verdict(IDENTITY, "");
+}
+
+#[test]
+fn dependent_application() {
+    let identity = append(
+        primitives(),
+        &[
+            app(7, 6, 2),
+            app(8, 7, 1),
+            binder(9, "lam", 1, 8),
+            binder(10, "lam", 0, 9),
+            theorem(1, 4, 10),
+        ],
+    );
+    verdict(&identity, "");
+
+    let mismatch = append(
+        primitives(),
+        &[
+            json!({"ie":7,"bvar":2}),
+            binder(8, "forallE", 1, 7),
+            binder(9, "forallE", 0, 8),
+            binder(10, "forallE", 0, 9),
+            app(11, 6, 7),
+            app(12, 11, 1),
+            binder(13, "lam", 1, 12),
+            binder(14, "lam", 0, 13),
+            binder(15, "lam", 0, 14),
+            theorem(1, 10, 15),
+        ],
+    );
+    assert!(verdict(&mismatch, "invalid").contains("argument"));
+
+    for (domain, result, category) in [(2, 7, ""), (1, 2, "invalid"), (2, 2, "invalid")] {
+        let nested = append(
+            primitives(),
+            &[
+                json!({"ie":7,"bvar":2}),
+                binder(8, "forallE", domain, result),
+                binder(9, "forallE", 0, 8),
+                binder(10, "forallE", 0, 9),
+                binder(11, "lam", 2, 1),
+                binder(12, "lam", 0, 11),
+                binder(13, "lam", 0, 12),
+                app(14, 13, 1),
+                binder(15, "lam", 0, 14),
+                theorem(1, 10, 15),
+            ],
+        );
+        verdict(&nested, category);
+    }
+}
+
+#[test]
+fn application_lowers_outer_reference_and_preserves_inner_binder() {
+    let stream = append(
+        primitives(),
+        &[
+            json!({"ie":7,"bvar":3}),
+            binder(8, "forallE", 1, 7),
+            binder(9, "forallE", 0, 8),
+            binder(10, "forallE", 1, 9),
+            binder(11, "forallE", 0, 10),
+            binder(12, "lam", 1, 7),
+            binder(13, "lam", 0, 12),
+            binder(14, "lam", 2, 13),
+            app(15, 14, 1),
+            binder(16, "lam", 1, 15),
+            binder(17, "lam", 0, 16),
+            theorem(1, 11, 17),
+        ],
+    );
+    verdict(&stream, "");
+}
+
+#[test]
+fn application_operands() {
+    let prefix = append(
+        primitives(),
+        &[
+            app(7, 6, 2),
+            app(8, 7, 1),
+            binder(9, "lam", 0, 1),
+            app(10, 9, 2),
+        ],
+    );
+    for (function, argument, category) in [
+        (7, 8, ""),
+        (1, 1, "invalid"),
+        (8, 1, "invalid"),
+        (7, 2, "invalid"),
+        (7, 6, "invalid"),
+        (7, 10, "invalid"),
+        (6, 10, "unsupported"),
+        (6, 4, "unsupported"),
+    ] {
+        let stream = append(
+            &prefix,
+            &[
+                app(11, function, argument),
+                binder(12, "lam", 1, 11),
+                binder(13, "lam", 0, 12),
+                theorem(1, 4, 13),
+            ],
+        );
+        verdict(&stream, category);
+    }
 }
 
 #[test]
@@ -185,10 +296,20 @@ fn unsupported_axiom() {
 #[test]
 fn unsupported_after_valid() {
     verdict(&append(IDENTITY, &[axiom()]), "unsupported");
-    verdict(
-        &append(IDENTITY, &[json!({"ie":7,"app":{"fn":6,"arg":4}})]),
-        "unsupported",
-    );
+}
+
+#[test]
+fn application_records() {
+    verdict(&append(IDENTITY, &[app(7, 6, 4)]), "");
+    for broken in [
+        app(7, 7, 4),
+        app(7, 6, 7),
+        json!({"ie":7,"app":{"fn":6,"arg":4,"extra":0}}),
+        json!({"ie":7,"app":{"fn":6}}),
+        json!({"ie":7,"app":[6,4]}),
+    ] {
+        verdict(&append(IDENTITY, &[broken]), "malformed");
+    }
 }
 
 #[test]
@@ -200,10 +321,6 @@ fn truncated_stream() {
 #[test]
 fn bad_references() {
     let cases: &[(Value, &[&str])] = &[
-        (
-            json!({"ie":7,"app":{"fn":6,"arg":4}}),
-            &["/app/fn", "/app/arg"],
-        ),
         (
             json!({"ie":7,"const":{"name":1,"us":[0]}}),
             &["/const/name", "/const/us/0"],
