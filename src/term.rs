@@ -48,12 +48,14 @@ pub struct Signature {
     pub name: NameId,
     pub params: Vec<NameId>,
     pub ty: ExprId,
+    pub identity_domain: Option<LevelId>,
     pub recursor: Option<Recursor>,
 }
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum Recursor {
     Structure(StructureRecursor),
+    GeneralStructure,
     Direct,
     #[cfg_attr(
         not(test),

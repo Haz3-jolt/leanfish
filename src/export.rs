@@ -640,6 +640,7 @@ impl<R: BufRead> Decoder<R> {
                 .map(|&id| self.name(id))
                 .collect::<Result<_, _>>()?,
             ty: arena.resolve(decl.r#type)?,
+            identity_domain: None,
             recursor: None,
         })
     }
@@ -650,7 +651,11 @@ impl<R: BufRead> Decoder<R> {
         self.names(decl.level_params)
     }
 
-    pub fn next_record(&mut self, arena: &mut Arena) -> Result<Option<Record>, CheckError> {
+    pub fn next_record(
+        &mut self,
+        arena: &mut Arena,
+        declarations: &crate::Declarations,
+    ) -> Result<Option<Record>, CheckError> {
         self.line.clear();
         if self
             .input
@@ -812,7 +817,7 @@ impl<R: BufRead> Decoder<R> {
                 inductive: Object(group),
             } => {
                 group.check_structure(self, arena)?;
-                Record::Structure(group.check_semantics(self, arena)?)
+                Record::Structure(group.check_semantics(self, arena, declarations)?)
             }
         };
         Ok(Some(record))
@@ -1012,12 +1017,16 @@ fn incremental_shared_decode() {
         ..Gate::default()
     });
     let mut arena = Arena::default();
-    assert_eq!(decoder.next_record(&mut arena), Ok(Some(Record::Metadata)));
+    let declarations = crate::Declarations::new();
+    assert_eq!(
+        decoder.next_record(&mut arena, &declarations),
+        Ok(Some(Record::Metadata))
+    );
     assert_eq!(decoder.input.premature, 0);
     for (offset, line) in lines.enumerate() {
         assert!(decoder.input.available.is_empty());
         decoder.input.available = line;
-        let record = decoder.next_record(&mut arena);
+        let record = decoder.next_record(&mut arena, &declarations);
         assert_eq!(decoder.input.premature, 0);
         let expected = match offset {
             0 => Record::Name(NameId(1)),
@@ -1045,5 +1054,5 @@ fn incremental_shared_decode() {
     assert!(std::ptr::eq(arena.get(domain), arena.get(body)));
     assert_eq!(*arena.get(body), Expr::BVar(0));
     decoder.input.eof = true;
-    assert_eq!(decoder.next_record(&mut arena), Ok(None));
+    assert_eq!(decoder.next_record(&mut arena, &declarations), Ok(None));
 }

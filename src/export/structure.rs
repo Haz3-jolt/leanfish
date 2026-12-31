@@ -6,32 +6,31 @@ use std::collections::HashSet;
 use std::io::BufRead;
 use std::iter::once;
 
+mod formation;
 mod schema;
-use schema::{Node, Schema};
+use schema::{Mismatch, Node, Schema};
 
 #[derive(Debug, Eq, PartialEq)]
 pub struct CheckedGroup(Vec<Signature>);
 
-fn project(arena: &Arena, id: ExprId) -> Option<Node<NameId, ExprId>> {
-    let param = |level| match arena.levels.get(level)? {
-        Level::Param(name) => Some(name),
-        _ => None,
+fn project(arena: &Arena, params: &[NameId], id: ExprId) -> Result<Node<NameId, ExprId>, Mismatch> {
+    let param = |level| match arena.levels.get(level) {
+        Some(Level::Param(name)) => Ok(name),
+        _ => Err(Mismatch::Conversion),
     };
-    Some(match *arena.get(id) {
-        Expr::Sort(level) => match arena.levels.get(level)? {
-            Level::Param(name) => Node::Sort(name),
-            Level::Succ(LevelId::ZERO) => Node::Type(None),
-            Level::Succ(base) => Node::Type(Some(param(base)?)),
-            _ => return None,
-        },
-        Expr::Const { name, ref levels } => Node::Const(
-            name,
-            match &**levels {
-                [] => None,
-                [level] => Some(param(*level)?),
-                _ => return None,
-            },
-        ),
+    Ok(match *arena.get(id) {
+        Expr::Sort(level) => Node::Sort(param(level)?),
+        Expr::Const { name, ref levels } => {
+            if levels.len() != params.len() {
+                return Err(Mismatch::Invalid);
+            }
+            for (&level, &expected) in levels.iter().zip(params) {
+                if param(level)? != expected {
+                    return Err(Mismatch::Invalid);
+                }
+            }
+            Node::Const(name)
+        }
         Expr::BVar(index) => Node::Var(index),
         Expr::Pi { domain, body } => Node::Pi(domain, body),
         Expr::Lam { domain, body } => Node::Lam(domain, body),
@@ -39,11 +38,64 @@ fn project(arena: &Arena, id: ExprId) -> Option<Node<NameId, ExprId>> {
     })
 }
 
+fn annotation(
+    arena: &Arena,
+    expected: ExprId,
+    actual: ExprId,
+    lift: usize,
+) -> Result<(), Mismatch> {
+    if lift == 0 {
+        if arena.get(expected) == arena.get(actual)
+            || matches!(*arena.get(expected), Expr::App { argument, .. } if arena.get(argument) == arena.get(actual))
+        {
+            return Ok(());
+        }
+        return Err(match arena.get(actual) {
+            Expr::Pi { .. } | Expr::Lam { .. } => Mismatch::Invalid,
+            _ => Mismatch::Conversion,
+        });
+    }
+    let mut pending = vec![(expected, actual)];
+    while let Some((expected, actual)) = pending.pop() {
+        match (arena.get(expected), arena.get(actual)) {
+            (Expr::BVar(index), Expr::BVar(observed)) => {
+                if index.checked_add(lift) != Some(*observed) {
+                    return Err(Mismatch::Invalid);
+                }
+            }
+            (
+                Expr::Pi { domain, body },
+                Expr::Pi {
+                    domain: input,
+                    body: output,
+                },
+            )
+            | (
+                Expr::App {
+                    function: domain,
+                    argument: body,
+                },
+                Expr::App {
+                    function: input,
+                    argument: output,
+                },
+            ) => {
+                pending.push((*domain, *input));
+                pending.push((*body, *output));
+            }
+            (left, right) if left == right => {}
+            _ => return Err(Mismatch::Conversion),
+        }
+    }
+    Ok(())
+}
+
 impl Inductive {
     pub(super) fn check_semantics(
         self,
         decoder: &Decoder<impl BufRead>,
         arena: &Arena,
+        declarations: &Declarations,
     ) -> Result<CheckedGroup, CheckError> {
         let ([Object(owner)], [Object(rec)]) = (&*self.types, &*self.recs) else {
             return Err(Unsupported("group size"));
@@ -54,7 +106,7 @@ impl Inductive {
         let [Object(ctor)] = &*self.ctors else {
             return Err(Unsupported("group size"));
         };
-        if owner.num_params != 1 || owner.num_indices != 0 || ctor.num_fields != 1 {
+        if owner.num_indices != 0 || ctor.num_fields == 0 || rec.rules.is_empty() {
             return Err(Unsupported("structure shape"));
         }
         if owner.is_unsafe
@@ -71,38 +123,69 @@ impl Inductive {
         let [Object(rule)] = &*rec.rules else {
             return Err(Unsupported("rule count"));
         };
+        if owner.has_eta && !owner.has_projections {
+            return Err(Invalid("structure eta requires projections"));
+        }
         let family = decoder.signature(arena, &owner.decl)?;
         let constructor = decoder.signature(arena, &ctor.decl)?;
         let mut recursor = decoder.signature(arena, &rec.decl)?;
-        let universe = match family.params.as_slice() {
-            [] => None,
-            [level] => Some(*level),
-            _ => return Err(Unsupported("structure universes")),
-        };
         let Some((&target, remaining)) = recursor.params.split_first() else {
             return Err(Invalid("missing elimination universe"));
         };
         if remaining != family.params {
             return Err(Invalid("inconsistent structure universes"));
         }
+        let telescope = formation::check(arena, declarations, &family, &constructor)?;
         let schema = Schema {
             family: family.name,
             constructor: constructor.name,
-            universe,
             target,
+            parameters: &telescope.parameters,
+            fields: &telescope.fields,
         };
-        let read = |id| project(arena, id);
-        let field_arity = schema
-            .formation(&read, family.ty, constructor.ty)
-            .ok_or(Unsupported("structure formation or field"))?;
+        let read = |id| project(arena, &family.params, id);
         schema
-            .elimination(&read, field_arity, recursor.ty, arena.resolve(rule.rhs)?)
-            .ok_or(Invalid("structure eliminator or rule"))?;
-        recursor.recursor = Some(Recursor::Structure(StructureRecursor {
-            family: family.name,
-            constructor: constructor.name,
-            field_arity,
-        }));
+            .instance(&read, telescope.output, family.name, schema.fields.len())
+            .map_err(|error| match error {
+                Mismatch::Conversion => formation::OUTSIDE,
+                Mismatch::Invalid => Invalid("structure constructor result"),
+            })?;
+        schema
+            .elimination(
+                &read,
+                |expected, actual, lift| annotation(arena, expected, actual, lift),
+                recursor.ty,
+                arena.resolve(rule.rhs)?,
+            )
+            .map_err(|error| match error {
+                Mismatch::Conversion => Unsupported("structure conversion"),
+                Mismatch::Invalid => Invalid("structure eliminator or rule"),
+            })?;
+        let unary = match arena.levels.get(telescope.result) {
+            Some(Level::Succ(base)) => match family.params.as_slice() {
+                [] => base == LevelId::ZERO,
+                [param] => {
+                    matches!(arena.levels.get(base), Some(Level::Param(name)) if name == *param)
+                }
+                _ => false,
+            },
+            _ => false,
+        };
+        recursor.recursor = Some(
+            if let ([parameter], [field]) = (schema.parameters, schema.fields)
+                && unary
+                && arena.get(*parameter) == &Expr::Sort(telescope.result)
+                && let Some(field_arity) = schema::field(&|id| read(id).ok(), *field, 0)
+            {
+                Recursor::Structure(StructureRecursor {
+                    family: family.name,
+                    constructor: constructor.name,
+                    field_arity,
+                })
+            } else {
+                Recursor::GeneralStructure
+            },
+        );
         Ok(CheckedGroup::new(family, [constructor], recursor))
     }
 }
@@ -138,6 +221,7 @@ mod tests {
             name: NameId(name),
             params: Vec::new(),
             ty: Arena::default().push(0, Expr::Sort(LevelId::ZERO)).unwrap(),
+            identity_domain: None,
             recursor: None,
         }
     }

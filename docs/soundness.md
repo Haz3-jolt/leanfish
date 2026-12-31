@@ -54,7 +54,7 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    `check_export` rejects repeated canonical names across all kinds. It adds
    a theorem or definition signature to the shared environment **only after**
    `check_declaration` succeeds. A 3.2.0 inductive must independently pass
-   structural validation and either the [one-field schema](structures.md) or
+   structural validation and either the [structure schema](structures.md) or
    the [direct recursion schema](recursive.md) before `CheckedGroup::publish`
    preflights and inserts the family, all constructors and the recursor. Metadata,
    names and expressions never count as declarations. Success requires clean
@@ -110,9 +110,11 @@ at **use**: allocating syntax does not introduce a declaration. In `infer`,
 the current declaration and all later ones are absent from the environment.
 Only signatures of checked theorems, safe definitions and complete inductive
 groups are available, never an axiom, opaque declaration or a provisional member.
-The table stores no bodies. Only a structure recursor carries a derived
-descriptor for [restricted elimination](structures.md#publication-and-downstream-use)
-in a definition body. There is no unfolding path.
+The table stores no bodies. For a verified safe definition syntactically
+`fun (x : Sort u) => x`, the signature records `u` for the structure
+parameter check only. There is no general unfolding path. Only the original
+unary structure fragment enables [restricted elimination](structures.md#publication-and-downstream-use)
+in a definition body.
 
 `Scope::with_arguments` checks exact arity and normalizes every actual in
 the caller, including arguments for unused parameters. `bind` pairs results
@@ -324,7 +326,7 @@ five for application, three each for `guarded_level_rules`,
 `exact_simultaneous_bindings` and `complete_signature`, and two each
 for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
 The five [scoped product harnesses](products.md) have fifteen covers in total.
-The three [structure harnesses](structures.md) have six covers.
+The five [structure harnesses](structures.md) have ten covers.
 The two eta harnesses have seven covers and the two recursive-field
 harnesses have three. The operand harness has three more.
 The two [export profile harnesses](export31.md) have five.

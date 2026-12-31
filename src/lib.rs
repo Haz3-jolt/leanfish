@@ -37,7 +37,7 @@ fn check_records<R: BufRead>(
     declarations: &mut Declarations,
 ) -> Result<(), CheckError> {
     let mut arena = term::Arena::default();
-    while let Some(record) = decoder.next_record(&mut arena)? {
+    while let Some(record) = decoder.next_record(&mut arena, declarations)? {
         let (declaration, judgment) = match record {
             export::Record::Metadata
             | export::Record::Name(_)
@@ -53,6 +53,7 @@ fn check_records<R: BufRead>(
         if declarations.contains_key(&declaration.name) {
             return Err(CheckError::Invalid("duplicate declaration name"));
         }
+        let is_definition = matches!(judgment, kernel::Judgment::Definition);
         kernel::check_declaration(
             &arena,
             &declaration,
@@ -60,12 +61,22 @@ fn check_records<R: BufRead>(
             judgment,
             decoder.allows_scoped_products(&declaration),
         )?;
+        let identity_domain = if is_definition
+            && let term::Expr::Lam { domain, body } = *arena.get(declaration.value)
+            && arena.get(body) == &term::Expr::BVar(0)
+            && let term::Expr::Sort(level) = *arena.get(domain)
+        {
+            Some(level)
+        } else {
+            None
+        };
         declarations.insert(
             declaration.name,
             term::Signature {
                 name: declaration.name,
                 params: declaration.params,
                 ty: declaration.ty,
+                identity_domain,
                 recursor: None,
             },
         );
