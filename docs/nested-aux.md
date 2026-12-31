@@ -155,46 +155,43 @@ checked environment remain outstanding.
 ## Paired verification
 
 P-1954 compared divergent tips: `50868cc6` lacked the product-domain
-checker in `2181d3ce` and declined both cases below with `product as a
-binder domain`. Factory merge `ed1029e5` includes both parents and retains
-the product, eta and auxiliary proof gates. Local locked release replay:
+checker in `2181d3ce` and declined both product controls. P-2315 repeated
+the problem after LEAN-29: `0507c840` shared only `2181d3ce` with the new
+base and declined `level-max-imax` with `too many universe parameters`.
+Neither comparison measured the integrated change.
 
-| Frozen input | Lean default kernel | `2181d3ce` and `ed1029e5` (each) |
+Local R-466 replay (not the independent published pair): base
+`74fd6f0b068da805deb7e387ddc551c0035cd406` is a parent of Factory merge
+`f0a97ffaa1a04839841ddf03bc501c72c660e9ec`. The merge retains the wide-level,
+product, eta and auxiliary proof gates. Locked releases on stdin:
+
+| Frozen input | Lean default kernel | `74fd6f0b` and `f0a97ffa` (each) |
 | --- | --- | --- |
 | `bad/bugs/open-term-cache-context.ndjson` | reject 1, application type mismatch | invalid 1, product type mismatch |
 | `good/tutorial/029_defEqLambda.ndjson` | accept 0 | accept 0 |
+| `good/perf/level-max-imax.ndjson` | accept 0 | accept 0 |
 
-All 493 public outcomes matched the integrated base: 29 accepted, 16 invalid,
-4 malformed and 444 declined (439 expressions, two format versions, one
-axiom, one universe parameter limit and one product requiring conversion).
+All 493 public outcomes matched the integrated base: 30 accepted, 16 invalid,
+4 malformed and 443 declined (439 expressions, two format versions, one
+axiom and one product requiring conversion).
 No wrong or lost decisions, crashes, timeouts or execution errors. **Zero
 new fully checked declarations and zero whole-file gains**: production
-sources are unchanged from the base. The two decisions belong to LEAN-22.
+sources are unchanged from the base. The controls exercise LEAN-22 and LEAN-29.
 
-For independent replay, pin the full base and **published** C-34 head SHAs
-from Factory, not the local merge. Use fresh remote-tracking refs and locked
-release binaries built from those exact revisions. Check both controls on
-each arm: a pair of declines would not count as a loss in `check-arena.py`.
+Per P-2567, Factory must record the full base and **published** C-34 head
+SHAs on the LEAN-44 board before independent replay. Use fresh remote-tracking
+refs and check out the pinned head. The script checks ancestry before building
+each pinned tree separately and requires all three decisions on **both** arms:
+two declines would not count as a loss in `check-arena.py`.
 
 ```sh
-test "$(git rev-parse origin/main)" = "$BASE_SHA" || exit 1
 test "$(git rev-parse origin/factory/lean-44)" = "$HEAD_SHA" || exit 1
-git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA" || exit 1
-mkdir -p target || exit 1
-tar -xOzf "$archive" bad/bugs/open-term-cache-context.ndjson > target/cache.ndjson || exit 1
-tar -xOzf "$archive" good/tutorial/029_defEqLambda.ndjson > target/lambda.ndjson || exit 1
-for bin in "$BASE_BIN" "$HEAD_BIN"; do
-  status=0
-  "$bin" < target/cache.ndjson 2> target/cache.err || status=$?
-  test "$status" = 1 || exit 1
-  grep -q '^invalid:' target/cache.err || exit 1
-  "$bin" < target/lambda.ndjson || exit 1
-done
-python3 scripts/check-arena.py "$archive" "$BASE_BIN" "$HEAD_BIN"
+bash scripts/check-nested-aux-pair.sh "$BASE_SHA" "$HEAD_SHA" "$archive"
 ```
 
-Per P-2097, record both full SHAs, per-input changes, first declines and
-errors on the LEAN-44 board. Local checks do not cover full Mathlib. Keep
+If either tip moves, refresh through Factory and repin before scoring. Report
+per-input changes, first declines and errors on the board. The public script
+does not cover full Mathlib. Keep
 AC-15/17 open until the independent 493-case and full Mathlib pair has no
 lost or wrong decisions, crashes, timeouts or execution errors, and CI, all
 proofs and independent review pass on that same published head.
