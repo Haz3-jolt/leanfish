@@ -11,7 +11,8 @@ import tempfile
 
 FIXTURES = Path("tests/fixtures")
 REVISION = "4b0b4e960f459d46bcc702df65fcda065cba602f"
-INDUCTIVE = "unsupported: inductive semantics"
+STRUCTURE_SHAPE = "unsupported: structure shape"
+GROUP_SIZE = "unsupported: group size"
 SAFETY = "unsupported: definition safety"
 
 
@@ -77,13 +78,13 @@ def controls(directory, binary):
     names = {row["in"]: row["str"]["str"] for row in spin if "str" in row}
     if not any(names.get(row["opaque"]["name"]) == "spin" for row in spin if "opaque" in row):
         raise SystemExit("missing opaque spin interface")
-    compare("useSpin", valid, spin, INDUCTIVE)
+    compare("useSpin", valid, spin, STRUCTURE_SHAPE)
     source = "import Safety\ntheorem unfoldSpin : spin 0 = 0 := rfl\n"
     outcome = lean(directory, "Unfold", source, "Not a definitional equality")
     expr = {row["ie"]: row for row in spin if "ie" in row}
     equality = expr[spin[-1]["thm"]["type"]]["app"]
     equality["arg"] = expr[equality["arg"]]["app"]["arg"]
-    compare("unfoldSpin (mutation)", outcome, spin, INDUCTIVE)
+    compare("unfoldSpin (mutation)", outcome, spin, STRUCTURE_SHAPE)
 
 
 def references(directory):
@@ -149,7 +150,7 @@ def main():
             for path, outcome, rows in references(directory):
                 if archive is None:
                     data = "\n".join(map(json.dumps, rows)).encode()
-                    after = replay(args.head.resolve(), data, INDUCTIVE)
+                    after = replay(args.head.resolve(), data, GROUP_SIZE)
                     print(f"{path} (reconstructed mutation): {outcome}; checker {after}")
                     continue
                 data = archive.extractfile(path).read()
@@ -158,8 +159,8 @@ def main():
                     rows, frozen = literal_claim(rows), literal_claim(frozen)
                 if rows != frozen:
                     raise SystemExit(f"{path}: reconstruction mismatch")
-                before = replay(args.base.resolve(), data, INDUCTIVE)
-                after = replay(args.head.resolve(), data, INDUCTIVE)
+                before = replay(args.base.resolve(), data, GROUP_SIZE)
+                after = replay(args.head.resolve(), data, GROUP_SIZE)
                 print(f"{path}: {outcome}; base {before}; head {after}")
 
 

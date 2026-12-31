@@ -1,7 +1,7 @@
 # Declaration safety: isolated prerequisite
 
-**No new release decisions.** At `7a013c8` LEAN-12 resolves constants in a
-prefix of checked theorems and safe definitions. The decoder declines unsafe
+**No new release decisions.** At `f95da56` the checked prefix contains signatures
+of theorems, safe definitions and supported structures. The decoder declines unsafe
 and partial definitions before publication. `src/kernel/safety.rs` is built
 under `test` or `kani` only (LEAN-34, P-1227 and P-3642). A decoder decline
 is not evidence that the dependency was checked.
@@ -32,10 +32,11 @@ not permission to use its signature.
 
 Integration obligations, not proved or enabled here:
 
-- In LEAN-12's `Declarations`, replace the `Theorem` value with one `Entry`
-  per canonical `NameId`, not a second resolver. Keep duplicate, earlier-prefix,
-  scope and arity checks.
-  Use `safe_signature()` in `with_constant` before instantiating the signature.
+- In `Declarations`, attach trust to the existing `Signature` in one entry
+  per canonical `NameId`, not a second resolver. Preserve recursor metadata,
+  atomic structure publication, duplicate, earlier-prefix, scope and arity checks.
+  Require signature permission in both `with_constant` and `infer` before
+  instantiation or recursor dispatch.
   Supply complete dependency iterators for both roots, including implicit
   prelude identities, and the appropriate real typing check. Cache hits must
   not bypass those checks. Propagate missing prerequisites as unsupported.
@@ -74,7 +75,7 @@ index shifts under the cleared environment in `tests/cli.rs`.
 
 Use Lean 4.38.0-rc1, commit `4b0b4e960f459d46bcc702df65fcda065cba602f`,
 and its bundled leanexport 3.2.0 on `PATH`. `BASE_BIN` is an absolute path
-to the locked release saved from `7a013c839447beb596f80df88437d1ad099d280f`.
+to the locked release saved from `f95da56cb891e13eedb0128c895e811a95b1e4a8`.
 
 ```sh
 cargo build --release --locked
@@ -100,22 +101,22 @@ export stops leanfish at `definition safety`, as does exporting `risky` alone.
 Lean exports `spin` as opaque, accepts `spin 0 = spin 0` by reflexivity and
 rejects `spin 0 = 0` by reflexivity (not definitionally equal). The negative
 export changes the equality's right operand to the argument zero, leaving the
-proof unchanged. Both exports stop at `inductive semantics`.
+proof unchanged. Both exports stop at `unsupported: structure shape`.
 
 ## Frozen comparisons
 
 The archive SHA-256 is `724fa9f521ab5dfe29cae682312253dbb7eb2a58fb99bf2445771cd2145e5d6a`.
 These are source **reconstructions**, not Lean verification of mutated NDJSON.
 Each row uses the pinned command above on the indicated module and replays the
-unchanged `bad/` member bytes separately on each binary. `2 inductive` means
-`unsupported: inductive semantics` at the `False` group, masking safety.
+unchanged `bad/` member bytes separately on each binary. `2 group` means
+`unsupported: group size` at the constructorless `False` group, masking safety.
 
 | Member under `bad/` | Lean module and observed outcome | Base | Head |
 | --- | --- | --- | --- |
-| `tutorial/137_falseFromUnsafe.ndjson` | `UnsafeLoop` 1: kernel rejects use of unsafe `unsafeLoop` | 2 inductive | 2 inductive |
-| `tutorial/138_falseFromPartial.ndjson` | `PartialLoop` 1: `partialLoop` is not a function; then unknown identifier | 2 inductive | 2 inductive |
-| `bad-prelude/unsafe-nat-false.ndjson` | `ForgedNat` 1: numerals are data but expected type is a proposition; also internal exception #3 | 2 inductive | 2 inductive |
-| `bad-prelude/unsafe-string-false.ndjson` | `ForgedString` 0: accepted, no error | 2 inductive | 2 inductive |
+| `tutorial/137_falseFromUnsafe.ndjson` | `UnsafeLoop` 1: kernel rejects use of unsafe `unsafeLoop` | 2 group | 2 group |
+| `tutorial/138_falseFromPartial.ndjson` | `PartialLoop` 1: `partialLoop` is not a function; then unknown identifier | 2 group | 2 group |
+| `bad-prelude/unsafe-nat-false.ndjson` | `ForgedNat` 1: numerals are data but expected type is a proposition; also internal exception #3 | 2 group | 2 group |
+| `bad-prelude/unsafe-string-false.ndjson` | `ForgedString` 0: accepted, no error | 2 group | 2 group |
 
 For 137 the script exports the accepted `unsafeLoop : False := unsafeLoop`
 prefix alone and appends the forbidden theorem using the same self-reference.
@@ -128,8 +129,8 @@ with format 3.2.0), different record/name ordering and implicit recursor motive.
 The script compares the relevant names, proposition, `False`, literal and both
 declarations after the hint change, not byte equality of those prefixes.
 
-Local paired public results: 31/258 valid accepts and 42/235 invalid rejects
-(21 invalid, 21 malformed) on both, 420 unchanged declines, zero wrong, lost,
-errors or gains. The 23 decisions restored relative to `e6f9221` already
-occur on `7a013c8`. Fresh independent integrated Arena and full Mathlib results,
+Local paired public results: 32/258 valid accepts and 42/235 invalid rejects
+(21 invalid, 21 malformed) on both, 419 unchanged declines, zero wrong, lost,
+errors or gains. The `renovation/066_PBox` acceptance restored relative to
+`b84ec33` comes from `f95da56`. Fresh independent integrated Arena and full Mathlib results,
 CI and review are still required; no Mathlib result is inferred here.
