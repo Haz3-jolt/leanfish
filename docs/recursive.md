@@ -111,24 +111,63 @@ negative Lean source and runs the focused Rust tests and release binaries.
 Lean rejects the negative declaration, so its stdin case is **synthetic**:
 replace `A → Branch A` with `Branch A → A` in the constructor only.
 
-R-278 local replay (base `e795b0b76a86` and this change):
+R-385 local locked-release replay, **not** the published draft comparison:
 
-| Input | Lean source or frozen expectation | Release probe | Production stdin, both |
+* Base: `2181d3ce907755be703bd73575eca2a02f6b0d29` (`origin/main`).
+* Candidate: `73f628978e26bcea47e9375d658bdd492e1f5910` (provider merge,
+  with the base as its second parent). The probe is candidate-only.
+
+| Input | Lean 4.38.0-rc1 `leanchecker --from-export` | Release probe | Production stdin, both |
 |---|---|---|---|
-| Branch | good | 0 prerequisite | 2 unsupported: expression |
-| Grove (direct and mixed branches) | good | 0 prerequisite | 2 unsupported: expression |
-| Sprout | good | 2 indexed group; field and IH tested separately | 2 unsupported: expression |
-| Negative mutation | bad source, non positive occurrence | 1 negative recursive occurrence | 2 unsupported: expression |
-| tutorial/116, 117 | bad | placeholder recursors are not rule evidence | 2 unsupported: expression |
-| tutorial/118, 119, 120, 121, 122 | good | not used as rule evidence | 2 unsupported: expression |
+| Branch | 0 | 0 prerequisite | 2 unsupported: expression |
+| Grove (direct and mixed branches) | 0 | 0 prerequisite | 2 unsupported: expression |
+| Sprout | 0 | 2 indexed group; field and IH tested separately | 2 unsupported: expression |
+| Negative mutation | 1 non positive occurrence | 1 negative recursive occurrence | 2 unsupported: expression |
+| tutorial/116 | 1 non positive occurrence | placeholder recursor is not rule evidence | 2 unsupported: expression |
+| tutorial/117 | 1 non valid occurrence | placeholder recursor is not rule evidence | 2 unsupported: expression |
+| tutorial/118, 119, 120, 121, 122 | 0 | not used as rule evidence | 2 unsupported: expression |
 
 The pinned archive lacks `corner-cases/positivity-whnf` (P-813). No
-substitute is counted. Local `scripts/check-arena.py` comparison on all
-493 public inputs: both accept 28 good, decline 230 good, reject 19 bad
-(15 invalid, 4 malformed), decline 216 bad. No changed decisions or errors;
-zero newly fully checked declarations or complete decision gains. This is
-not the independent paired public and full Mathlib run on the published
-revision, which remains required with CI and review.
+substitute is counted. Nine large valid cases outside the 493 public inputs
+are also unmeasured.
+
+| cb9adefe public suite | Base | Candidate |
+|---|---|---|
+| 258 good | 29 accepted, 229 declined | 29 accepted, 229 declined |
+| 235 bad | 16 invalid, 4 malformed, 215 declined | 16 invalid, 4 malformed, 215 declined |
+
+All 493 transitions were unchanged: zero false accepts, false rejects, lost
+decisions, crashes, timeouts or other errors. The independently built local
+production binaries were byte-identical: **0 newly fully checked declarations,
+0 complete decision gains**. The function-field and IH checks are standalone
+progress only. Full Mathlib was not available locally.
+
+### Integrated evidence gate (LEAN-35 AC-15/16)
+
+Neither P-1799 nor P-1993 measured an integrated head. Both used `49c2545fd073`,
+which contains neither `8dbedd9c043f` nor `2181d3ce9077`. Recheck both losses
+from P-1993 on the published pair. In the local pair, both binaries preserved
+Lean's rejection of `bad/bugs/open-term-cache-context` (exit 1, `invalid:
+product type mismatch`) and acceptance of `good/tutorial/029_defEqLambda`
+(exit 0). These are retained decisions, not gains.
+
+In a fresh checkout of the published head, check the report's full SHAs
+against the current refs before using the paired locked-release results:
+
+```bash
+set -euo pipefail
+git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA"
+test "$BASE_SHA" = "$(git rev-parse origin/main)"
+test "$HEAD_SHA" = "$(git rev-parse HEAD)"
+python3 scripts/check-arena.py "$ARCHIVE" "$BASE_BIN" "$HEAD_BIN"
+```
+
+The public check cannot replace independent cb9adefe and full Mathlib reports
+on the draft. Require both for that exact pair, plus CI (including base and
+occurrence proofs) and independent review on the published head. Record each
+suite's decisions, declines, omissions, newly fully checked declarations and
+complete decision gains separately. Require zero wrong or lost decisions and
+zero execution errors. Refresh and repeat if either revision moves.
 
 ### Original direct-recursion replay (LEAN-18)
 
