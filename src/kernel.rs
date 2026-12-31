@@ -6,12 +6,12 @@ use crate::term::{Arena, Expr, ExprId, Theorem};
 mod definition;
 #[cfg(any(test, kani))]
 mod eta;
+mod product;
 #[cfg(any(test, kani))]
 pub(crate) mod unit_like;
 #[cfg(test)]
 #[path = "kernel/unit_like/tests.rs"]
 mod unit_like_tests;
-pub use definition::check_definition;
 
 const PREFIX_LIMIT: usize = 1024;
 
@@ -113,7 +113,25 @@ impl PrefixCache {
     }
 }
 
+pub fn check_definition(arena: &Arena, declaration: &Theorem) -> Result<(), CheckError> {
+    match definition::check_definition(arena, declaration) {
+        Err(product::DOMAIN) => product::check(arena, declaration, false),
+        result => result,
+    }
+}
+
 pub fn check_theorem(
+    arena: &Arena,
+    theorem: &Theorem,
+    cache: &mut PrefixCache,
+) -> Result<(), CheckError> {
+    match check_simple(arena, theorem, cache) {
+        Err(product::DOMAIN) => product::check(arena, theorem, true),
+        result => result,
+    }
+}
+
+fn check_simple(
     arena: &Arena,
     theorem: &Theorem,
     cache: &mut PrefixCache,
@@ -210,7 +228,7 @@ fn check_domain(
             type_universe(context, index)?;
             Ok(BinderType::Var(index))
         }
-        Expr::Pi { .. } => Err(Unsupported("product as a binder domain")),
+        Expr::Pi { .. } => Err(product::DOMAIN),
         Expr::App { .. } => Err(Unsupported("application in a type")),
         Expr::Lam { .. } => Err(Invalid("lambda used as a type")),
     }
@@ -692,10 +710,11 @@ mod tests {
                     value,
                 };
                 assert_eq!(
-                    terms.compare(&mut cache, &theorem),
+                    check_simple(&terms.arena, &theorem, &mut cache),
                     separate(&terms.arena, &theorem),
                     "{theorem:?}"
                 );
+                let _ = terms.compare(&mut cache, &theorem);
             }
         }
     }

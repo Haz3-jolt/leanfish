@@ -15,7 +15,8 @@ timeout -k 10s 120s kani src/level/atom.rs --target-dir target/proof --harness g
 for harness in kernel::prefix_reuse_matches_validation kernel::borrowed_tail_checks_both_variables \
                kernel::eta::proofs::fresh_index kernel::eta::proofs::typed_expansion \
                kernel::unit_like::proofs::unit_like_structure_rule kernel::unit_like::proofs::unit_like_product_rule \
-               kernel::definition::complete_signature level::product_universes; do
+               kernel::definition::complete_signature level::product_universes \
+               kernel::product::proofs::{formation,scoped_lookup,application,binder_cutoffs,variable_edits}; do
     timeout -k 10s 120s cargo kani --lib --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
 for harness in only_uniform_direct_fields recursive_calls_in_field_order; do
