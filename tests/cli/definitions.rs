@@ -131,7 +131,7 @@ fn definition_authority() {
     verdict(&append(primitives(), &[definition(0, 4, 6)]), "malformed");
     verdict(
         &append(primitives(), &[json!({"opaque":base["def"]})]),
-        "unsupported",
+        "malformed",
     );
     let valid = append(primitives(), &[base]);
     verdict(

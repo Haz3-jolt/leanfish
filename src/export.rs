@@ -192,11 +192,14 @@ struct DeclRefs {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Opaque {
-    #[serde(flatten)]
-    decl: DeclRefs,
+    name: u32,
+    level_params: Vec<u32>,
+    r#type: u32,
     value: u32,
     all: Vec<u32>,
+    is_unsafe: bool,
 }
 
 #[derive(Deserialize)]
@@ -484,6 +487,7 @@ pub enum Record {
     Expr(ExprId),
     Theorem(Theorem),
     Definition(Theorem),
+    Opaque(Theorem),
 }
 
 pub struct Decoder<R> {
@@ -749,10 +753,20 @@ impl<R: BufRead> Decoder<R> {
             Line::Opaque {
                 opaque: Object(opaque),
             } => {
-                self.decl_refs(arena, opaque.decl)?;
-                arena.resolve(opaque.value)?;
-                self.names(opaque.all)?;
-                return Err(Unsupported("declaration"));
+                let declaration = self.single(
+                    arena,
+                    Thm {
+                        name: opaque.name,
+                        level_params: opaque.level_params,
+                        r#type: opaque.r#type,
+                        value: opaque.value,
+                        all: opaque.all,
+                    },
+                )?;
+                if opaque.is_unsafe {
+                    return Err(Unsupported("opaque safety"));
+                }
+                Record::Opaque(declaration)
             }
             Line::Quot { quot: Object(quot) } => {
                 self.decl_refs(arena, quot)?;

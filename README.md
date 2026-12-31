@@ -13,8 +13,9 @@ zero, parameters, successor, `max` and `imax`, dependent products including
 and restricted dependent application.
 Theorem conclusions must be propositions. [Standalone definitions](docs/definitions.md)
 can also have non-propositional types, for example `def propAtType : Type := Prop`.
-In 3.2.0 the simple checker can reference earlier checked theorems and safe definitions
-at exactly their declared universe arity. The scoped product fallback still
+In 3.2.0 the simple checker can reference earlier checked theorems, safe definitions
+and [safe opaque declarations](docs/opaque.md) at exactly their declared universe
+arity. Opaque values are checked but never unfolded. The scoped product fallback still
 declines constant references. Unfolding and Mathlib remain unsupported.
 
 From the repository root on x86-64 Linux, use Rust 1.100.0 with Cargo,
@@ -29,7 +30,7 @@ cargo test --locked
 bash scripts/check-release.sh target/release/leanfish
 ```
 
-Exit 0 is silent and requires at least one checked theorem or definition,
+Exit 0 is silent and requires at least one checked theorem, definition or opaque declaration,
 validation of every record and clean EOF. Exit 1
 reports `malformed:` (including read failures) or `invalid:` on stderr.
 Exit 2 reports `unsupported:`. The release script repeats the stdin integration
@@ -39,7 +40,7 @@ See [fixture provenance](tests/fixtures/README.md) for optional regeneration.
 
 The machine-checked results cover **bounded context lookup, lifting, argument
 type comparison, codomain substitution, universe argument pairing, guarded
-level operations, definition signature comparison, product formation steps
+level operations, definition signature comparison, opaque admission, product formation steps
 and product universe folding**.
 For the separate proof check,
 with rustup, `flock`, GNU `timeout` and Cargo's bin directory on `PATH`:

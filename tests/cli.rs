@@ -6,6 +6,8 @@ use std::process::{Command, Stdio};
 mod definitions;
 #[path = "cli/inductives.rs"]
 mod inductives;
+#[path = "cli/opaque.rs"]
+mod opaque;
 #[path = "cli/products.rs"]
 mod products;
 #[path = "cli/v31.rs"]
@@ -826,9 +828,15 @@ fn bad_references() {
             ],
         ),
         (
-            json!({"opaque":{"name":2,"levelParams":[],"type":4,"value":6,
+            json!({"opaque":{"name":2,"levelParams":[3],"type":4,"value":6,
                              "isUnsafe":false,"all":[2]}}),
-            &["/opaque/value", "/opaque/all/0"],
+            &[
+                "/opaque/name",
+                "/opaque/levelParams/0",
+                "/opaque/type",
+                "/opaque/value",
+                "/opaque/all/0",
+            ],
         ),
         (
             json!({"quot":{"name":2,"levelParams":[3],"type":4,"kind":"type"}}),
@@ -872,7 +880,12 @@ fn bad_references() {
         } else {
             (IDENTITY, 7)
         };
-        verdict(&append(prefix, std::slice::from_ref(record)), "unsupported");
+        let expected = if record.get("opaque").is_some() {
+            ""
+        } else {
+            "unsupported"
+        };
+        verdict(&append(prefix, std::slice::from_ref(record)), expected);
         for path in *references {
             let mut broken = record.clone();
             *broken.pointer_mut(path).unwrap() = json!(missing);

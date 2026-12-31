@@ -4,11 +4,18 @@ use crate::level::{LevelId, Scope};
 use crate::term::{Arena, Expr, ExprId, NameId, Theorem};
 use std::collections::HashMap;
 
-type Declarations = HashMap<NameId, Theorem>;
+type Declarations = HashMap<NameId, Checked>;
+
+pub(super) struct Checked {
+    params: Vec<NameId>,
+    ty: ExprId,
+    definition: Option<ExprId>,
+}
 
 mod definition;
 #[cfg(any(test, kani))]
 mod eta;
+mod opaque;
 mod product;
 
 const PREFIX_LIMIT: usize = 1024;
@@ -114,6 +121,7 @@ impl PrefixCache {
 pub(super) enum Judgment<'a> {
     Theorem(&'a mut PrefixCache),
     Definition,
+    Opaque,
 }
 
 struct Simple<'a> {
@@ -148,7 +156,7 @@ impl<'a> Simple<'a> {
     }
 }
 
-pub(super) fn check_declaration(
+fn check_declaration(
     arena: &Arena,
     declaration: &Theorem,
     declarations: &Declarations,
@@ -159,7 +167,9 @@ pub(super) fn check_declaration(
     let theorem = matches!(judgment, Judgment::Theorem(_));
     let result = match judgment {
         Judgment::Theorem(cache) => check_simple(arena, declaration, &mut simple, cache),
-        Judgment::Definition => definition::check_definition(arena, declaration, &mut simple),
+        Judgment::Definition | Judgment::Opaque => {
+            definition::check_definition(arena, declaration, &mut simple)
+        }
     };
     if allows_scoped_products
         && let Err(Unsupported(_)) = result
@@ -302,6 +312,7 @@ fn type_head<'a>(
         levels,
         scope,
         |signature, _| match arena.get(signature) {
+            Expr::Sort(_) if declarations[name].is_rigid() => Ok(expr),
             Expr::Sort(_) => Err(Unsupported("constant in a type")),
             _ => Err(Invalid("constant is not a type")),
         },
@@ -316,6 +327,9 @@ fn check_domain(
     declarations: &Declarations,
 ) -> Result<BinderType, CheckError> {
     let expr = type_head(arena, expr, scope, declarations)?;
+    if let Expr::Const { name, .. } = expr {
+        return Ok(BinderType::Rigid(name.0));
+    }
     let Expr::Pi { domain, body } = *expr else {
         return check_simple_domain(context, expr, |id| scope.sort(id));
     };
@@ -423,6 +437,7 @@ fn check_prop(
                 context.push(check_goal(context, index)?);
                 return Ok(context.drain(prefix..).rev().collect());
             }
+            Expr::Const { .. } => return Err(Unsupported("constant proposition")),
             Expr::App { .. } => return Err(Unsupported("application in a type")),
             _ => return Err(Invalid("expected a proposition")),
         }

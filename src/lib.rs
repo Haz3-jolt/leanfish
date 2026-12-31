@@ -30,18 +30,13 @@ fn check_stream<R: BufRead>(input: R, cache: &mut kernel::PrefixCache) -> Result
             | export::Record::Level(_) => continue,
             export::Record::Theorem(decl) => (decl, kernel::Judgment::Theorem(cache)),
             export::Record::Definition(decl) => (decl, kernel::Judgment::Definition),
+            export::Record::Opaque(decl) => (decl, kernel::Judgment::Opaque),
         };
-        if declarations.contains_key(&declaration.name) {
-            return Err(CheckError::Invalid("duplicate declaration name"));
-        }
-        kernel::check_declaration(
-            &arena,
-            &declaration,
-            &declarations,
-            judgment,
-            decoder.allows_scoped_products(&declaration),
-        )?;
-        declarations.insert(declaration.name, declaration);
+        let name = declaration.name;
+        let allows_scoped_products = decoder.allows_scoped_products(&declaration);
+        let checked =
+            judgment.check_entry(&arena, declaration, &declarations, allows_scoped_products)?;
+        declarations.insert(name, checked);
     }
     if declarations.is_empty() {
         return Err(CheckError::Malformed("no checked declaration"));
@@ -72,7 +67,8 @@ fn read_error_after_valid() {
     }
     let theorem = include_str!("../tests/fixtures/identity.ndjson");
     let definition = theorem.replace(r#""thm":{"#, r#""def":{"safety":"safe","hints":"opaque","#);
-    for valid in [theorem, &definition] {
+    let opaque = theorem.replace(r#""thm":{"#, r#""opaque":{"isUnsafe":false,"#);
+    for valid in [theorem, &definition, &opaque] {
         check_export(valid.as_bytes()).unwrap();
         let input = io::BufReader::new(valid.as_bytes().chain(Failed));
         assert_eq!(

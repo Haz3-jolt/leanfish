@@ -5,7 +5,8 @@
 Only `safe` with a singleton group matching the canonical name may proceed.
 `partial`, `unsafe` and mutual groups decline. Hints `opaque`, `abbrev` and
 `{"regular": <u32>}` grant no typing or reduction privileges. The separate
-`opaque` declaration tag still declines. Values can [reference earlier checked
+[`opaque` declaration tag](opaque.md) requires a checked body and hides it
+afterward. Values can [reference earlier checked
 declarations](soundness.md#checked-constant-references-lean-12), never the
 current declaration or a later one. There is no recursive rule or unfolding.
 
@@ -13,8 +14,9 @@ current declaration or a later one. There is no recursive rule or unfolding.
 
 The simple walk in `src/kernel/definition.rs` checks the declared type first. Starting empty,
 check each product domain in the preceding context, then its result in the
-extended context. Components are scoped sorts or variables whose lifted types
-are sorts; domains may also be checked proposition arrows. This establishes
+extended context. Components are scoped sorts, variables whose lifted types
+are sorts or rigid monomorphic opaque types; domains may also be checked
+proposition arrows. This establishes
 formation by the product rule without
 needing to compute the declared type's own sort. Infer the value separately
 from the empty context, sharing only the declaration's universe scope. Compare

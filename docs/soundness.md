@@ -4,7 +4,8 @@
 and a derivation for every declaration, in its actual context, with no imported
 axioms. Only the [bounded export profile checks](export31.md), the bounded
 lookup, application, parameter pairing, level and prefix lemmas below,
-the [definition lemmas](definitions.md), [scoped product steps](products.md)
+the [definition lemmas](definitions.md), [opaque admission](opaque.md),
+[scoped product steps](products.md)
 and the [inductive telescope
 lemma](inductives.md) are machine-checked.
 Separate bounded proofs cover [recursive fields](recursive.md) in the
@@ -49,10 +50,10 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    a typing judgment. Even unused nodes must decode; open syntax need not be
    closed in isolation. Each use must be checked in its context, including
    the exact prefix match described below for theorems only.
-5. For `thm` and `def`, the name is non-anonymous, `type` and `value` already exist,
+5. For `thm`, `def` and 3.2.0 `opaque`, the name is non-anonymous, `type` and `value` already exist,
    `levelParams` lists distinct non-anonymous names and `all` contains
    exactly the declaration's own name.
-   `check_export` rejects repeated canonical names across both kinds. It adds
+   `check_export` rejects repeated canonical names across all kinds. It adds
    a declaration to the shared environment **only after** `check_declaration`
    succeeds for the corresponding theorem or definition judgment. Metadata,
    names and expressions never count as declarations. Success requires clean
@@ -106,8 +107,8 @@ checks table references even in unused syntax. The 3.1.0 profile declines
 constants after these checks. In 3.2.0, declaration order is checked
 at **use**: allocating syntax does not introduce a declaration. In `infer`,
 the current declaration and all later ones are absent from the environment.
-Only checked theorems and safe definitions are available, never an axiom,
-opaque declaration or an inductive group's provisional signature. `with_constant`
+Only checked theorems, safe definitions and safe opaque declarations are available,
+never an axiom or an inductive group's provisional signature. `with_constant`
 exposes only the declared type, not the body. There is no unfolding path.
 
 `Scope::with_arguments` checks exact arity and normalizes every actual in
@@ -119,9 +120,10 @@ identically spelled parameters cannot capture actuals, unrelated sort IDs
 cannot compare equal, and the caller's substitution and memo are restored
 before checking the next operand. No body is rechecked or assumed valid
 from its type alone. The result is reversed into inference order. At a constant
-type head, `type_head` uses the same lookup and argument checks. A closed
-signature here is either a product (not a sort) or a sort. Reject the former
-as a type and decline the latter because type aliases are not represented.
+type head, `type_head` uses the same lookup and argument checks. A product
+or a rigid opaque type as signature is not a sort. For a sort signature,
+admit only a monomorphic opaque constant as a rigid type; aliases and
+polymorphic type heads still decline.
 
 `constant_matches_inline_proof_under_simultaneous_substitution` compares a
 reference at `(v, succ u)` with the explicit lambda on matching and mismatched
@@ -163,7 +165,8 @@ itself trigger this fallback.
 Contexts list binder types oldest first; `#0` is the newest variable. A
 stored type is relative to the context **before** its binder. The context is
 well formed if each entry is a scoped `Sort`, a `Var(j)` referring in that
-prefix to a variable of some sort, or an `Arrow` as defined below. The empty
+prefix to a variable of some sort, a closed `Rigid` opaque type keyed by
+canonical name, or an `Arrow` as defined below. The empty
 context is well formed.
 
 - **Domains.** `check_domain` admits `Sort u` or `#j` when `type_universe`
@@ -197,7 +200,7 @@ context is well formed.
   no type in this fragment can
   mention that term, but removing the binder still changes indices.
 
-At depth `d` under the removed binder (zero at the next domain), sorts
+At depth `d` under the removed binder (zero at the next domain), sorts, rigid types
 and indices below `d` are unchanged. Indices above `d` decrease by one.
 An index equal to `d` denotes the removed variable: replace it with `k + d`
 to avoid capture, lifting both endpoints for an arrow replacement. Decline
@@ -206,7 +209,7 @@ needs a missing variable, a proof as a type,
 or an overflowing index. A failed substitution discards the whole inference.
 
 `check_simple` requires structural equality of the two complete vectors,
-independent of names or `ExprId`. Both traversals are iterative; `infer`
+independent of binder names or `ExprId`. Both traversals are iterative; `infer`
 uses frames to return from lambda bodies and to visit both operands of an
 application in order. There is no judgment cache,
 conversion oracle, reduction or implicit axiom. For example expression 1 in
@@ -314,8 +317,8 @@ The [eta harnesses](eta.md) exercise a test/Kani-only module; the recursive
 field checks (`only_uniform_direct_fields`, `recursive_calls_in_field_order`)
 exercise `examples/recursive/field.rs`, not release dispatch.
 Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
-failed checks and four satisfied covers for lookup and each prefix harness,
-five for application, three each for `guarded_level_rules`,
+failed checks and four satisfied covers for each prefix harness, five each
+for lookup and application, six for opaque admission, three each for `guarded_level_rules`,
 `exact_simultaneous_bindings` and `complete_signature`, and two each
 for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
 The five [scoped product harnesses](products.md) have fifteen covers in total.
@@ -329,7 +332,7 @@ For **every** prefix length `0 ≤ n ≤ 8` of eight symbolic `BinderType`s and
 every 64-bit `usize` index `i`, with unrestricted `usize` payloads:
 
 - If `i ≥ n`, the result is `None`, including when `i + 1` would overflow.
-- Otherwise select entry `n - 1 - i`. For `Sort(s)` return `Some(Sort(s))`.
+- Otherwise select entry `n - 1 - i`. Return a sort or rigid type unchanged.
   For `Var(j)` return `Some(Var(j + i + 1))` if representable, else `None`.
   For `Arrow` apply that lift to both indices or fail on either overflow.
 
@@ -337,7 +340,7 @@ The specification subtracts in a different order from the implementation
 and computes the expected sum in `u128`, then converts back. The sole input
 restriction is the array bound: this includes all well-formed contexts of
 these lengths and also malformed entries. The covers witness the maximum
-index, a sort, overflow and a nontrivial successful lift at depth eight.
+index, a sort, a rigid type, overflow and a nontrivial successful lift at depth eight.
 Removing the lift failed both the symbolic assertion and the concrete
 regression (stored `Var(0)` instead of `Var(1)` immediately after introduction).
 
@@ -412,14 +415,14 @@ Rust translation, its toolchain, CBMC and solver. It is not a proof about
 optimized machine code. The application lemma assumes supplied type vectors
 and a supplied variable index; it does not establish that inference computes
 these correctly. Larger lengths, context construction, decoding, arena IDs,
-declaration handling, formation, inference frames, vector truncation and the
+full declaration handling, formation, inference frames, vector truncation and the
 theorem comparison are not verified. We rely on the stated rules matching Lean,
 Rust and its standard library, Serde/JSON, compilation, OS I/O, hardware and
 sufficient memory. No consistency, resource bound or full Lean result follows.
 
 Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
-mutual groups, axioms, unsafe or partial definitions, opaque declarations,
+mutual groups, axioms, unsafe or partial definitions, unsafe opaque declarations,
 quotients, inductives, recursors, type aliases, lets, projections,
 literals and expression metadata. Outside the scoped product fragment the
 checker also declines applications in types, general products as theorem terms and
