@@ -393,6 +393,7 @@ five for application, three each for `guarded_level_rules`,
 for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
 The five [scoped product harnesses](products.md) have fifteen covers in total.
 The three [structure harnesses](structures.md) have six covers.
+The two test-only [projection harnesses](projections.md) have six covers.
 The four [enumeration harnesses](enumerations.md) have eleven covers.
 The two eta harnesses have seven covers and the two recursive-field
 harnesses have three. The operand harness has three more.
@@ -575,7 +576,7 @@ This is prerequisite progress, not a new completed proof.
 
 ### Local let replay (LEAN-20)
 
-With enumerations on `69dfb2566ac5` as `BASE`, adding checked lets
+With projection decoding on `26a35317856e` as `BASE`, adding checked lets
 changes only three verdicts on `cb9adefe`: the following valid definitions
 move from expression declines to acceptance. Valid accepts rise from 43 to
 46 of 258, rejections stay at 57 of 235 (29 invalid and 28 malformed) and

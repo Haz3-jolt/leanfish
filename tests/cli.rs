@@ -12,6 +12,8 @@ mod inductives;
 mod lets;
 #[path = "cli/products.rs"]
 mod products;
+#[path = "cli/projections.rs"]
+mod projections;
 #[path = "cli/recursive.rs"]
 mod recursive;
 #[path = "cli/v31.rs"]
