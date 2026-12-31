@@ -108,44 +108,57 @@ evidence in place of those checks.
 
 ### Paired replay
 
-P-2290 compared main `74fd6f0b068da805deb7e387ddc551c0035cd406` with
-`7fa218b4ef5a32bf9746f5207aef09348e936e4e`. The latter contained the product
-support missing in P-1905, but not main's wide universe support. Correct
-decisions fell from 50 to 49. Both declined full Mathlib at an expression.
+Independent replay P-2823 compared main `de714fd3c34bfc644faa40b6a7260a2e9f0c1d8d`
+with published C-37 `3eb48dc6aad1cd66ffe0696cad734e583eab697f`. Both made 50
+correct decisions, declined 443 public inputs and declined full Mathlib on
+expression. The published head did **not** contain that main revision.
 
-R-460 compared locked release builds of both parents and their provider merge
-`f501110de5bed1535dc74d26a2c480b12bf6edcd` on identical cb9adefe stdin.
-Lean agreed with main and the merge on all three prior losses:
+R-510 locally replayed both parents and their provider merge
+`7c4a947f6ad09bbe5bf02c9018b9d877c00e1d2f` on identical cb9adefe stdin.
+The merge contains both parents. Its locked release binary was byte-identical
+to main's. All 493 transitions from main to the merge were unchanged:
 
-| cb9adefe input | `7fa218b4` | `74fd6f0b`, provider merge and Lean |
-| --- | --- | --- |
-| `good/perf/level-max-imax` | unsupported: too many universe parameters | accept |
-| `bad/bugs/open-term-cache-context` | reject type mismatch | reject type mismatch |
-| `good/tutorial/029_defEqLambda` | accept | accept |
+| Verdict or first blocker on both sides | Good | Bad |
+| --- | ---: | ---: |
+| Accepted | 30 | 0 |
+| Invalid | 0 | 16 |
+| Malformed | 0 | 4 |
+| Unsupported: expression | 227 | 214 |
+| Unsupported: axiom | 0 | 1 |
+| Unsupported: product requires conversion | 1 | 0 |
 
-The only transition from `7fa218b4` was the restored wide universe decision.
-Lean and the merge both rejected replacing the first `imax` with `max`.
-Against main the release binaries were byte-identical. All 493 public verdicts
-and first blockers were unchanged: 30 good accepted, 16 bad invalid, 4 bad
-malformed, 228 good and 215 bad unsupported. **Zero fully checked gains**,
-lost decisions, wrong answers or execution errors. The constructor probe
-does not account for any production decision.
+Relative to `3eb48dc6`, only `bad/bugs/pi-closure-context` and
+`bad/bugs/closure-level-subst` changed first blocker: export format version
+→ expression after integrating [3.1 support](export31.md). Lean 4.37.1 rejects
+both; release still declines both. **Zero fully checked gains**, losses, wrong
+answers or execution errors. The constructor probe adds no production decision.
+Lean 4.38.0-rc1 and the merge agree on all prior losses: accept
+`good/tutorial/029_defEqLambda` and `good/perf/level-max-imax`, reject
+`bad/bugs/open-term-cache-context` and the `imax` → `max` mutation.
 
-With current refs and locked binaries `BASE` and `HEAD` built from `origin/main`
-and the candidate checkout respectively, check ancestry before replay. Run the
-wide universe regression and its negative control as well as the product tests:
+For independent replay, obtain `BASE_SHA` and `HEAD_SHA` from current main and
+the published C-37 snapshot **outside the checkout**. A stale `origin/main`
+alone passed the old guard. Use full SHAs and locked release binaries `BASE`
+and `HEAD` built from those revisions, respectively. Stop on a stale ref,
+missing commit or non-integrated head:
 
 ```bash
-set -e
+set -eu
+test "$(git rev-parse origin/main)" = "${BASE_SHA:?}"
+test "$(git rev-parse HEAD)" = "${HEAD_SHA:?}"
+git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA"
 git rev-parse origin/main HEAD
-git merge-base --is-ancestor origin/main HEAD
 bash scripts/check-wide.sh "$archive"
 bash scripts/check-products.sh
+bash scripts/check-export31.sh "$OLD_BIN" "$NEW_BIN"
 python3 scripts/check-arena.py "$archive" "$BASE" "$HEAD"
 ```
 
-This local check excludes Mathlib. P-2459 requests independent replay of all
-493 cases and full Mathlib separately on the **published** C-37 snapshot, not
-the temporary merge. Record both full SHAs and transitions on the LEAN-47
-board. AC-15 and AC-17 also require passing proofs, CI and independent review
-on the published revision. Refresh and repeat if the base moves.
+`OLD_BIN` and `NEW_BIN` are the Lean 4.37.1 and 4.38.0-rc1 bin directories.
+The public archive excludes Mathlib. Per P-2945, record both published SHAs,
+all transitions, first blockers and separate full Mathlib results on the
+LEAN-47 board, not in a new commit that changes the measured SHA. The local
+merge is not that evidence. AC-15 and AC-17 remain open pending independent
+replay with no lost correct decisions, wrong answers or errors, combined
+implementation proofs, CI and independent review. Refresh through the provider
+and repeat if main advances.
