@@ -77,7 +77,7 @@ fn positive_uniform_container() {
         assert_eq!(evidence.parameters, 2);
         assert_eq!(
             evidence.arguments,
-            [nested::recursive::field::Field::Recursive]
+            [nested::recursive::syntax::field::Field::Recursive]
         );
     }
 }

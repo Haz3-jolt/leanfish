@@ -6,7 +6,7 @@ mod rules;
 pub use classify::NestedOccurrence;
 use input::{Record, Tables, keys};
 use leanfish::CheckError::{self, Invalid, Malformed, Unsupported};
-use recursive::{check, field, input};
+use recursive::{check, input, syntax::field};
 use std::io::Read;
 
 type Result<T> = std::result::Result<T, CheckError>;

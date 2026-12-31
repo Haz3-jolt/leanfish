@@ -74,15 +74,7 @@ pub fn keys(value: &Value, count: usize) -> Result<()> {
     }
 }
 
-#[derive(Debug)]
-pub enum Node {
-    Sort(usize),
-    Var(usize),
-    Const(usize, Vec<usize>),
-    Pi(usize, usize),
-    Lam(usize, usize),
-    App(usize, usize),
-}
+pub use super::syntax::Node;
 
 #[derive(Default)]
 pub struct Tables {

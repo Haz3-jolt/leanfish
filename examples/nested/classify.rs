@@ -1,6 +1,5 @@
 use super::field::{Field, Head, classify};
 use super::input::{Node, Tables, array, index, keys};
-use super::recursive::schema::Family;
 use super::rules::{Failure, Instance, Sort, Use, eligibility, occurrence};
 use super::{Invalid, Result, Unsupported, check};
 use serde_json::{Value, json};
@@ -22,7 +21,7 @@ struct Constructor {
 pub(super) struct Container {
     signature: Signature,
     mask: u8,
-    checked: Option<Family>,
+    checked: Option<check::CheckedFamily>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
