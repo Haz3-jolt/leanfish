@@ -11,9 +11,23 @@ pub struct ExprId(u32);
 pub enum Expr {
     Sort(LevelId),
     BVar(usize),
-    Pi { domain: ExprId, body: ExprId },
-    Lam { domain: ExprId, body: ExprId },
-    App { function: ExprId, argument: ExprId },
+    Pi {
+        domain: ExprId,
+        body: ExprId,
+    },
+    Lam {
+        domain: ExprId,
+        body: ExprId,
+    },
+    App {
+        function: ExprId,
+        argument: ExprId,
+    },
+    Let {
+        ty: ExprId,
+        value: ExprId,
+        body: ExprId,
+    },
 }
 
 #[derive(Debug, Eq, PartialEq)]

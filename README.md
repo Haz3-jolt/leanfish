@@ -8,7 +8,8 @@ Build an independent proof checker for Lean 4 and compete in the [Lean Kernel Ar
 theorems over propositions, including `theorem propId (P : Prop) (h : P) : P := h`.
 It supports universe-polymorphic theorems with `Sort` levels built from
 zero, parameters, successor, `max` and `imax`, dependent products with simple
-domains, annotated lambdas, bound variables and restricted dependent application.
+domains, annotated lambdas, bound variables, ordinary lets binding sorts or
+variables, and restricted dependent application.
 The conclusion must be a proposition. Global constant references and Mathlib
 remain unsupported.
 
@@ -32,7 +33,8 @@ empty. No Lean installation, solver or external verdict is used by the checker.
 See [fixture provenance](tests/fixtures/README.md) for optional regeneration.
 
 The machine-checked results cover **bounded context lookup, lifting, argument
-type comparison, codomain substitution and guarded level operations**. For the separate proof check,
+type comparison, codomain substitution, let binding and substitution, and
+guarded level operations**. For the separate proof check,
 with rustup, GNU `timeout` and Cargo's bin directory on `PATH`:
 
 ```sh

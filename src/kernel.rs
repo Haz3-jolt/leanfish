@@ -2,6 +2,9 @@ use crate::CheckError::{self, Invalid, Unsupported};
 use crate::context::{BinderType, LocalContext, apply, lookup};
 use crate::level::{LevelId, Scope};
 use crate::term::{Arena, Expr, ExprId, Theorem};
+use lets::Lets;
+
+mod lets;
 
 const PREFIX_LIMIT: usize = 1024;
 
@@ -125,6 +128,9 @@ pub fn check_theorem(
             break;
         }
         let expr = arena.get(domain);
+        if matches!(expr, Expr::Let { .. }) {
+            break;
+        }
         if local.is_none() && cache.extend(prefix, expr, &mut scope)? {
             prefix += 1;
         } else {
@@ -202,6 +208,7 @@ fn check_domain(
         }
         Expr::Pi { .. } => Err(Unsupported("product as a binder domain")),
         Expr::App { .. } => Err(Unsupported("application in a type")),
+        Expr::Let { .. } => Err(Unsupported("nested let annotation")),
         Expr::Lam { .. } => Err(Invalid("lambda used as a type")),
     }
 }
@@ -278,11 +285,11 @@ fn check_prop(
     scope: &mut Scope,
 ) -> Result<Vec<BinderType>, CheckError> {
     let prefix = context.len();
+    let mut lets = Lets::default();
     loop {
-        match *arena.get(ty) {
+        match lets.head(arena, ty, context, scope)? {
             Expr::Pi { domain, body } => {
-                let expr = arena.get(domain);
-                context.push(check_domain(context, expr, |id| scope.sort(id))?);
+                context.push(lets.domain(arena, domain, context, scope)?);
                 ty = body;
             }
             Expr::BVar(index) => {
@@ -297,30 +304,32 @@ fn check_prop(
 
 fn infer(
     arena: &Arena,
-    mut value: ExprId,
+    value: ExprId,
     mut context: LocalContext,
     scope: &mut Scope,
 ) -> Result<Vec<BinderType>, CheckError> {
     enum Frame {
         Lambda,
-        Function(ExprId),
+        Function(ExprId, usize),
         Argument(Vec<BinderType>, Option<usize>),
     }
     let mut pending = Vec::new();
+    let mut lets = Lets::default();
+    let mut expr = lets.head(arena, value, &context, scope)?;
     'visit: loop {
-        let mut ty = match *arena.get(value) {
+        let mut ty = match expr {
             Expr::Lam { domain, body } => {
-                let expr = arena.get(domain);
-                context.push(check_domain(&context, expr, |id| scope.sort(id))?);
+                context.push(lets.domain(arena, domain, &context, scope)?);
                 pending.push(Frame::Lambda);
-                value = body;
+                expr = lets.head(arena, body, &context, scope)?;
                 continue;
             }
             Expr::App { function, argument } => {
-                pending.push(Frame::Function(argument));
-                value = function;
+                pending.push(Frame::Function(argument, lets.len()));
+                expr = lets.head(arena, function, &context, scope)?;
                 continue;
             }
+            Expr::Let { .. } => return Err(Unsupported("unreduced let")),
             Expr::BVar(index) => vec![infer_variable(&context, index)?],
             Expr::Pi { .. } => return Err(Unsupported("product as a term")),
             Expr::Sort(level) => vec![BinderType::Sort(scope.sort_type(level)?)],
@@ -328,16 +337,17 @@ fn infer(
         while let Some(frame) = pending.pop() {
             match frame {
                 Frame::Lambda => ty.push(context.pop().expect("lambda binder")),
-                Frame::Function(argument) => {
+                Frame::Function(argument, saved) => {
                     if ty.len() < 2 {
                         return Err(Invalid("expected a function"));
                     }
-                    let variable = match *arena.get(argument) {
+                    lets.truncate(saved);
+                    expr = lets.head(arena, argument, &context, scope)?;
+                    let variable = match expr {
                         Expr::BVar(index) => Some(index),
                         _ => None,
                     };
                     pending.push(Frame::Argument(ty, variable));
-                    value = argument;
                     continue 'visit;
                 }
                 Frame::Argument(mut function, variable) => {
@@ -425,6 +435,75 @@ mod tests {
             let cached = check_theorem(&self.arena, theorem, cache);
             assert_eq!(cached, fresh, "{theorem:?}");
             cached
+        }
+    }
+
+    #[test]
+    fn let_sort_and_dependent_identity() {
+        let mut terms = Terms::default();
+        let [prop, zero, _] = terms.primitives();
+        let level = terms
+            .arena
+            .levels
+            .push(1, crate::level::Level::Succ(LevelId::ZERO))
+            .unwrap();
+        let ty = terms.add(Expr::Sort(level));
+        let identity = terms.add(Expr::Lam {
+            domain: zero,
+            body: zero,
+        });
+        let [alias, dependent] = [zero, identity].map(|body| {
+            terms.add(Expr::Let {
+                ty,
+                value: prop,
+                body,
+            })
+        });
+        let arena = &terms.arena;
+        let mut scope = Scope::new(&arena.levels, &[]).unwrap();
+        let sort = BinderType::Sort(scope.sort(level).unwrap());
+        assert_eq!(infer(arena, alias, vec![], &mut scope), Ok(vec![sort]));
+        assert_eq!(
+            infer(arena, dependent, vec![], &mut scope),
+            Ok(vec![BinderType::Sort(0); 2])
+        );
+        assert_eq!(
+            Lets::default().domain(arena, alias, &[], &mut scope),
+            Ok(BinderType::Sort(0))
+        );
+    }
+
+    #[test]
+    fn let_matches_lambda_application() {
+        let mut terms = Terms::default();
+        let [prop, zero, _] = terms.primitives();
+        for depth in 0..6 {
+            for index in 0..=depth + 3 {
+                let domain = terms.add(Expr::BVar(index));
+                let mut body = terms.add(Expr::Lam { domain, body: zero });
+                for _ in 0..depth {
+                    body = terms.add(Expr::Lam { domain: prop, body });
+                }
+                let function = terms.add(Expr::Lam { domain: prop, body });
+                for argument in 0..=2 {
+                    let value = terms.add(Expr::BVar(argument));
+                    let binding = terms.add(Expr::Let {
+                        ty: prop,
+                        value,
+                        body,
+                    });
+                    let applied = terms.add(Expr::App {
+                        function,
+                        argument: value,
+                    });
+                    let arena = &terms.arena;
+                    let mut scope = Scope::new(&arena.levels, &[]).unwrap();
+                    let mut check = |id| infer(arena, id, vec![BinderType::Sort(0); 2], &mut scope);
+                    let result = check(binding);
+                    assert_eq!(result.is_ok(), argument < 2 && index < depth + 3);
+                    assert_eq!(result.ok(), check(applied).ok());
+                }
+            }
         }
     }
 

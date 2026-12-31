@@ -20,7 +20,7 @@ nonanonymous; the types and constructors agree on their ordered list and
 parameter count. A recursor may prepend a fresh universe parameter. Leading
 `forallE` counts must match parameters plus indices (types), parameters plus
 fields (constructors), or parameters, motives, minor premises, indices and
-the major premise (recursors). A short prefix ending in an application can
+the major premise (recursors). A short prefix ending in an application or let can
 require reduction; decline rather than rule that out.
 
 Each listed constructor consumes one declaration with the specified owner

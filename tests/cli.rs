@@ -4,6 +4,8 @@ use std::process::{Command, Stdio};
 
 #[path = "cli/inductives.rs"]
 mod inductives;
+#[path = "cli/lets.rs"]
+mod lets;
 
 const IDENTITY: &str = include_str!("fixtures/identity.ndjson");
 
@@ -582,10 +584,6 @@ fn bad_references() {
         (
             json!({"ie":7,"const":{"name":1,"us":[0]}}),
             &["/const/name", "/const/us/0"],
-        ),
-        (
-            json!({"ie":7,"letE":{"name":2,"type":4,"value":6,"body":1,"nondep":false}}),
-            &["/letE/name", "/letE/type", "/letE/value", "/letE/body"],
         ),
         (
             json!({"ie":7,"proj":{"typeName":1,"idx":9,"struct":6}}),

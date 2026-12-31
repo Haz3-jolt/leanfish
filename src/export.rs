@@ -125,13 +125,13 @@ struct Constant {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Let {
     name: u32,
     r#type: u32,
     value: u32,
     body: u32,
-    #[serde(flatten)]
-    _extra: IgnoredAny,
+    nondep: bool,
 }
 
 #[derive(Deserialize)]
@@ -152,7 +152,6 @@ struct MetadataExpr {
 
 enum OtherExpr {
     Const(Object<Constant>),
-    LetE(Object<Let>),
     Proj(Object<Projection>),
     Mdata(Object<MetadataExpr>),
     Literal,
@@ -272,6 +271,7 @@ enum Line {
     Pi { ie: u32, forall_e: Object<Binder> },
     Lam { ie: u32, lam: Object<Binder> },
     App { ie: u32, app: Object<App> },
+    Let { ie: u32, binding: Object<Let> },
     Theorem { thm: Object<Thm> },
     Axiom { axiom: Object<Axiom> },
     Succ { il: u32, succ: u32 },
@@ -398,6 +398,7 @@ impl Line {
             (Field::Ie(ie), Field::ForallE(forall_e)) => Self::Pi { ie, forall_e },
             (Field::Ie(ie), Field::Lam(lam)) => Self::Lam { ie, lam },
             (Field::Ie(ie), Field::App(app)) => Self::App { ie, app },
+            (Field::Ie(ie), Field::LetE(binding)) => Self::Let { ie, binding },
             (Field::Il(il), Field::Succ(succ)) => Self::Succ { il, succ },
             (Field::Il(il), Field::Max(max)) => Self::Max { il, max },
             (Field::Il(il), Field::Imax(imax)) => Self::Imax { il, imax },
@@ -406,7 +407,6 @@ impl Line {
                 ie,
                 expr: match field {
                     Field::Const(value) => OtherExpr::Const(value),
-                    Field::LetE(value) => OtherExpr::LetE(value),
                     Field::Proj(value) => OtherExpr::Proj(value),
                     Field::Mdata(value) => OtherExpr::Mdata(value),
                     Field::Literal(_value) => OtherExpr::Literal,
@@ -496,12 +496,6 @@ impl<R: BufRead> Decoder<R> {
                     arena.levels.resolve(level)?;
                 }
             }
-            OtherExpr::LetE(Object(binding)) => {
-                self.name(binding.name)?;
-                arena.resolve(binding.r#type)?;
-                arena.resolve(binding.value)?;
-                arena.resolve(binding.body)?;
-            }
             OtherExpr::Proj(Object(projection)) => {
                 self.name(projection.type_name)?;
                 arena.resolve(projection.r#struct)?;
@@ -588,6 +582,20 @@ impl<R: BufRead> Decoder<R> {
                 let function = arena.resolve(app.r#fn)?;
                 let argument = arena.resolve(app.arg)?;
                 Record::Expr(arena.push(ie, Expr::App { function, argument })?)
+            }
+            Line::Let {
+                ie,
+                binding: Object(binding),
+            } => {
+                arena.check_next(ie)?;
+                self.name(binding.name)?;
+                let ty = arena.resolve(binding.r#type)?;
+                let value = arena.resolve(binding.value)?;
+                let body = arena.resolve(binding.body)?;
+                if binding.nondep {
+                    return Err(Unsupported("nondependent let"));
+                }
+                Record::Expr(arena.push(ie, Expr::Let { ty, value, body })?)
             }
             Line::Theorem { thm: Object(thm) } => {
                 let name = self.name(thm.name)?;

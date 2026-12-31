@@ -2,7 +2,8 @@
 
 **Target, not a proved theorem:** exit 0 implies a completely decoded stream
 and a derivation for every declaration, in its actual context, with no imported
-axioms. Only the bounded lookup, application, level and prefix lemmas below are machine-checked.
+axioms. Only the bounded lookup, application, level, prefix, let and
+inductive telescope lemmas described here are machine-checked.
 The rest of this document describes the implementation and its test obligations.
 
 ## From bytes to declarations
@@ -37,7 +38,9 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    `Arena::get` uses IDs from the same append-only arena. An `app` object
    requires exactly `fn` and `arg`, both earlier expression IDs. `lam` and `forallE`
    validate the binder's name and one of `default`, `implicit`, `strictImplicit`,
-   `instImplicit` before discarding both. `bvar` stores a relative index, not
+   `instImplicit` before discarding both. `letE` requires a known `name`,
+   earlier `type`, `value` and `body` IDs, and boolean `nondep`. Only `false`
+   is supported. `bvar` stores a relative index, not
    a typing judgment. Even unused nodes must decode; open syntax need not be
    closed in isolation. Each use must be checked in its context, including
    the exact prefix match described below.
@@ -129,14 +132,43 @@ or an overflowing index. A failed substitution discards the whole inference.
 independent of names or `ExprId`. Both traversals are iterative; `infer`
 uses frames to return from lambda bodies and to visit both operands of an
 application in order. There is no judgment cache,
-conversion oracle, reduction or implicit axiom. For example expression 1 in
+conversion oracle or implicit axiom. For example expression 1 in
 the fixture denotes `P` in the inner annotation but `h` in the body. The type
 of `h` was stored as `Var(0)` and becomes `Var(1)` in the body.
+
+### Checked lets (LEAN-20)
+
+For `let x : A := v; b`, `Lets::head` in `src/kernel/lets.rs` substitutes
+outer bindings into `A` and `v` first. Check `A` as a simple domain and
+require `v` to be a sort or variable of exactly that type, even if `b`
+ignores `x`. Neither can refer to `x`. More complex values and lets inside
+the annotation decline. The body is checked as `b[v/x]` (zeta), not as
+an unchecked replacement for the original term.
+
+The substitution stack holds already substituted values with the number of
+ordinary binders at insertion. At each variable, visit bindings newest first.
+With `d` intervening ordinary binders, preserve indices below `d`, lower
+larger ones by one and continue, or replace `#d` by the stored sort or by
+the stored variable lifted by `d`. Stop at replacement: outer lets have
+already been removed from it. No let enters the ordinary context or prefix
+cache. A shared let domain ends the paired walk. Domain-local bindings end
+before the body; an application restores the enclosing stack before its
+argument and uses the reduced argument for dependent substitution.
+
+`let_sort_and_dependent_identity` checks the three tutorial judgments:
+`let X : Type := Prop; X` has type `Type`, `let X : Type := Prop; fun y : X => y`
+has type `Prop → Prop`, and the former let reduces to `Prop` in a type.
+`let_matches_lambda_application` compares variable lets with explicit lambda
+applications under up to five binders. `tests/cli/lets.rs` exercises theorem
+uses and invalid companions, including unused values and trailing input.
+
+AC-1: Require the paired positive and negative stdin checks, differential
+tests and implementation proofs. Test: `cargo test --locked --workspace && bash scripts/check-proof.sh`
 
 ### Paired binders (LEAN-5)
 
 The two walks would start empty. While the next product and lambda have
-the same domain ID, `check_theorem` validates or reuses that domain once before extending
+the same non-let domain ID, `check_theorem` validates or reuses that domain once before extending
 their common context. Inductively, both separate walks would see the same
 arena node in exactly this context and push the same entry. A failure here
 is the type walk's own error. No proof-only check moves ahead of formation.
@@ -221,12 +253,13 @@ bash scripts/check-proof.sh
 cargo test --locked lookup_lifts_dependent_binder
 ```
 
-The script checks the Kani version and runs five harnesses sequentially
-on `src/context.rs`, `src/level/atom.rs` and the library via `cargo kani`
+The script checks the Kani version and runs harnesses sequentially on
+`src/export/inductive/arity.rs`, `src/context.rs`, `src/level/atom.rs` and the library via `cargo kani`
 (4 GiB virtual memory per process, GNU `timeout` at 120 s
 per harness). Only the harnesses and arbitrary input generator need `cfg(kani)`;
 they call production code. Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
-failed checks and four satisfied covers per context and kernel harness, three for levels.
+failed checks and four satisfied covers per context and kernel harness,
+three for levels and two for telescope arity.
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
@@ -290,6 +323,18 @@ unbound proof, a wrong type and a matching proof with an invalid goal.
 Neither lemma proves the traversal maintains the parent invariant, cache
 lifetime, eligibility dispatch or allocation behavior.
 
+### `binding_requires_matching_type` and `nested_zeta`
+
+For 0–8 arbitrary context entries, a supplied declared type, and either an
+arbitrary variable or a sort with a modeled successor result, Kani checks
+that `checked_binding` returns exactly the current depth and value iff the
+lifted lookup or successor succeeds and matches the declaration. For two
+ordered let depths and an arbitrary variable, `nested_zeta` compares
+`substitute` against the two original variable positions, counting removed
+binders and computing lifts in `u128`, including overflow. Sort replacements
+use level zero. These lemmas do not prove annotation formation, universe
+normalization, stack traversal and restoration, or arbitrary-length composition.
+
 ## Limits and trust
 
 The proof assumes valid Rust slices and enum representations and trusts Kani's
@@ -306,7 +351,7 @@ Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
 mutual groups, product domains, axioms, definitions, opaque declarations,
 quotients, inductives, recursors, applications in types, products as terms,
-computed types as `Sort` arguments, constants, lets, projections,
+computed types as `Sort` arguments, constants, lets outside the fragment above, projections,
 literals and expression metadata. Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the
 tables so far, including nested inductive declarations and recursor rules.
@@ -315,7 +360,7 @@ additional checks on the decline path; no group is registered or accepted.
 `bad_references` mutates these fields independently. A decline does not imply
 that non-reference fields, group semantics or typing were validated. Unknown
 record shapes are malformed. There is no support
-yet for global dependencies, general term substitution, reduction or general
+yet for global dependencies, general term substitution, general reduction or
 definitional equality.
 
 ## Paired Arena replay (LEAN-9)
@@ -364,6 +409,33 @@ invalid) and 3 were `letE`. Separately, full Mathlib still declined: prefix
 checks moved the first blocker from a universe parameter on line 4 to the
 constant `Zero.{u}` on line 12, before the first inductive on line 81.
 This is prerequisite progress, not a new completed proof.
+
+### Local let prerequisite (LEAN-20)
+
+Against `a27137ea` on `cb9adefe`, the three valid tutorials now reach the
+safe `def` declaration, which this base cannot check. Decoding a let before
+declining a definition does **not** verify its type. `014_selfProof` still
+declines at `const`, not a correct rejection. The local comparison retained
+8 bad rejections, 0 good acceptances and 485 declines. The published revision
+needs independent paired measurement, with full Mathlib separately.
+
+For this base and prerequisite head, use the paired replay variables above:
+
+```sh
+set -euo pipefail
+let_prerequisite_replay() {
+    python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD"
+    for case in 033_letType 034_letTypeDep 035_letRed; do
+        status=0
+        reason=$(tar xOzf "$ARCHIVE" "good/tutorial/$case.ndjson" | "$HEAD" 2>&1) || status=$?
+        [[ $status == 2 && $reason == 'unsupported: declaration' ]]
+    done
+}
+let_prerequisite_replay
+```
+
+AC-2: Require the three next blockers above and no lost or incorrect decisions
+or errors in the paired suite. Test: `let_prerequisite_replay`
 
 ## Release stdin: dependent application
 
