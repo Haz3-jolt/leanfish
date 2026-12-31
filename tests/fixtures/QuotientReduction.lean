@@ -13,3 +13,4 @@ run_meta do
         | throwError "{decl}: kernel reduction failed"
       unless reduced == rhs do
         throwError "{decl}: kernel reduced to {reduced}, expected {rhs}"
+      logInfo m!"{decl}: Kernel.whnf of {eliminator} returned {reduced}"

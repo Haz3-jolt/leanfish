@@ -64,34 +64,43 @@ small trusted tests only; do not use it as a production parser.
   lost decisions, errors and timeouts. These operator checks remain pending.
   Test: `python3 scripts/check-arena.py "$archive" "$base" "$bin"` and the operator's full paired Mathlib run
 
-## Pinned differential (R-202)
+## Revision-bound differential (R-316)
 
-`bash scripts/check-quotient.sh` passed on reviewed `aa991e630325` and on
-provider merge `36d7c089331a` with Lean and leanexport revision
-`4b0b4e960f459d46bcc702df65fcda065cba602f`. Lean accepted `makeClass`,
-`liftClass` and `indClass`. Each genuine 3.2.0 export on locked release
-stdin returned 2 (`unsupported: expression`, first `Eq` constant, line 19).
-`BadQuotient.lean` exited 1 with a type mismatch at `rfl` for
-`Quot.lift f h (Forged.Quot.mk r a) = f a`. This is a foreign axiom in Lean
-source, not a claim that Lean read the tampered NDJSON.
+The provider integrated published C-23 head
+`aee4aaa02489cac5f4cd6fa8250f70411bf6f723` with base
+`ed0932c51d12ff7f2cb5e70416674627fbdb268e` as
+`708ed7210772c0c2c769a80e2dab4c78f530c1d6`. I ran the strengthened
+`bash scripts/check-quotient.sh` on the published head (from `git archive`)
+and the clean provider merge before editing. Results on **each** revision
+with Lean and leanexport `4b0b4e960f459d46bcc702df65fcda065cba602f`:
 
-The strengthened script passed on the refreshed checkout: `Kernel.whnf`
-returned `f a` for lift and `h a` for induction. In a negative control,
-replacing `h a` by a fresh proof `other : p (Quot.mk r a)` still elaborated
-with `rfl`, but the probe rejected `h a` versus `other`. All 13 workspace
-Kani harnesses passed, including the three quotient harnesses.
+| Check | Result |
+| --- | --- |
+| Lean elaboration | 3/3 accepted: `makeClass`, `liftClass`, `indClass` |
+| Structural `Kernel.whnf` comparison | 2/2 matched: `Quot.lift` → `f a`, `Quot.ind` → `h a` |
+| `BadQuotient.lean` | Exit 1, one type mismatch at `rfl` for `Quot.lift f h (Forged.Quot.mk r a) = f a` |
+| Locked release, genuine 3.2.0 exports on stdin | 3/3 declined, exit 2 (`unsupported: expression`, first `Eq` constant, line 19) |
 
-## Local public replay (R-202)
+The forgery is a foreign axiom in Lean source, not Lean reading tampered
+NDJSON. The reduction check matters: in the R-202 negative control, a fresh
+proof `other : p (Quot.mk r a)` in place of `h a` passed `rfl` but failed
+the structural comparison. All 15 Kani harnesses passed on the provider
+merge, including the three quotient harnesses.
 
-The provider integrated `aa991e630325` with base
-`e795b0b76a86e5c01349cb16c65ff8b1dc1d6fcd` as
-`36d7c089331a573275ada1e75ef0dbea7d04ac6f`. Build both with Rust 1.100.0:
+These results do not certify a later snapshot. On quotient PRs the
+`Quotient differential` workflow checks out and verifies the PR head SHA
+rather than the synthetic merge, then logs the SHA and differential results.
+Check that run against the published revision before relying on it.
+
+## Local public replay (R-316)
+
+Base `ed0932c51d12` versus clean merge `708ed7210772`, Rust 1.100.0:
 
 ```bash
 archive=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
 mkdir -p target/arena target/quotient-base
 tar -xzf "$archive" -C target/arena
-git archive e795b0b76a86 | tar -xf - -C target/quotient-base
+git archive ed0932c51d12 | tar -xf - -C target/quotient-base
 cargo build --locked --release --manifest-path target/quotient-base/Cargo.toml \
     --target-dir target/quotient-base/target
 base=target/quotient-base/target/release/leanfish
@@ -109,10 +118,11 @@ cargo test --locked --lib frozen_quotient_signatures_and_equations -- --ignored
 reasons matched: 28 good accepted (28 checked definitions across complete
 exports), 230 good declined, 19 bad rejected (15 invalid, 4 malformed),
 216 bad declined. Zero gains, losses, wrong answers, errors or timeouts.
-Local base/candidate timings summed over `check` calls were 1.417/1.097 s
-wall and 0.407/0.398 s child CPU. Separate file-stdin runs with GNU time
-reported maximum RSS 2604/2608 KiB. These single runs are not evidence of
-a speedup. All eight targeted exports decline at the first `Eq`
+Alternating which binary ran first, summed `check` wall times were
+0.542/0.546 s (base/candidate). Separate file-stdin runs with GNU time
+reported maximum RSS 2600/2600 KiB. `perf stat -e instructions:u` was
+unavailable (`perf_event_paranoid=4`). No speedup is claimed.
+All eight targeted exports decline at the first `Eq`
 constant (line 19 in tutorials, 20 in forgeries). **Zero additional fully
 checked declarations.** Only the isolated replay assumes group verification
 after first asserting unsupported, checks the exported Eq and primitive types
@@ -120,10 +130,20 @@ in 123–128, matches the RHS in 127–128 and detects the forged constructor
 axiom and forged quotient definition. It does not check the final declarations
 or authorize the axiom in 126.
 
-**Independent gate still open.** Operator report P-749 compared `e795b0b76a86`
-with **pre-refresh** `aa991e630325` (39 lost decisions; full Mathlib declined
-on expression on both). It did not measure the integrated candidate. P-776
-requests a fresh independent pair. The local archive excludes full Mathlib;
-neither binary identity nor the local replay supplies that result or its
-instruction counts. Keep the draft on hold for the published head's AC-3
-evidence, CI and review.
+## Independent gate: hold
+
+P-1199 (`e795b0b76a86` base) and P-1255 (`ed0932c51d12` base) supersede
+P-749's stale 39 losses. Both measured **`aee4aaa02489`**, not the provider
+merge. Each arm had 28 valid accepts, 19 invalid rejects, 446 declines and
+a separate full Mathlib decline on expression. Both pairs reported zero
+gains, losses, wrong answers or errors. Nine other large valid cases were
+omitted and remain unverified. Neither report provides separate timeout
+counts or performance measurements.
+
+P-1363 requests an independent pair **after publication**. Record the actual
+base and published head SHAs, omissions, checked declarations, verdict
+transitions, first decline, errors, timeouts, retired instructions, peak RSS
+and elapsed time for cb9adefe and full Mathlib. The local archive lacks
+Mathlib; identical binaries do not replace this comparison. Keep the draft
+on hold for that evidence, zero wrong answers, losses, errors or timeouts,
+the published-head differential, CI and review. Authorization stays disabled.
