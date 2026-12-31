@@ -6,6 +6,9 @@ use crate::level::{LevelId, Scope};
 use crate::term::{Arena, Expr, ExprId, Theorem};
 use beta::{Budget, Inferred};
 
+mod definition;
+pub use definition::check_definition;
+
 const PREFIX_LIMIT: usize = 1024;
 
 enum PrefixStep {
@@ -150,7 +153,7 @@ pub fn check_theorem(
     }
     let mut context = local.unwrap_or_else(|| cache.replay(prefix));
     let expected = check_prop(arena, ty, &mut context, &mut scope, &mut budget)?;
-    if infer(arena, value, &mut context, &mut scope, &mut budget)?.ty != expected {
+    if infer::<false>(arena, value, &mut context, &mut scope, &mut budget)?.ty != expected {
         return Err(Invalid("proof type mismatch"));
     }
     Ok(())
@@ -284,7 +287,7 @@ fn checked_domain(
     budget: &mut Budget,
 ) -> Result<BinderType, CheckError> {
     match arena.get(domain) {
-        Expr::App { .. } => infer(arena, domain, context, scope, budget)?.as_type(),
+        Expr::App { .. } => infer::<false>(arena, domain, context, scope, budget)?.as_type(),
         expr => check_domain(context, expr, |id| scope.sort(id)),
     }
 }
@@ -306,11 +309,11 @@ fn check_prop(
             }
             Expr::BVar(index) => break check_goal(context, index)?,
             Expr::App { .. } => {
-                let goal = infer(arena, ty, context, scope, budget)?;
+                let goal = infer::<false>(arena, ty, context, scope, budget)?;
                 if goal.ty != [BinderType::Sort(0)] {
                     return Err(Invalid("expected a proposition"));
                 }
-                break goal.body;
+                break goal.as_type()?;
             }
             _ => return Err(Invalid("expected a proposition")),
         }
@@ -319,7 +322,7 @@ fn check_prop(
     Ok(context.drain(prefix..).rev().collect())
 }
 
-fn infer(
+fn infer<const PRODUCT_VALUES: bool>(
     arena: &Arena,
     mut value: ExprId,
     context: &mut LocalContext,
@@ -355,12 +358,18 @@ fn infer(
             }
             Expr::BVar(index) => Inferred {
                 ty: vec![infer_variable(context, index)?],
-                body: BinderType::Var(index),
+                body: Some(BinderType::Var(index)),
+            },
+            Expr::Pi { .. } if PRODUCT_VALUES => Inferred {
+                ty: vec![BinderType::Sort(definition::product_sort(
+                    arena, value, context, scope,
+                )?)],
+                body: None,
             },
             Expr::Pi { .. } => return Err(Unsupported("product as a term")),
             Expr::Sort(level) => Inferred {
                 ty: vec![BinderType::Sort(scope.sort_type(level)?)],
-                body: BinderType::Sort(scope.sort(level)?),
+                body: Some(BinderType::Sort(scope.sort(level)?)),
             },
         };
         while let Some(frame) = pending.pop() {
@@ -654,7 +663,9 @@ mod tests {
         let mut budget = Budget::new();
         let mut context = LocalContext::new();
         let expected = check_prop(arena, theorem.ty, &mut context, &mut scope, &mut budget)?;
-        if infer(arena, theorem.value, &mut context, &mut scope, &mut budget)?.ty != expected {
+        if infer::<false>(arena, theorem.value, &mut context, &mut scope, &mut budget)?.ty
+            != expected
+        {
             return Err(Invalid("proof type mismatch"));
         }
         Ok(())

@@ -4,8 +4,12 @@
 the remaining lambdas. In this fragment variables and sorts have singleton
 types and no variable has function type. A lambda adds one domain without
 changing that body. Thus an inferred vector of length `n + 1` represents
-**exactly n lambdas** over a variable or sort. This argument does not
-extend to arbitrary function-typed constants or neutral heads.
+**exactly n lambdas** over a variable or sort in theorem inference.
+[Definitions](definitions.md) additionally allow a product value: its
+checked sort is available for comparison, but its body is `None`. This
+marker survives contraction and cannot serve as an annotation or a beta
+argument. The spine argument does not extend to arbitrary function-typed
+constants or neutral heads.
 
 Application consumes the outermost lambda. `context::apply` first checks
 the entire argument type, then substitutes in the codomain. If its returned
@@ -19,18 +23,19 @@ An application in a binder annotation must infer a singleton sort; one in
 the conclusion must infer exactly `[Sort(0)]`. Both use the resulting body
 in the same context. Computed annotations inside inference use explicit
 frames. Traversal descends only to earlier arena IDs. To bound repeated work
-on shared applications, each theorem has 4,000,000 units: one per visited
+on shared applications, each declaration has 4,000,000 units: one per visited
 application plus the function vector length at contraction. Exhaustion
 declines; this is not a bound on total memory or time.
 
 ## Implementation proof
 
 For arbitrary function and argument vectors of lengths 0–4 and 0–2,
-arbitrary bodies and a fresh budget, `kernel::beta::checked_head_step`
+arbitrary optional bodies and a fresh budget, `kernel::beta::checked_head_step`
 checks production `Inferred::apply` against the [separately checked codomain
 operation](soundness.md#application_and_substitution) and an independent
-body equation using a `u128` lift. Success requires both operations. The
-harness checks the truncated vector, body and singleton-sort test, with
+body equation using a `u128` lift. A missing argument body always fails;
+a missing function body remains absent on success. The harness checks both
+cases and the truncated vector, body and singleton-sort test, with
 covers for mismatch, lift under two binders, an unused overflowing
 replacement, sort insertion and overflow. Unwind bound 6. This does not
 establish the spine invariant for the entire traversal or prove general
@@ -43,7 +48,7 @@ definitional equality.
 hypothesis. Changing both hypothesis annotations from `P` to `Q` would pass
 if substitution captured the first argument. With Lean v4.38.0-rc1's
 `leanchecker-paranoid` on `PATH`, and `BASE` a locked release executable
-from `a27137ea`:
+from `f12a9b2ba103`:
 
 ```sh
 cargo build --release --locked
@@ -53,12 +58,13 @@ bash scripts/check-beta.sh "$HEAD_BIN" "$ARCHIVE"
 python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD_BIN"
 ```
 
-The isolated pair changes from 2/2 to Lean's 0/1. Frozen tutorials 006–009
-give Lean 0/0/0/1 but both checker builds decline at the leading definition,
-before beta. They need declaration support, constant lookup and unfolding;
-006–007 also use a product argument. The local 493-case comparison has
-eight unchanged rejections, 485 unchanged declines and **zero new decisions**.
-Independent integrated and full Mathlib results remain pending, not passes.
+The isolated pair changes from 2/2 to 0/1. Frozen tutorials 006–009 now
+pass the leading definition but both builds decline at the first constant,
+before beta. They need constant lookup and unfolding; 006–007 also use a
+product argument. The local 493-case comparison has 28 unchanged accepts,
+19 unchanged rejections, 446 unchanged declines and **zero new decisions**.
+Earlier Lean replay (R-107) gave 0/1 and 0/0/0/1 respectively. Fresh Lean
+replay and independent integrated public and full Mathlib results remain pending.
 
 AC-1: Check capture, typed unused operands, scope, computed annotations,
 arguments and termination. Test: `cargo test --locked --test cli beta::`

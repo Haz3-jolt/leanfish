@@ -4,6 +4,8 @@ use std::process::{Command, Stdio};
 
 #[path = "cli/beta.rs"]
 mod beta;
+#[path = "cli/definitions.rs"]
+mod definitions;
 #[path = "cli/inductives.rs"]
 mod inductives;
 
@@ -599,7 +601,7 @@ fn bad_references() {
         ),
         (
             json!({"def":{"name":2,"levelParams":[3],"type":4,"value":6,
-                          "hints":"abbrev","safety":"safe","all":[2]}}),
+                          "hints":"abbrev","safety":"unsafe","all":[2]}}),
             &[
                 "/def/name",
                 "/def/levelParams/0",
