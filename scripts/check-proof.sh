@@ -1,5 +1,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/kani-lock.sh
 source scripts/kani-env.sh
 if [[ ! -x $KANI_HOME/bin/kani ]] || ! version=$(kani --version) ||
     [[ ${version%%$'\n'*} != 'Kani Rust Verifier 0.69.0 (standalone)' ]]; then
