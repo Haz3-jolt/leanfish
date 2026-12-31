@@ -4,6 +4,8 @@ use std::process::{Command, Stdio};
 
 #[path = "cli/inductives.rs"]
 mod inductives;
+#[path = "cli/wide.rs"]
+mod wide;
 
 const IDENTITY: &str = include_str!("fixtures/identity.ndjson");
 
