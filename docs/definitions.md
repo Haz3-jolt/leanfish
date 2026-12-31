@@ -11,14 +11,14 @@ second namespace or forward declaration is introduced.
 
 ## Typing and completion
 
-`src/kernel/definition.rs` checks the declared type first. Starting empty,
+The simple walk in `src/kernel/definition.rs` checks the declared type first. Starting empty,
 check each product domain in the preceding context, then its result in the
 extended context. Each component must be a scoped sort or a variable whose
 lifted type is a sort. This establishes formation by the product rule without
 needing to compute the declared type's own sort. Infer the value separately
 from the empty context, sharing only the declaration's universe scope. Compare
 every inferred component, result first, against the reversed declared vector.
-No proposition restriction applies to a definition. Theorem checking still
+No proposition restriction applies to a definition. The simple theorem walk
 uses `check_prop` and does not enable product values.
 
 To infer a product **as a value**, check each component before extending the
@@ -26,10 +26,12 @@ context. `Sort u` has universe `succ u`; a variable of type `Sort u` has
 universe `u`. Restore the original context and fold the domain universes
 from innermost to outermost into the body's universe with `imax`. Look up
 normal forms by scope-local ID; never compare IDs as heights. The existing
-normalization limits apply. Product domains and applications in declared
-signatures or product components decline. [Head beta](beta.md) can check
-computed lambda annotations in the value without treating a product's
-universe as its body.
+normalization limits apply. Only a syntactic product domain restarts the
+whole definition under the [scoped product rules](products.md). Applications
+encountered first in declared signatures or product components still decline.
+[Head beta](beta.md) can check computed lambda annotations in the value,
+but a computed product domain declines rather than using the product's
+universe as its body or restarting the check.
 
 The shared name set contains only checked declarations. A duplicate, read
 failure, invalid later declaration, malformed or unsupported suffix stops the

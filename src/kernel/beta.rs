@@ -25,7 +25,7 @@ pub(super) struct Inferred {
 impl Inferred {
     pub(super) fn as_type(&self) -> Result<BinderType, CheckError> {
         match self.ty.as_slice() {
-            [BinderType::Sort(_)] => self.body.ok_or(Unsupported("product as a binder domain")),
+            [BinderType::Sort(_)] => self.body.ok_or(Unsupported("computed product domain")),
             _ => Err(Invalid("term used as a type")),
         }
     }
