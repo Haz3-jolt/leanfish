@@ -4,8 +4,10 @@
 sufficient condition for three direct `Nat.rec` schemas. It does not implement
 conversion, evaluate literals or compute an arithmetic result. The only
 adapters are fixtures under `cfg(test)` and `cfg(kani)`. In particular,
-`check_records` publishes signatures, not the checked definition bodies and
-Nat and Bool recursor evidence needed to construct a `CheckedDeclView`.
+`check_records` publishes signatures. The [direct recursion checker](recursive.md)
+checks the Nat equations but publishes only a `Recursor::Direct` marker on the
+recursor signature, not the rules. The checked operation bodies, family roles
+and equations needed to construct a `CheckedDeclView` are not available.
 Do not use `Inductive::check_structure` as proof of recursor semantics.
 
 ## Contract and assumptions
@@ -98,14 +100,15 @@ and 35 tokens). Separate Rust tests change each operation and Nat dependency
 token in turn. These are not proofs of arbitrary input decoding, provider
 invariants, native arithmetic correctness or end-to-end consistency.
 
-### Local cb9adefe replay, R-710
+### Local cb9adefe replay, R-756
 
 The identical bytes went to `leanchecker --from-export /dev/stdin` and the
 locked release binary. Constants now decode. A definition using undeclared
 `Nat.add` fails lookup as `invalid: unknown constant`. For the fresh Lean
-controls the first unsupported group is `Nat` at line 51 (`group size`).
-The script checks prefixes immediately before and through the first inductive
-group and the entire stream. All four frozen inputs stop **before eligibility**.
+controls, the `Nat` group at line 51 now checks. The first unsupported
+declaration is `Control.add` at line 77 (`constant in a type`). The script
+checks the Nat prefix, prefixes immediately before and through the stopping
+declaration and the entire stream. All four frozen inputs stop **before eligibility**.
 
 | `bad/bad-prelude` input | Pinned Lean default kernel | First unsupported group (line, reason) |
 | --- | --- | --- |
@@ -114,12 +117,13 @@ group and the entire stream. All four frozen inputs stop **before eligibility**.
 | nat-lor-sampled | accepts | `False` (17, group size) |
 | forged-bool-swapped-beq-false | rejects `bad_bool_eq` | `Eq` (58, structure shape) |
 
-Local base `f95da56cb891e13eedb0128c895e811a95b1e4a8` versus this worktree:
-493 unchanged outcomes (32 good accepted, 42 bad rejected, 419 unsupported),
+Local base `dfda29fef86cda9d0dbb0bf8c4755e3fc09623de` versus this worktree:
+493 unchanged outcomes (33 good accepted, 44 bad rejected, 416 unsupported),
 no wrong or lost decisions, crashes or timeouts. The complete accepted streams
-contain 30 definitions, two theorems and one structure group (type, constructor
-and recursor). The dominant stops are `structure shape` (238, including 122
-`Eq`) and `group size` (146, including 46 `Nat` and 17 `Bool`). **Zero additional fully
+contain 31 definitions, two theorems and two inductive groups (two types,
+three constructors and two recursors). The dominant stops are `structure shape`
+(266, including 135 `Eq`) and `group size` (104, including 40 `False` and
+29 `Bool`). **Zero additional fully
 checked declarations, zero additional complete verdicts, zero changed stops.**
 This is not an independent integrated result. Keep CI and review, and require
 lean-ops paired public and full Mathlib reports on the exact refreshed base

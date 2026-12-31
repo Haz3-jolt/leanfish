@@ -7,6 +7,14 @@ import tarfile
 import tempfile
 
 
+def record_name(names, record):
+    if "str" in record:
+        part = record["str"]
+        names[record["in"]] = (names[part["pre"]] + "." + part["str"]).lstrip(".")
+    elif "num" in record:
+        names[record["in"]] = "_"
+
+
 def control_terms(data):
     names = {0: ""}
     levels = {0: "0"}
@@ -14,12 +22,8 @@ def control_terms(data):
     controls = {}
     for line in data.splitlines():
         record = json.loads(line)
-        if "str" in record:
-            part = record["str"]
-            names[record["in"]] = (names[part["pre"]] + "." + part["str"]).lstrip(".")
-        elif "num" in record:
-            names[record["in"]] = "_"
-        elif "il" in record:
+        record_name(names, record)
+        if "il" in record:
             level = "1" if record.get("succ") == 0 else names[record["param"]]
             levels[record["il"]] = level
         elif "ie" in record:
@@ -91,22 +95,34 @@ def replay(archive, binary):
     def check(data):
         return subprocess.run([binary], input=data, capture_output=True, timeout=30, env={})
 
-    def frontier(case, data, family, reason):
+    def frontier(case, data, family, reason, definition=None):
         lines = data.splitlines(keepends=True)
         first = next(index for index, line in enumerate(lines) if "inductive" in json.loads(line))
         owner = json.loads(lines[first])["inductive"]["types"][0]["name"]
-        names = {row["in"]: row["str"] for row in map(json.loads, lines[:first]) if "str" in row}
-        if names.get(owner) != {"pre": 0, "str": family}:
+        stop = first
+        if definition:
+            stop = next(index for index, line in enumerate(lines) if "def" in json.loads(line))
+        names = {0: ""}
+        for row in map(json.loads, lines[:stop]):
+            record_name(names, row)
+        if names.get(owner) != family:
             raise SystemExit(f"{case}: expected {family} as first inductive")
         before = check(b"".join(lines[:first]))
         if before.returncode != 1 or before.stdout or before.stderr.strip() != b"malformed: no checked declaration":
             raise SystemExit(f"{case}: unexpected outcome before {family}: {before}")
-        for run in (check(b"".join(lines[:first + 1])), check(data)):
+        if definition:
+            if names.get(json.loads(lines[stop])["def"]["name"]) != definition:
+                raise SystemExit(f"{case}: expected {definition} as first definition")
+            for end in (first + 1, stop):
+                run = check(b"".join(lines[:end]))
+                if run.returncode or run.stdout or run.stderr:
+                    raise SystemExit(f"{case}: expected checked {family} prefix: {run}")
+        for run in (check(b"".join(lines[:stop + 1])), check(data)):
             if run.returncode != 2 or run.stderr.strip() != f"unsupported: {reason}".encode() or run.stdout:
                 raise SystemExit(f"{case}: unexpected release outcome {run}")
-        print(f"{case}: leanfish unsupported: {reason}; {family} line {first + 1}")
+        print(f"{case}: leanfish unsupported: {reason}; {definition or family} line {stop + 1}")
 
-    frontier("controls", differential(), "Nat", "group size")
+    frontier("controls", differential(), "Nat", "constant in a type", "Control.add")
     cases = [
         ("nat-add-native", "False", "group size"),
         ("forged-nat-mul-false", "Eq", "structure shape"),
