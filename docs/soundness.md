@@ -223,7 +223,8 @@ bash scripts/check-proof.sh
 cargo test --locked lookup_lifts_dependent_binder
 ```
 
-The script checks the Kani version and runs eight harnesses sequentially
+The [declaration safety harnesses](safety.md) verify a separate prerequisite,
+not a release rule. The script checks the Kani version and runs harnesses sequentially
 on inductive arity, context, level atoms and the library via `cargo kani`
 (4 GiB virtual memory per process, GNU `timeout` at 120 s
 per harness). Only the harnesses and arbitrary input generator need `cfg(kani)`;

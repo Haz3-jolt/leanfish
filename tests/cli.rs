@@ -6,6 +6,8 @@ use std::process::{Command, Stdio};
 mod definitions;
 #[path = "cli/inductives.rs"]
 mod inductives;
+#[path = "cli/safety.rs"]
+mod safety;
 
 const IDENTITY: &str = include_str!("fixtures/identity.ndjson");
 
