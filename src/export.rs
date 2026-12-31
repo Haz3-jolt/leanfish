@@ -9,6 +9,8 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::BufRead;
 
+mod inductive;
+
 struct Object<T>(T);
 
 impl<'de, T: Deserialize<'de>> Deserialize<'de> for Object<T> {
@@ -167,11 +169,37 @@ struct DeclRefs {
 }
 
 #[derive(Deserialize)]
-struct Definition {
+struct Opaque {
     #[serde(flatten)]
     decl: DeclRefs,
     value: u32,
     all: Vec<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Regular {
+    #[serde(rename = "regular")]
+    _height: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Hints {
+    Tag(String),
+    Regular(Object<Regular>),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Definition {
+    name: u32,
+    level_params: Vec<u32>,
+    r#type: u32,
+    value: u32,
+    all: Vec<u32>,
+    safety: String,
+    hints: Hints,
 }
 
 #[derive(Deserialize)]
@@ -184,31 +212,46 @@ struct Inductive {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct InductiveType {
     #[serde(flatten)]
     decl: DeclRefs,
     all: Vec<u32>,
     ctors: Vec<u32>,
+    num_params: u32,
+    num_indices: u32,
+    num_nested: u32,
+    has_large_elim: bool,
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Constructor {
     #[serde(flatten)]
     decl: DeclRefs,
     induct: u32,
+    cidx: u32,
+    num_params: u32,
+    num_fields: u32,
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Recursor {
     #[serde(flatten)]
     decl: DeclRefs,
     all: Vec<u32>,
     rules: Vec<Object<RecursorRule>>,
+    num_params: u32,
+    num_indices: u32,
+    num_motives: u32,
+    num_minors: u32,
 }
 
 #[derive(Deserialize)]
 struct RecursorRule {
     ctor: u32,
+    nfields: u32,
     rhs: u32,
     #[serde(flatten)]
     _extra: IgnoredAny,
@@ -240,8 +283,8 @@ enum Field {
     Mdata(Object<MetadataExpr>),
     #[serde(rename = "natVal", alias = "strVal", alias = "byteArrayVal")]
     Literal(serde_json::Value),
-    #[serde(alias = "opaque")]
     Def(Object<Definition>),
+    Opaque(Object<Opaque>),
     Quot(Object<DeclRefs>),
     Inductive(Object<Inductive>),
 }
@@ -263,6 +306,7 @@ enum Line {
     Param { il: u32, param: u32 },
     OtherExpr { ie: u32, expr: OtherExpr },
     Definition { def: Object<Definition> },
+    Opaque { opaque: Object<Opaque> },
     Quot { quot: Object<DeclRefs> },
     Inductive { inductive: Object<Inductive> },
 }
@@ -285,6 +329,7 @@ impl<'de> Deserialize<'de> for Line {
                     Field::Thm(thm) => Line::Theorem { thm },
                     Field::Axiom(axiom) => Line::Axiom { axiom },
                     Field::Def(def) => Line::Definition { def },
+                    Field::Opaque(opaque) => Line::Opaque { opaque },
                     Field::Quot(quot) => Line::Quot { quot },
                     Field::Inductive(inductive) => Line::Inductive { inductive },
                     _ => {
@@ -414,6 +459,7 @@ pub enum Record {
     Level(LevelId),
     Expr(ExprId),
     Theorem(Theorem),
+    Definition(Theorem),
 }
 
 pub struct Decoder<R> {
@@ -504,31 +550,39 @@ impl<R: BufRead> Decoder<R> {
         Ok(())
     }
 
+    fn single(&self, arena: &Arena, decl: Thm) -> Result<Theorem, CheckError> {
+        let name = self.name(decl.name)?;
+        let ty = arena.resolve(decl.r#type)?;
+        let value = arena.resolve(decl.value)?;
+        let mut members = std::collections::HashSet::new();
+        for member in decl.all {
+            if !members.insert(self.name(member)?) {
+                return Err(Malformed("duplicate declaration group member"));
+            }
+        }
+        if name == NameId(0) || !members.contains(&name) {
+            return Err(Malformed("invalid declaration group"));
+        }
+        let params = decl
+            .level_params
+            .into_iter()
+            .map(|index| self.name(index))
+            .collect::<Result<_, _>>()?;
+        if members.len() != 1 {
+            return Err(Unsupported("mutual declaration"));
+        }
+        Ok(Theorem {
+            name,
+            params,
+            ty,
+            value,
+        })
+    }
+
     fn decl_refs(&self, arena: &Arena, decl: DeclRefs) -> Result<(), CheckError> {
         self.name(decl.name)?;
         arena.resolve(decl.r#type)?;
         self.names(decl.level_params)
-    }
-
-    fn inductive_refs(&self, arena: &Arena, group: Inductive) -> Result<(), CheckError> {
-        for Object(ty) in group.types {
-            self.decl_refs(arena, ty.decl)?;
-            self.names(ty.all)?;
-            self.names(ty.ctors)?;
-        }
-        for Object(ctor) in group.ctors {
-            self.decl_refs(arena, ctor.decl)?;
-            self.name(ctor.induct)?;
-        }
-        for Object(rec) in group.recs {
-            self.decl_refs(arena, rec.decl)?;
-            self.names(rec.all)?;
-            for Object(rule) in rec.rules {
-                self.name(rule.ctor)?;
-                arena.resolve(rule.rhs)?;
-            }
-        }
-        Ok(())
     }
 
     pub fn next_record(&mut self, arena: &mut Arena) -> Result<Option<Record>, CheckError> {
@@ -593,33 +647,28 @@ impl<R: BufRead> Decoder<R> {
                 let argument = arena.resolve(app.arg)?;
                 Record::Expr(arena.push(ie, Expr::App { function, argument })?)
             }
-            Line::Theorem { thm: Object(thm) } => {
-                let name = self.name(thm.name)?;
-                let ty = arena.resolve(thm.r#type)?;
-                let value = arena.resolve(thm.value)?;
-                let mut members = std::collections::HashSet::new();
-                for member in thm.all {
-                    if !members.insert(self.name(member)?) {
-                        return Err(Malformed("duplicate theorem group member"));
-                    }
+            Line::Theorem { thm: Object(thm) } => Record::Theorem(self.single(arena, thm)?),
+            Line::Definition { def: Object(def) } => {
+                let declaration = self.single(
+                    arena,
+                    Thm {
+                        name: def.name,
+                        level_params: def.level_params,
+                        r#type: def.r#type,
+                        value: def.value,
+                        all: def.all,
+                    },
+                )?;
+                match def.hints {
+                    Hints::Regular(_height) => {}
+                    Hints::Tag(tag) if matches!(tag.as_str(), "opaque" | "abbrev") => {}
+                    _ => return Err(Malformed("invalid reducibility hint")),
                 }
-                if name == NameId(0) || !members.contains(&name) {
-                    return Err(Malformed("invalid theorem group"));
+                match def.safety.as_str() {
+                    "safe" => Record::Definition(declaration),
+                    "unsafe" | "partial" => return Err(Unsupported("definition safety")),
+                    _ => return Err(Malformed("unknown definition safety")),
                 }
-                let params = thm
-                    .level_params
-                    .into_iter()
-                    .map(|index| self.name(index))
-                    .collect::<Result<_, _>>()?;
-                if members.len() != 1 {
-                    return Err(Unsupported("mutual theorem"));
-                }
-                Record::Theorem(Theorem {
-                    name,
-                    params,
-                    ty,
-                    value,
-                })
             }
             Line::Axiom {
                 axiom: Object(axiom),
@@ -655,10 +704,12 @@ impl<R: BufRead> Decoder<R> {
                 self.expr_refs(arena, expr)?;
                 return Err(Unsupported("expression"));
             }
-            Line::Definition { def: Object(def) } => {
-                self.decl_refs(arena, def.decl)?;
-                arena.resolve(def.value)?;
-                self.names(def.all)?;
+            Line::Opaque {
+                opaque: Object(opaque),
+            } => {
+                self.decl_refs(arena, opaque.decl)?;
+                arena.resolve(opaque.value)?;
+                self.names(opaque.all)?;
                 return Err(Unsupported("declaration"));
             }
             Line::Quot { quot: Object(quot) } => {
@@ -668,8 +719,8 @@ impl<R: BufRead> Decoder<R> {
             Line::Inductive {
                 inductive: Object(group),
             } => {
-                self.inductive_refs(arena, group)?;
-                return Err(Unsupported("declaration"));
+                group.check_structure(self, arena)?;
+                return Err(Unsupported("inductive semantics"));
             }
         };
         Ok(Some(record))
