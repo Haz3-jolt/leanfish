@@ -15,6 +15,7 @@ for harness in indexed_constructor indexed_elimination indexed_computation; do
     timeout -k 10s 120s kani src/indexed.rs --target-dir target/proof --harness "proof::$harness" --exact --output-format terse
 done
 for harness in kernel::prefix_reuse_matches_validation kernel::borrowed_tail_checks_both_variables \
+               kernel::eta::proofs::fresh_index kernel::eta::proofs::typed_expansion \
                kernel::definition::complete_signature level::product_universes; do
     timeout -k 10s 120s cargo kani --lib --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
