@@ -6,6 +6,8 @@ use std::process::{Command, Stdio};
 mod definitions;
 #[path = "cli/delta.rs"]
 mod delta;
+#[path = "cli/indexed.rs"]
+mod indexed;
 #[path = "cli/inductives.rs"]
 mod inductives;
 #[path = "cli/products.rs"]

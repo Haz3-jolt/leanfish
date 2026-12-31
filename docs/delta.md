@@ -1,6 +1,6 @@
 # Checked definition heads (LEAN-26)
 
-**Prerequisite only.** Base `b37515c42d91` checks the first definition in
+**Prerequisite only.** Base `69dfb2566ac5` checks the first definition in
 both isolated exports and publishes its signature, not its body or commit
 ordinal. It resolves the constant and checks its universe arguments, but
 `kernel::type_head` declines both exports with `constant in a type`. The
@@ -102,14 +102,15 @@ accepts, the three named type mismatches and seven leanfish declines
 `checked_delta_step`. The seven-input Lean replay is separate from CI;
 repeat both checks after a refresh.
 
-AC-3: The local locked release pair versus `b37515c42d91` is unchanged on all 493
-downloadable cases: 33/258 valid accepted, 44/235 invalid rejected, 416 declines,
+AC-3: The local locked release pair versus `69dfb2566ac5` is unchanged on all 493
+downloadable cases: 43/258 valid accepted, 57/235 invalid rejected, 393 declines,
 zero gains, losses, wrong decisions or errors. Both accept `renovation/066_PBox`
 and `perf/level-max-imax`;
 `bash scripts/check-wide.sh "$archive"` also checks its invalid mutation against
-Lean. Both `loop-unfolded-once` inputs stop at `unsupported: group size`;
-`args-before-unfold` and both `unfold-before-literal` inputs stop at
-`unsupported: structure shape`. None reaches delta conversion.
+Lean. Both `loop-unfolded-once` inputs stop at `unsupported: structure formation or field`;
+`args-before-unfold` stops at `unsupported: constant in a type` and both
+`unfold-before-literal` inputs stop at `unsupported: structure shape`.
+None reaches delta conversion.
 This does not measure the nine omitted large cases or Mathlib.
 Require independent replay on the integrated revision,
 including full Mathlib, CI and review. With `base` and `head` the paired
