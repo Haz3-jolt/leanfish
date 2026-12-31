@@ -5,6 +5,8 @@ use crate::term::{Arena, Expr, ExprId, Theorem};
 use lets::Lets;
 
 mod definition;
+#[cfg(any(test, kani))]
+mod eta;
 mod lets;
 pub use definition::check_definition;
 
