@@ -67,11 +67,11 @@ The shared batch representation grants no additional semantic acceptance.
 The definition path in `kernel::infer` dispatches on the checked recursor
 descriptor before taking arguments. An enumeration descriptor stores its
 constructors in tag order, including an empty sequence for an empty family.
-Enumeration elimination and [direct recursive elimination](recursive.md)
-return unsupported without consuming frames. The [indexed computation](indexed.md)
-runs before ordinary inference. The ordinary path declines indexed elimination.
-Only the structure path, with one constructor and a checked field arity,
-consumes exactly four
+The [enumeration path](enumerations.md) takes a motive, one minor per
+constructor and a major. [Indexed computation](indexed.md) runs before
+ordinary definition inference. Ordinary inference declines indexed and
+[direct recursive elimination](recursive.md) without consuming frames.
+The structure path, with one constructor and a checked field arity, consumes exactly four
 arguments for the following restricted application, with `A` and `B` local
 type variables, `A : Type u`, `B : Sort v`, and a **direct** field (`n = 0`):
 
