@@ -1,10 +1,10 @@
 # Prop elimination: isolated recursor check
 
-**No Prop elimination release authorization.** The decoder checks and publishes
-[one-field structures](structures.md), not arbitrary families in Prop. All
-five targeted streams pass [structural checks](inductives.md) on their first
-group but fall outside that schema. The isolated motive check neither publishes
-declarations nor consults Lean or test metadata.
+**The general motive check does not authorize release acceptance.** The
+separate [enumeration validator](enumerations.md) checks `072_boolPropRec`
+including its Prop-only recursor. The other four target streams still decline.
+The isolated motive check neither publishes declarations nor consults Lean
+or test metadata.
 
 ## Rule and integration contract
 
@@ -51,11 +51,12 @@ applications (including the head, universes and index typing). Leave facts
 absent when unresolved. Neither these inputs nor formation, positivity,
 other flags, full recursor typing or computation rules follow from this check.
 LEAN-15 provides `CheckedGroup` and atomic publication, but its structure
-validator requires a `Type` family, not `Prop`. LEAN-15/16/21 still need to
-supply the checked family facts and validate the rest of the recursor for
-these groups before publication.
+validator requires a `Type` family, not `Prop`. Outside LEAN-21's closed
+enumerations, integration needs checked family facts and validation of the
+rest of the recursor from the group and indexed validators (LEAN-15/16)
+before publication.
 
-## Differential (R-707)
+## Differential (R-920)
 
 Use Rust 1.100.0, Python 3 and the bundled `lean`, `leanexport` and `leanchecker`
 from Lean 4.38.0-rc1 (`4b0b4e960f459d46bcc702df65fcda065cba602f`) on PATH:
@@ -84,17 +85,18 @@ elimination. Lean rejects it for impredicativity, not a parser error.
 |---|---:|---|---|
 | Genuine `SealedProof`, `fromProof` | 0 | 2 / structure formation or field | pass / not scored |
 | Genuine `Secret`, `fromSecret` | 0 | 2 / structure elimination mode | pass / not scored |
-| Genuine controls | 0 | 2 / group size | not scored |
+| Genuine controls | 0 | 2 / inductive semantics | not scored |
 | Synthetic `smaller` | 0 | 2 / structure elimination mode | pass |
 | Synthetic `forged` | 1 | 2 / structure elimination mode | invalid |
-| good/tutorial/072_boolPropRec | 0 | 2 / group size, line 25 | pass |
+| good/tutorial/072_boolPropRec | 0 | 0 / accepted | pass |
 | good/tutorial/074_existsRec | 0 | 2 / structure shape, line 54 | pass |
-| good/tutorial/076_sortElimPropRec | 0 | 2 / group size, line 35 | pass |
-| bad/bugs/large-elim-index-occurs | 1 | 2 / group size, line 204 | invalid |
-| bad/bugs/large-elim-param | 1 | 2 / group size, line 84 | invalid |
+| good/tutorial/076_sortElimPropRec | 0 | 2 / structure shape, line 87 | pass |
+| bad/bugs/large-elim-index-occurs | 1 | 2 / structure shape, line 207 | invalid |
+| bad/bugs/large-elim-param | 1 | 2 / structure shape, line 85 | invalid |
 
-The first group can precede the target group. The differential checks the
-exact `unsupported:` reason, not just the exit code.
+`074` stops at `Exists` and `076` at `SortElimProp`. Both attacks stop at
+`True`, before `P` or `MyBool`. The differential requires acceptance of `072`
+and checks the exact `unsupported:` reason for declines.
 
 The last column is **not** an export verdict. In `elim/tests.rs` the script's
 additional tests decode the original non-group records including constants,
@@ -106,8 +108,7 @@ with enough structure to reach the semantic boundary still declines.
 
 ## Implementation proofs and gates
 
-In R-707, `bash scripts/test-kani-setup.sh` ran `scripts/check-proof.sh`:
-all 26 registered harnesses passed with Kani 0.69.0 (75/75 covers).
+`bash scripts/test-kani-setup.sh` runs `scripts/check-proof.sh` with Kani 0.69.0.
 Both elimination harnesses use unwind 3,
 including unwinding assertions:
 
@@ -127,34 +128,36 @@ including unwinding assertions:
 These are bounded implementation checks, not proofs of the adapter, decoder,
 universe normalization, unknown-input handling, arbitrary sizes or consistency.
 
-## Paired replay (R-707)
+## Paired replay (R-920)
 
-The pinned second parent is `f95da56cb891e13eedb0128c895e811a95b1e4a8`.
+The pinned second parent is `69dfb2566ac55bd140d53bfcf5806e053701fe56`.
 The local locked release comparison
 (`python3 -B scripts/check-arena.py "$ARCHIVE" "$BASE_BIN" "$HEAD_BIN"`)
 used that base and the merged tree. All 493 public cb9adefe outcomes and
 first blockers were unchanged:
 
-| Inputs | Decisions on both | First declines on both |
+| Inputs | Decisions on both | Declines on both |
 |---|---|---|
-| 258 good | 32 accepted | 148 structure shape, 57 group size, 4 structure elimination mode, 4 constant in a type, 4 application in a type, 4 expression, 3 structure formation or field, 1 nested inductive recursors, 1 product requires conversion |
-| 235 bad | 21 invalid, 21 malformed | 90 structure shape, 89 group size, 4 structure elimination mode, 2 structure formation or field, 2 axiom, 2 constant in a type, 2 3.1.0 constant, 1 expression, 1 application in a type |
+| 258 good | 43 accepted | 215 |
+| 235 bad | 29 invalid, 28 malformed | 178 |
 
 Zero wrong or lost decisions, crashes, timeouts or other execution errors.
 The separate `structures::frozen_progress` diagnostic on both trees counted
-21,206 parsed records, 78 verified declarations and four structure groups.
-Of 419 declines, 398 first stopped on `inductive`, including all five targets
-with zero verified declarations each. **Zero new fully checked declarations
-or complete decisions.** Full Mathlib was not mounted.
+36,541 parsed records, 1,677 verified declarations and 457 recursors.
+Of 393 declines, 290 first stopped on `inductive`, including 189 on
+`structure shape`. The four declining targets above had 0, 4, 9 and 2
+verified declarations respectively. **Zero new fully checked declarations
+or complete decisions relative to the pinned base.** Full Mathlib was not mounted.
 
-P-4167 compared the same base against the pre-merge
-`fca964b21f14798571fab37fccbd28f61953ca79`. Both refreshed binaries accept
-`good/renovation/066_PBox.ndjson` on identical stdin; this is LEAN-15 coverage.
+P-5842 compared the same base against stale head
+`4d237ecf8f61997d4edc08568ef71d53f67ce349`. All 23 lost decisions match the
+base again: 10 accepts, 8 invalid and 5 malformed. The stale head declined
+20 at `group size` and 3 at `structure shape`.
 
-**AC-14 remains open.** Per P-4171, pin the published C-41 `head_sha` after
-T-266 and the integrated base above, not a floating main. On another
+**AC-14 remains open.** Per P-5846, pin the published C-41 `head_sha` after
+T-345 and the integrated base above, not a floating main. On another
 refresh, recompute the merge base and repeat.
 Record both full revisions, transitions, first blockers and execution errors
 for independent cb9adefe and full Mathlib runs on the item board. Require
 zero wrong or lost decisions and zero errors, passing CI and independent
-review on that same head. Release remains disabled.
+review on that same head. The general motive check remains isolated.

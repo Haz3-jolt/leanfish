@@ -8,6 +8,7 @@ use std::io::BufRead;
 mod arity;
 #[cfg_attr(not(any(test, kani)), allow(dead_code))]
 pub(super) mod elim;
+pub(super) mod enumeration;
 
 fn check_arity(arena: &Arena, ty: u32, expected: u64) -> Result<(), CheckError> {
     let (actual, end) = arity::telescope(arena.resolve(ty)?, |id| match arena.get(id) {

@@ -45,7 +45,7 @@ def replay(label, data, expected, blocker):
     print(f'{label}: Lean {lean.returncode} {diagnostic}; release {fish.returncode} {reason}')
     if lean.returncode != expected or (expected and 'incorrectly marked as having large elimination' not in diagnostic):
         raise SystemExit('unexpected Lean replay')
-    if fish.returncode == 2 and reason == 'unsupported: ' + blocker:
+    if blocker is not None and fish.returncode == 2 and reason == 'unsupported: ' + blocker:
         return
     if fish.returncode != expected or (not expected and reason) or (expected and not reason.startswith('invalid:')):
         raise SystemExit('unexpected release decision')
@@ -54,7 +54,7 @@ def replay(label, data, expected, blocker):
 formation = 'structure formation or field'
 mode = 'structure elimination mode'
 for name, blocker in [('SealedProof', formation), ('Secret', mode), ('fromProof', formation),
-                      ('fromSecret', mode), ('controls', 'group size')]:
+                      ('fromSecret', mode), ('controls', 'inductive semantics')]:
     replay(name, (work / (name + '.ndjson')).read_bytes(), 0, blocker)
 
 expected = {
@@ -104,11 +104,11 @@ for name, status in [('smaller', 0), ('forged', 1)]:
     replay('synthetic ' + name, (work / (name + '.ndjson')).read_bytes(), status, mode)
 
 with tarfile.open(archive) as frozen:
-    for case, blocker in [('good/tutorial/072_boolPropRec', 'group size'),
+    for case, blocker in [('good/tutorial/072_boolPropRec', None),
                           ('good/tutorial/074_existsRec', 'structure shape'),
-                          ('good/tutorial/076_sortElimPropRec', 'group size'),
-                          ('bad/bugs/large-elim-index-occurs', 'group size'),
-                          ('bad/bugs/large-elim-param', 'group size')]:
+                          ('good/tutorial/076_sortElimPropRec', 'structure shape'),
+                          ('bad/bugs/large-elim-index-occurs', 'structure shape'),
+                          ('bad/bugs/large-elim-param', 'structure shape')]:
         data = frozen.extractfile(case + '.ndjson').read()
         replay(case, data, int(case.startswith('bad/')), blocker)
         (work / (Path(case).name + '.ndjson')).write_bytes(data)
