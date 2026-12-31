@@ -15,10 +15,11 @@ Theorem conclusions must be propositions. [Standalone definitions](docs/definiti
 can also have non-propositional types, for example `def propAtType : Type := Prop`.
 In 3.2.0 the simple checker can reference earlier checked theorems and safe definitions
 at exactly their declared universe arity. It also checks [one-field structures](docs/structures.md)
-and a restricted use of their recursors in definitions. For a bounded fragment of
-[directly recursive families](docs/recursive.md), it checks the derived recursor
-signature and computation rules without executing the rules. The scoped product
-fallback still declines constant references. Indexed, nested and mutual groups,
+and [indexed reflexivity families](docs/indexed.md), including restricted
+recursor applications in definitions. For [directly recursive families](docs/recursive.md)
+it checks recursor signatures and computation rules without executing them.
+The scoped product fallback still declines constant references. Other indexed families,
+nested and mutual groups,
 unfolding and Mathlib remain unsupported.
 
 From the repository root on x86-64 Linux, use Rust 1.100.0 with Cargo,
@@ -33,7 +34,7 @@ cargo test --locked
 bash scripts/check-release.sh target/release/leanfish
 ```
 
-Exit 0 is silent and requires at least one checked theorem, definition or structure group,
+Exit 0 is silent and requires at least one checked theorem, definition or inductive group,
 validation of every record and clean EOF. Exit 1
 reports `malformed:` (including read failures) or `invalid:` on stderr.
 Exit 2 reports `unsupported:`. The release script repeats the stdin integration
@@ -44,7 +45,7 @@ See [fixture provenance](tests/fixtures/README.md) for optional regeneration.
 The machine-checked results cover **bounded context lookup, lifting, argument
 type comparison, codomain substitution, universe argument pairing, guarded
 level operations, definition signature comparison, product formation steps,
-product universe folding and selected structure rules**.
+product universe folding, selected structure rules and indexed reflexivity schema steps**.
 For the separate proof check,
 with rustup, `flock`, GNU `timeout` and Cargo's bin directory on `PATH`:
 
