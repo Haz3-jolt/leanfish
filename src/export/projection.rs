@@ -137,14 +137,14 @@ fn parameter_selection_and_lift() {
 
 #[cfg(kani)]
 #[kani::proof]
-#[kani::unwind(3)]
+#[kani::unwind(4)]
 fn two_field_projection() {
     use BinderType::{Sort, Var};
     let mut arena = Arena::default();
-    let second = arena.push(0, Expr::BVar(0)).unwrap();
-    let first = arena.push(1, Expr::BVar(1)).unwrap();
-    let beta = arena.push(2, Expr::BVar(2)).unwrap();
-    let alpha = arena.push(3, Expr::BVar(3)).unwrap();
+    let first = arena.push(0, Expr::BVar(1)).unwrap();
+    let beta = arena.push(1, Expr::BVar(2)).unwrap();
+    let alpha = arena.push(2, Expr::BVar(3)).unwrap();
+    let second = crate::term::model_expr_id(3);
     let data = DataStructure {
         name: NameId(1),
         constructor: NameId(2),

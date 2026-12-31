@@ -45,8 +45,10 @@ This is not general definitional equality or complete `HAdd` support.
 - `two_field_projection`: the actual rule on two distinct type variables,
   two fields and a fixed argument sequence. Vary descriptor availability,
   all three input heads, index and constructor arity 0–5. Check both the
-  inferred variable and selected argument. The inference callbacks are
-  assumptions, not a proof of inference, universe instantiation or decoding.
+  inferred variable and selected argument. The parameter and field expressions
+  are real arena nodes. The second constructor value is a distinct model ID
+  used only for inference and selection. The inference callbacks are assumptions,
+  not a proof of inference, universe instantiation or decoding.
 
 ## Differential checks
 
@@ -94,10 +96,13 @@ python3 scripts/check-arena.py /opt/lean-factory/arena/cb9adefe/lean-arena-tests
   "$BASE_BINARY" "${CARGO_TARGET_DIR:-target}/release/leanfish"
 ```
 
-All 493 outcomes were unchanged: 28/258 valid accepted, 19/235 invalid
+In those runs all 493 outcomes were unchanged: 28/258 valid accepted, 19/235 invalid
 rejected (47 correct decisions), 446 declines, no wrong answers, lost
 decisions or errors. Both full Mathlib runs declined on expressions. Nine
 omitted large valid cases remain unassessed. Projections added zero verified
-declarations and zero decisions. `084` stops at `const` on line 21, before
-the group at 64 or projections at 70 and 79. Mathlib record 197 is still a
-target, not measured progress.
+declarations and zero decisions.
+
+With LEAN-12 (`7a013c839447`), both `084` and the regenerated pair export
+pass the first `const` and decline at `inductive semantics` on line 64,
+before the first projection on line 70. Mathlib record 197 is still a target,
+not measured progress.
