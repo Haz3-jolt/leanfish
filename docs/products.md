@@ -1,6 +1,6 @@
 # Scoped product domains (LEAN-22)
 
-On `product::DOMAIN` only, `check_theorem` restarts both walks in
+On `product::DOMAIN` only, `check_theorem` or `check_definition` restarts both walks in
 `src/kernel/product.rs` with an empty context and fresh level scope. The
 simple walker still owns all other decisions. A product type cannot fit a
 single `BinderType::Var` or `Sort`. Instead, intern syntax with normalized
@@ -21,8 +21,9 @@ infer both uses of an open expression in their own contexts.
   the codomain. At cutoff `d`, keep smaller indices, replace `#d` by
   `a` lifted by `d`, and lower larger indices by one. Lifting shifts only
   indices at or above the cutoff. Only a binder body increases the cutoff.
-* Require the declared type to inhabit `Prop` for a theorem and compare
-  its whole syntax with the inferred type of the value. A mismatch at an
+* Require the declared type to inhabit a sort, specifically `Prop` for a
+  theorem. For both theorems and safe definitions, compare its whole syntax
+  with the inferred type of the value. A mismatch at an
   application may require conversion, so decline it. There is no rule for
   proof irrelevance, eta, beta reduction or constant unfolding here. Exceeding
   128 recursive steps per descent or 100,000 combined inference and rewrite
@@ -59,18 +60,24 @@ non-sort components, wrong arguments, wrong universes and forward references.
 Test: `cargo test --locked --test cli products::`
 
 AC-2: With Lean v4.38.0-rc1 (`lean`, `leanexport`, `leanchecker`) on `PATH`,
-compare independent theorems and malformed and ill-typed mutations via
+compare independent theorems, the definition `keepPredicate` and malformed
+and ill-typed mutations via
 `leanchecker --from-export` and release stdin. `proofConversion` is a valid
 Lean input deliberately declined, not a checked result. The external tools
 are test-only. Test: `cargo build --locked --release && bash scripts/check-products.sh && bash scripts/check-proof.sh`
 
-AC-3: Base `a27137ea` lacks the safe definition entry. Both original
-`029_defEqLambda` and `106_proofIrrelevanceUnderBinder` still decline at
-`def` on this base. At integration with LEAN-14, route **only**
-`Err(product::DOMAIN)` from safe definition typing to
-`product::check(arena, declaration, false)`, retaining declaration validation
-and a single shared level helper. `definition_mode_still_checks_the_entire_type`
-exercises the internal boundary, not declaration dispatch. Require independent
+`safe_product_definition` exercises the LEAN-14 dispatch boundary: the identity
+on `Prop → Prop` checks as a definition, not as a theorem. Changing its result
+to `Prop` is invalid; a forward value reference is malformed and partial
+definitions still decline. Both walks share `Scope::product_sort`.
+
+Local locked release replay against `f12a9b2ba103` on the 493 public cases:
+`029_defEqLambda` now checks and `bad/bugs/open-term-cache-context` is
+rejected, both matching Lean. No wrong or lost decisions or errors occurred.
+Four other changes are **only** later declines: `106_proofIrrelevanceUnderBinder`
+requires conversion and `030`–`032` reach unsupported expressions.
+
+AC-3: Require independent
 paired cb9adefe and full Mathlib replay on the integrated revision, no wrong
 or lost decisions or errors, CI and review before claiming gains. The local
 493-case script does not include Mathlib. Test: `python3 scripts/check-arena.py "$archive" "$base" "$head"` and Factory paired Mathlib replay

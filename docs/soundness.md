@@ -2,7 +2,10 @@
 
 **Target, not a proved theorem:** exit 0 implies a completely decoded stream
 and a derivation for every declaration, in its actual context, with no imported
-axioms. Only the bounded lookup, application, level and prefix lemmas below are machine-checked.
+axioms. Only the bounded lookup, application, level and prefix lemmas below,
+the [definition lemmas](definitions.md), [scoped product steps](products.md)
+and the [inductive telescope
+lemma](inductives.md) are machine-checked.
 The rest of this document describes the implementation and its test obligations.
 
 ## From bytes to declarations
@@ -17,7 +20,7 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    It accepts a complete final JSON object without a trailing newline. Only a
    zero-byte read yields `None`; blank lines, broken JSON, extra values and
    read errors are malformed. `incremental_shared_decode` withholds the next
-   line and even EOF; `read_error_after_valid` injects an error after a proof.
+   line and even EOF; `read_error_after_valid` injects an error after each kind of declaration.
 2. `Line` and `Object` require the supported object shapes, not positional
    arrays, with no duplicate, missing or extra fields. The first and only
    `meta` header must contain `format.version` equal to `3.2.0`, string
@@ -40,12 +43,12 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    `instImplicit` before discarding both. `bvar` stores a relative index, not
    a typing judgment. Even unused nodes must decode; open syntax need not be
    closed in isolation. Each use must be checked in its context, including
-   the exact prefix match described below.
-5. For `thm`, the name is non-anonymous, `type` and `value` already exist,
+   the exact prefix match described below for theorems only.
+5. For `thm` and `def`, the name is non-anonymous, `type` and `value` already exist,
    `levelParams` lists distinct non-anonymous names and `all` contains
-   exactly the theorem's own name.
+   exactly the declaration's own name.
    `check_export` tracks canonical declaration names and rejects repeats.
-   It calls `check_theorem` on every theorem before proceeding. Metadata,
+   It inserts a name only after `check_theorem` or `check_definition` succeeds. Metadata,
    names and expressions never count as declarations. Success requires clean
    EOF and a nonempty declaration set. Any error propagates immediately;
    there is no second route to exit 0. Tests include multiple theorems, an
@@ -54,7 +57,7 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
 
 ## Universes in `src/level.rs`
 
-Each theorem has a fresh `Scope`. Formal parameters are simultaneously
+Each declaration has a fresh `Scope`. Formal parameters are simultaneously
 substituted by distinct symbolic variables in declaration order. The general
 substitution takes exactly one normal form per formal; actual arguments are
 not recursively resubstituted. Instantiation with composite arguments is
@@ -77,7 +80,7 @@ in its guard. Thus activation and positive value coincide.
   No finite sampling is used for acceptance. For necessity, activate just
   the tested guard: a constant must be covered with all active variables at
   one; a variable must be covered as it grows arbitrarily above the others.
-- Intern equal forms as one sort identifier within this theorem; zero is
+- Intern equal forms as one sort identifier within this declaration; zero is
   reserved for `Prop`. This identifier is **not** a numeric universe height.
   More than 64 formal parameters, checked offset overflow or exhaustion of
   4,000,000 work units (one plus current atom count per insertion attempt
@@ -91,8 +94,9 @@ The [Lean comparison](../tests/fixtures/README.md) checks a real export.
 
 ## Typing rules in `src/kernel.rs`
 
-The rules below describe `check_simple`. Only its product-domain decline
-restarts the entire judgment under the [scoped product rules](products.md).
+The rules below describe `check_simple`. Only a product-domain decline from
+this walk or [simple definition typing](definitions.md) restarts the entire
+judgment under the [scoped product rules](products.md).
 That path does not reuse the prefix cache or a partial typing result.
 
 Contexts list binder types oldest first; `#0` is the newest variable. A
@@ -225,12 +229,15 @@ bash scripts/check-proof.sh
 cargo test --locked lookup_lifts_dependent_binder
 ```
 
-The script checks the Kani version and runs the harnesses sequentially
-on standalone modules and the library via `cargo kani`
+The script checks the Kani version and runs thirteen harnesses sequentially
+on inductive arity, context, level atoms and the library via `cargo kani`
 (4 GiB virtual memory per process, GNU `timeout` at 120 s
 per harness). Only the harnesses and arbitrary input generator need `cfg(kani)`;
 they call production code. Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
-failed checks and all reachable cover goals, including the [product harnesses](products.md).
+failed checks and four satisfied covers per context and prefix harness,
+three each for `guarded_level_rules` and `complete_signature`, and two each
+for `counts_leading_products` and `product_universes`. The five additional
+[scoped product harnesses](products.md) have fifteen covers in total.
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
@@ -302,16 +309,17 @@ optimized machine code. The application lemma assumes supplied type vectors
 and a supplied variable index; it does not establish that inference computes
 these correctly. Larger lengths, context construction, decoding, arena IDs,
 declaration handling, formation, inference frames, vector truncation and the
-final comparison are not verified. We rely on the stated rules matching Lean,
+theorem comparison are not verified. We rely on the stated rules matching Lean,
 Rust and its standard library, Serde/JSON, compilation, OS I/O, hardware and
 sufficient memory. No consistency, resource bound or full Lean result follows.
 
 Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
-mutual groups, axioms, definitions, opaque declarations,
-quotients, inductives, recursors, applications in types, products as terms and
-computed types as `Sort` arguments outside the scoped fragment, constants, lets, projections,
-literals and expression metadata. Before declining a recognized 3.2.0 record,
+mutual groups, axioms, unsafe or partial definitions, opaque declarations,
+quotients, inductives, recursors, constants, lets, projections,
+literals and expression metadata. Outside the scoped product fragment the
+checker also declines applications in types, products as theorem terms and
+computed types as `Sort` arguments. Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the
 tables so far, including nested inductive declarations and recursor rules.
 See [inductive structure and its bounded telescope proof](inductives.md) for

@@ -3,6 +3,7 @@ use crate::context::{BinderType, LocalContext, apply, lookup};
 use crate::level::{LevelId, Scope};
 use crate::term::{Arena, Expr, ExprId, Theorem};
 
+mod definition;
 mod product;
 
 const PREFIX_LIMIT: usize = 1024;
@@ -105,6 +106,13 @@ impl PrefixCache {
     }
 }
 
+pub fn check_definition(arena: &Arena, declaration: &Theorem) -> Result<(), CheckError> {
+    match definition::check_definition(arena, declaration) {
+        Err(product::DOMAIN) => product::check(arena, declaration, false),
+        result => result,
+    }
+}
+
 pub fn check_theorem(
     arena: &Arena,
     theorem: &Theorem,
@@ -158,7 +166,7 @@ fn check_simple(
     }
     let mut context = local.unwrap_or_else(|| cache.replay(prefix));
     let expected = check_prop(arena, ty, &mut context, &mut scope)?;
-    if infer(arena, value, context, &mut scope)? != expected {
+    if infer::<false>(arena, value, context, &mut scope)? != expected {
         return Err(Invalid("proof type mismatch"));
     }
     Ok(())
@@ -308,7 +316,7 @@ fn check_prop(
     }
 }
 
-fn infer(
+fn infer<const PRODUCT_VALUES: bool>(
     arena: &Arena,
     mut value: ExprId,
     mut context: LocalContext,
@@ -335,6 +343,10 @@ fn infer(
                 continue;
             }
             Expr::BVar(index) => vec![infer_variable(&context, index)?],
+            Expr::Pi { .. } if PRODUCT_VALUES => {
+                let sort = definition::product_sort(arena, value, &mut context, scope)?;
+                vec![BinderType::Sort(sort)]
+            }
             Expr::Pi { .. } => return Err(Unsupported("product as a term")),
             Expr::Sort(level) => vec![BinderType::Sort(scope.sort_type(level)?)],
         };
@@ -636,7 +648,7 @@ mod tests {
     fn separate(arena: &Arena, theorem: &Theorem) -> Result<(), CheckError> {
         let mut scope = Scope::new(&arena.levels, &theorem.params)?;
         let expected = check_prop(arena, theorem.ty, &mut LocalContext::new(), &mut scope)?;
-        if infer(arena, theorem.value, LocalContext::new(), &mut scope)? != expected {
+        if infer::<false>(arena, theorem.value, LocalContext::new(), &mut scope)? != expected {
             return Err(Invalid("proof type mismatch"));
         }
         Ok(())

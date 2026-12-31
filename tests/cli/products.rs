@@ -1,4 +1,24 @@
-use super::{app, append, binder, json, primitives, theorem, verdict};
+use super::{app, append, binder, definitions::definition, json, primitives, theorem, verdict};
+
+#[test]
+fn safe_product_definition() {
+    let prefix = append(
+        primitives(),
+        &[
+            binder(7, "forallE", 0, 0),
+            binder(8, "forallE", 7, 7),
+            binder(9, "lam", 7, 1),
+            binder(10, "forallE", 7, 0),
+        ],
+    );
+    verdict(&append(&prefix, &[definition(1, 8, 9)]), "");
+    verdict(&append(&prefix, &[theorem(1, 8, 9)]), "invalid");
+    verdict(&append(&prefix, &[definition(1, 10, 9)]), "invalid");
+    verdict(&append(&prefix, &[definition(1, 8, 11)]), "malformed");
+    let mut partial = definition(1, 8, 9);
+    partial["def"]["safety"] = json!("partial");
+    verdict(&append(&prefix, &[partial]), "unsupported");
+}
 
 #[test]
 fn apply_product_domain() {

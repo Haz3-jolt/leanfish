@@ -1,0 +1,202 @@
+use super::*;
+
+pub(super) fn definition(name: u32, ty: u32, value: u32) -> Value {
+    json!({"def":{"all":[name],"levelParams":[],"name":name,"type":ty,"value":value,
+                  "safety":"safe","hints":"opaque"}})
+}
+
+fn sorts() -> String {
+    append(
+        primitives(),
+        &[json!({"il":1,"succ":0}), json!({"ie":7,"sort":1})],
+    )
+}
+
+#[test]
+fn standalone_definitions() {
+    let prefix = sorts();
+    let mut decl = definition(1, 7, 0);
+    for hints in [json!("opaque"), json!("abbrev"), json!({"regular":1})] {
+        decl["def"]["hints"] = hints;
+        verdict(&append(&prefix, &[decl.clone()]), "");
+    }
+    verdict(&append(&prefix, &[decl.clone(), decl]), "invalid");
+    verdict(&append(&prefix, &[definition(1, 0, 7)]), "invalid");
+    verdict(&append(&prefix, &[definition(1, 4, 6)]), "");
+    for (ty, value) in [(7, 7), (0, 0), (6, 6), (1, 0), (7, 1), (4, 5)] {
+        verdict(&append(&prefix, &[definition(1, ty, value)]), "invalid");
+    }
+    verdict(&append(&prefix, &[theorem(1, 7, 0)]), "invalid");
+    verdict(
+        &append(&prefix, &[app(8, 6, 0), definition(1, 8, 0)]),
+        "unsupported",
+    );
+}
+
+#[test]
+fn scoped_definition_types() {
+    let prefix = append(
+        &sorts(),
+        &[
+            json!({"il":2,"param":2}),
+            json!({"il":3,"succ":2}),
+            json!({"ie":8,"sort":2}),
+            json!({"ie":9,"sort":3}),
+            binder(10, "forallE", 8, 3),
+            binder(11, "lam", 8, 5),
+            binder(12, "forallE", 0, 0),
+            binder(13, "forallE", 0, 1),
+            binder(14, "forallE", 8, 1),
+            binder(15, "forallE", 1, 1),
+            binder(16, "forallE", 8, 15),
+            binder(17, "lam", 0, 5),
+            json!({"il":4,"imax":[3,2]}),
+            json!({"ie":18,"sort":4}),
+            binder(19, "forallE", 7, 2),
+            binder(20, "lam", 0, 19),
+            binder(21, "forallE", 7, 1),
+            binder(22, "lam", 0, 1),
+            app(23, 22, 1),
+            binder(24, "lam", 0, 23),
+        ],
+    );
+    for (ty, value, expected) in [
+        (9, 8, ""),
+        (10, 11, ""),
+        (10, 17, "invalid"),
+        (7, 12, ""),
+        (0, 13, ""),
+        (0, 12, "invalid"),
+        (8, 14, "invalid"),
+        (16, 11, "invalid"),
+        (18, 14, ""),
+        (18, 10, ""),
+        (9, 10, "invalid"),
+        (12, 20, ""),
+        (7, 21, "invalid"),
+        (12, 24, ""),
+        (13, 24, "invalid"),
+    ] {
+        let mut decl = definition(1, ty, value);
+        decl["def"]["levelParams"] = json!([2]);
+        verdict(&append(&prefix, &[decl]), expected);
+    }
+    for (ty, value) in [(9, 0), (7, 8), (7, 14)] {
+        verdict(&append(&prefix, &[definition(1, ty, value)]), "invalid");
+    }
+    let mut scoped = definition(1, 9, 8);
+    for params in [json!([0]), json!([2, 2])] {
+        scoped["def"]["levelParams"] = params;
+        verdict(&append(&prefix, &[scoped.clone()]), "malformed");
+    }
+    scoped["def"]["levelParams"] = json!([2]);
+    verdict(&append(&prefix, &[scoped, definition(3, 9, 8)]), "invalid");
+}
+
+#[test]
+fn definition_authority() {
+    let base = definition(1, 4, 6);
+    for key in [
+        "safety",
+        "hints",
+        "all",
+        "levelParams",
+        "value",
+        "type",
+        "name",
+    ] {
+        let mut decl = base.clone();
+        decl["def"].as_object_mut().unwrap().remove(key);
+        verdict(&append(primitives(), &[decl]), "malformed");
+    }
+    for (key, field, expected) in [
+        ("safety", json!("unsafe"), "unsupported"),
+        ("safety", json!("partial"), "unsupported"),
+        ("safety", json!("trusted"), "malformed"),
+        ("isRecursive", json!(true), "malformed"),
+        ("all", json!([1, 2]), "unsupported"),
+        ("all", json!([2]), "malformed"),
+        ("all", json!([]), "malformed"),
+        ("all", json!([1, 1]), "malformed"),
+        ("hints", json!("other"), "malformed"),
+        ("hints", json!({"opaque":null}), "malformed"),
+        ("hints", json!({"regular":-1}), "malformed"),
+        ("hints", json!([1]), "malformed"),
+        ("hints", json!({"regular":0,"other":1}), "malformed"),
+    ] {
+        let mut decl = base.clone();
+        decl["def"][key] = field;
+        verdict(&append(primitives(), &[decl]), expected);
+    }
+    verdict(&append(primitives(), &[definition(0, 4, 6)]), "malformed");
+    verdict(
+        &append(primitives(), &[json!({"opaque":base["def"]})]),
+        "unsupported",
+    );
+    let valid = append(primitives(), &[base]);
+    verdict(
+        &valid.replace("\"safe\"", "\"unsafe\",\"safety\":\"safe\""),
+        "malformed",
+    );
+    verdict(
+        &valid.replace(r#""opaque""#, r#"{"regular":1,"regular":2}"#),
+        "malformed",
+    );
+    verdict(
+        &valid.replace(r#""opaque""#, r#"{"regular":4294967296}"#),
+        "malformed",
+    );
+    verdict(
+        &append(
+            primitives(),
+            &[
+                json!({"ie":7,"const":{"name":1,"us":[]}}),
+                definition(1, 4, 7),
+            ],
+        ),
+        "unsupported",
+    );
+}
+
+#[test]
+fn checked_declaration_eof() {
+    let valid = append(primitives(), &[definition(1, 4, 6)]);
+    verdict("", "malformed");
+    verdict(IDENTITY.lines().next().unwrap(), "malformed");
+    verdict(primitives(), "malformed");
+    verdict(valid.trim_end(), "");
+    verdict(&format!("{valid}{{\"def\":"), "malformed");
+    verdict(&append(&valid, &[json!({"ie":7,"sort":42})]), "malformed");
+    let mut partial = definition(2, 4, 6);
+    partial["def"]["safety"] = json!("partial");
+    verdict(&append(&valid, &[partial]), "unsupported");
+    verdict(
+        &append(&valid, &[definition(2, 4, 6), theorem(3, 4, 6)]),
+        "",
+    );
+    let mixed = append(IDENTITY, &[definition(2, 4, 6)]);
+    verdict(&mixed, "");
+    verdict(&append(&mixed, &[theorem(3, 4, 6)]), "");
+    let wrong_tail = append(&mixed, &[binder(7, "lam", 1, 2), binder(8, "lam", 0, 7)]);
+    verdict(&append(&wrong_tail, &[theorem(3, 4, 8)]), "invalid");
+    verdict(&append(&wrong_tail, &[definition(3, 4, 8)]), "invalid");
+    for decl in [
+        theorem(1, 4, 6),
+        definition(1, 4, 6),
+        theorem(2, 4, 1),
+        definition(2, 4, 1),
+    ] {
+        verdict(&append(&valid, &[decl]), "invalid");
+    }
+    verdict(&append(IDENTITY, &[definition(1, 4, 6)]), "invalid");
+    verdict(
+        &append(
+            &valid,
+            &[
+                json!({"in":4,"str":{"pre":0,"str":"propId"}}),
+                definition(4, 4, 6),
+            ],
+        ),
+        "invalid",
+    );
+}
