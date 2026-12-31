@@ -516,6 +516,9 @@ fn infer<const DEFINITION: bool>(
                         )?;
                         continue;
                     }
+                    Some(Recursor::Direct) => {
+                        return Err(Unsupported("direct recursion elimination"));
+                    }
                     None => {
                         let mut signature =
                             scope.with_arguments(&decl.params, levels, |instance| {
@@ -628,6 +631,10 @@ mod tests {
         assert_eq!(
             check(structure),
             Err(Unsupported("partial structure recursor"))
+        );
+        assert_eq!(
+            check(Recursor::Direct),
+            Err(Unsupported("direct recursion elimination"))
         );
         for constructors in [vec![], vec![NameId(4), NameId(3)]] {
             let enumeration = Recursor::Enumeration(EnumerationRecursor {

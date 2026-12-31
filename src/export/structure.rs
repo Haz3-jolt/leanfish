@@ -1,4 +1,4 @@
-use super::{Arena, DeclRefs, Decoder, Expr, ExprId, Inductive, Level, LevelId, NameId, Object};
+use super::{Arena, Decoder, Expr, ExprId, Inductive, Level, LevelId, NameId, Object};
 use crate::CheckError::{self, Invalid, Unsupported};
 use crate::Declarations;
 use crate::term::{Recursor, Signature, StructureRecursor};
@@ -39,40 +39,22 @@ fn project(arena: &Arena, id: ExprId) -> Option<Node<NameId, ExprId>> {
     })
 }
 
-impl<R: BufRead> Decoder<R> {
-    pub(super) fn signature(
-        &self,
-        arena: &Arena,
-        decl: &DeclRefs,
-    ) -> Result<Signature, CheckError> {
-        Ok(Signature {
-            name: self.name(decl.name)?,
-            params: decl
-                .level_params
-                .iter()
-                .map(|&id| self.name(id))
-                .collect::<Result<_, _>>()?,
-            ty: arena.resolve(decl.r#type)?,
-            recursor: None,
-        })
-    }
-}
-
 impl Inductive {
     pub(super) fn check_semantics(
-        &self,
+        self,
         decoder: &Decoder<impl BufRead>,
         arena: &Arena,
     ) -> Result<CheckedGroup, CheckError> {
-        if self.ctors.len() != 1
-            && self.types.len() == 1
-            && self.ctors.iter().all(|Object(ctor)| ctor.num_fields == 0)
-        {
-            return super::inductive::enumeration::check(self, decoder, arena);
+        let ([Object(owner)], [Object(rec)]) = (&*self.types, &*self.recs) else {
+            return Err(Unsupported("group size"));
+        };
+        if owner.is_rec && self.ctors.len() > 1 {
+            return self.check_recursive(decoder, arena);
         }
-        let ([Object(owner)], [Object(ctor)], [Object(rec)]) =
-            (&*self.types, &*self.ctors, &*self.recs)
-        else {
+        let [Object(ctor)] = &*self.ctors else {
+            if self.ctors.iter().all(|Object(ctor)| ctor.num_fields == 0) {
+                return super::inductive::enumeration::check(&self, decoder, arena);
+            }
             return Err(Unsupported("group size"));
         };
         if owner.num_params != 1 || owner.num_indices != 0 || ctor.num_fields != 1 {

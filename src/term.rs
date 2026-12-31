@@ -54,6 +54,7 @@ pub struct Signature {
 #[derive(Debug, Eq, PartialEq)]
 pub enum Recursor {
     Structure(StructureRecursor),
+    Direct,
     Enumeration(EnumerationRecursor),
 }
 

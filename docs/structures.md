@@ -68,8 +68,9 @@ The definition path in `kernel::infer` dispatches on the checked recursor
 descriptor before taking arguments. An enumeration descriptor stores its
 constructors in tag order, including an empty sequence for an empty family.
 The [enumeration path](enumerations.md) takes a motive, one minor per
-constructor and a major. The structure path, with one constructor and a
-checked field arity, consumes exactly four
+constructor and a major. [Direct recursive elimination](recursive.md)
+returns unsupported without consuming frames. The structure path, with
+one constructor and a checked field arity, consumes exactly four
 arguments for the following restricted application, with `A` and `B` local
 type variables, `A : Type u`, `B : Sort v`, and a **direct** field (`n = 0`):
 
@@ -87,7 +88,7 @@ neither can recursively invoke this special case (`infer::<false>`). The motive'
 is lowered by one outside its lambda. The existing definition checker compares
 the whole inferred signature with the declared type before publication.
 This does not implement general dependent application, delta/iota reduction,
-projection, recursive or indexed groups, or unrestricted constant references.
+projection, recursive or indexed elimination, or unrestricted constant references.
 
 ## Evidence and limits
 
@@ -146,7 +147,7 @@ The following **diagnostic** counts are separate from executable verdicts.
 The base used an instrumented copy counting typed decodes and successful map
 insertions. The integrated `structures::frozen_progress` reads the decoder's
 typed count and final map size, starting empty for each export. Each complete
-group adds three signatures. Physical positions count lines read even when
+one-field group adds three signatures. Physical positions count lines read even when
 the version decoder declines before returning a typed record: the 3.1
 regression stops at 13 `inductive` with 12 parsed and one verified.
 

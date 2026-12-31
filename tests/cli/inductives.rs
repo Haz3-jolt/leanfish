@@ -49,23 +49,24 @@ fn group_inputs(export: &str, project: bool) -> Vec<(String, Value)> {
     groups
 }
 
-fn structural_pass(prefix: &str, group: &Value) {
+fn structural_pass(prefix: &str, group: &Value, reason: &str) {
     let input = append(prefix, std::slice::from_ref(group));
-    assert_eq!(verdict(&input, "unsupported"), "unsupported: group size\n");
+    assert_eq!(
+        verdict(&input, "unsupported"),
+        format!("unsupported: {reason}\n")
+    );
 }
 
 #[test]
 fn lean_inductive_differentials() {
-    verdict(EXPORT, "unsupported");
+    verdict(EXPORT, "");
     let groups = group_inputs(EXPORT, false);
     assert_eq!(groups.len(), 3);
-    for (index, (prefix, group)) in groups.iter().enumerate() {
-        if index == 1 {
-            structural_pass(prefix, group);
-        } else {
-            verdict(&append(prefix, std::slice::from_ref(group)), "");
-        }
+    for (prefix, group) in &groups {
+        verdict(&append(prefix, std::slice::from_ref(group)), "");
     }
+    let (prefix, projected) = &group_inputs(EXPORT, true)[1];
+    structural_pass(prefix, projected, "inductive semantics");
 
     let (prefix, hollow) = &groups[0];
     let mut duplicate = hollow.clone();
@@ -83,9 +84,9 @@ fn lean_inductive_differentials() {
 }
 
 #[test]
-fn structural_success_never_authorizes_recursion() {
+fn recursive_sprout_requires_semantic_validation() {
     let (prefix, sprout) = &group_inputs(EXPORT, false)[1];
-    verdict(&append(prefix, std::slice::from_ref(sprout)), "unsupported");
+    verdict(&append(prefix, std::slice::from_ref(sprout)), "");
     let mut negative = sprout.clone();
     negative["inductive"]["ctors"][1]["type"] = json!(61);
     negative["inductive"]["types"][0]["isRec"] = json!(false);
@@ -99,7 +100,7 @@ fn structural_success_never_authorizes_recursion() {
     );
     verdict(&input, "unsupported");
     let (projected, negative) = &group_inputs(&input, true)[0];
-    structural_pass(projected, negative);
+    structural_pass(projected, negative, "group size");
 }
 
 #[test]
@@ -156,7 +157,7 @@ fn inductive_relationships() {
     );
     let mut aliased = sprout.clone();
     aliased["inductive"]["ctors"][0]["induct"] = json!(17);
-    structural_pass(&aliases, &aliased);
+    structural_pass(&aliases, &aliased, "inductive semantics");
     aliased["inductive"]["types"][0]["levelParams"] = json!([3, 18]);
     verdict(&append(&aliases, &[aliased]), "invalid");
 
@@ -206,7 +207,7 @@ fn mutual_ownership_is_independent_of_recursor_order() {
         rec["numMotives"] = json!(2);
         rec["rules"] = json!([{"ctor":ctor,"rhs":0,"nfields":0}]);
     }
-    structural_pass(&prefix, &pair);
+    structural_pass(&prefix, &pair, "group size");
     for (path, value) in [
         ("/types/1/all", json!([1])),
         ("/types/1/name", json!(17)),

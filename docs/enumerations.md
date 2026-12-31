@@ -124,24 +124,27 @@ exercise a bare and a lambda-wrapped recursor. No Lean tools run in leanfish.
 
 ## Public replay
 
-R-696 local locked stdin pair against `f95da56cb891`, cb9adefe (493 streams,
+R-765 local locked stdin pair against `dfda29fef86c`, cb9adefe (493 streams,
 nine large valid streams omitted). Not an independent run or a Mathlib result.
 
 | Metric | Base | Integrated |
 | --- | ---: | ---: |
-| Accepted valid / 258 | 32 | 40 |
-| Rejected invalid / 235 | 42 | 51 |
-| Declined | 419 | 402 |
+| Accepted valid / 258 | 33 | 41 |
+| Rejected invalid / 235 | 44 | 55 |
+| Declined | 416 | 397 |
 | Wrong, lost or errored decisions | 0 | 0 |
-| Parsed records (diagnostic) | 21,206 | 23,305 |
-| Published signatures (diagnostic) | 78 | 294 |
-| Published groups (diagnostic) | 4 | 78 |
+| Parsed records (diagnostic) | 23,106 | 26,267 |
+| Published signatures (diagnostic) | 303 | 595 |
+| Published groups (diagnostic) | 60 | 153 |
 
 `structures::frozen_progress` counts signatures even before later declines;
 these are not additional completed decisions. First unsupported variants on
-the integrated stream were 374 inductives, 18 definitions, 3 lets, 2 axioms,
-2 constants, one natural literal, one projection and one theorem. PBox stays
-accepted. The seven requested tutorials all originally declined at group size.
+the integrated streams were 363 inductives, 19 definitions, 5 natural literals,
+3 lets, 2 axioms, 2 constants, 2 projections and one theorem. Both revisions
+accept `066_PBox` and `044_natDef` and reject `116_reflOccLeft` and
+`117_reflOccInIndex` for inconsistent recursor parameters. The seven requested
+tutorials all declined at group size on the base. The Lean column records the
+pinned reference results from R-696, not a fresh Lean run.
 
 | Tutorial | Pinned `leanchecker-paranoid` | Integrated release |
 | --- | --- | --- |

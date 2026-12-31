@@ -18,17 +18,22 @@ fn publish(input: &str, declarations: &mut Declarations) -> Result<(), CheckErro
 #[test]
 fn empty_and_two_constructors() {
     let mut declarations = Declarations::new();
-    assert!(matches!(
-        publish(INDUCTIVES, &mut declarations),
-        Err(Unsupported(_))
-    ));
-    assert_eq!(declarations.len(), 2);
+    publish(INDUCTIVES, &mut declarations).unwrap();
+    assert_eq!(declarations.len(), 10);
     assert!(declarations.contains_key(&NameId(1)));
     assert_eq!(
         declarations[&NameId(2)].recursor,
         Some(Recursor::Enumeration(EnumerationRecursor {
             family: NameId(1),
             constructors: Box::new([]),
+        }))
+    );
+    assert_eq!(declarations[&NameId(12)].recursor, Some(Recursor::Direct));
+    assert_eq!(
+        declarations[&NameId(20)].recursor,
+        Some(Recursor::Enumeration(EnumerationRecursor {
+            family: NameId(17),
+            constructors: Box::new([NameId(18), NameId(19)]),
         }))
     );
     assert_eq!(check_export(SWITCH.as_bytes()), Ok(()));

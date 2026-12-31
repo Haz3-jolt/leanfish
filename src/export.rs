@@ -1,6 +1,6 @@
 use crate::CheckError::{self, Malformed, Unsupported};
 use crate::level::{Level, LevelId};
-use crate::term::{Arena, Expr, ExprId, NameId, Theorem};
+use crate::term::{Arena, Expr, ExprId, NameId, Signature, Theorem};
 use serde::Deserialize;
 use serde::de::{
     Deserializer, Error, IgnoredAny, MapAccess, Visitor, value::MapAccessDeserializer,
@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::io::BufRead;
 
 mod inductive;
+mod recursive;
 mod structure;
 mod v31;
 
@@ -627,6 +628,19 @@ impl<R: BufRead> Decoder<R> {
             params,
             ty,
             value,
+        })
+    }
+
+    fn signature(&self, arena: &Arena, decl: &DeclRefs) -> Result<Signature, CheckError> {
+        Ok(Signature {
+            name: self.name(decl.name)?,
+            params: decl
+                .level_params
+                .iter()
+                .map(|&id| self.name(id))
+                .collect::<Result<_, _>>()?,
+            ty: arena.resolve(decl.r#type)?,
+            recursor: None,
         })
     }
 
