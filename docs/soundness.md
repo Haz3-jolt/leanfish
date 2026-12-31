@@ -2,9 +2,9 @@
 
 **Target, not a proved theorem:** exit 0 implies a completely decoded stream
 and a derivation for every declaration, in its actual context, with no imported
-axioms. Only the bounded lookup, application, level and prefix lemmas below,
-the [definition lemmas](definitions.md) and the [inductive telescope
-lemma](inductives.md) are machine-checked.
+axioms. For the release checker, only the bounded lookup, application, level
+and prefix lemmas below, the [definition lemmas](definitions.md) and the
+[inductive telescope lemma](inductives.md) are machine-checked.
 The rest of this document describes the implementation and its test obligations.
 
 ## From bytes to declarations
@@ -223,12 +223,12 @@ bash scripts/check-proof.sh
 cargo test --locked lookup_lifts_dependent_binder
 ```
 
-The [declaration safety harnesses](safety.md) verify a separate prerequisite,
-not a release rule. The script checks the Kani version and runs harnesses sequentially
-on inductive arity, context, level atoms and the library via `cargo kani`
-(4 GiB virtual memory per process, GNU `timeout` at 120 s
-per harness). Only the harnesses and arbitrary input generator need `cfg(kani)`;
-they call production code. Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
+The script checks the Kani version and runs harnesses sequentially on
+inductive arity, context, level atoms, the library and the recursive example
+(4 GiB virtual memory per process, GNU `timeout` at 120 s per harness).
+The [declaration safety](safety.md), [typed function eta](eta.md) and
+[recursive field](recursive.md) proofs cover isolated prerequisites, not
+release rules. Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
 failed checks and four satisfied covers per context and prefix harness,
 three each for `guarded_level_rules` and `complete_signature`, and two each
 for `counts_leading_products` and `product_universes`.
@@ -322,6 +322,8 @@ that non-reference fields, group semantics or typing were validated. Unknown
 record shapes are malformed. There is no support
 yet for global dependencies, general term substitution, reduction or general
 definitional equality.
+The [typed function eta step](eta.md) is a tested prerequisite, not a
+release conversion path.
 
 ## Paired Arena replay (LEAN-9)
 
