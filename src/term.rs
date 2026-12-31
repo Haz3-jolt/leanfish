@@ -69,10 +69,6 @@ pub enum Recursor {
     GeneralStructure,
     Direct,
     Indexed(crate::indexed::Eliminator),
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "enumeration export is not yet supported")
-    )]
     Enumeration(EnumerationRecursor),
 }
 
@@ -96,6 +92,14 @@ pub struct Arena {
 }
 
 impl Arena {
+    #[cfg(kani)]
+    pub(crate) fn model(expressions: Vec<Expr>) -> Self {
+        Self {
+            expressions,
+            levels: Levels::default(),
+        }
+    }
+
     pub fn check_next(&self, index: u32) -> Result<(), CheckError> {
         if index as usize != self.expressions.len() {
             return Err(CheckError::Malformed("nonconsecutive expression index"));

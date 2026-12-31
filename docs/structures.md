@@ -91,10 +91,10 @@ The shared batch representation grants no additional semantic acceptance.
 The definition path in `kernel::infer` dispatches on the checked recursor
 descriptor before taking arguments. An enumeration descriptor stores its
 constructors in tag order, including an empty sequence for an empty family.
-Enumeration elimination and [direct recursive elimination](recursive.md)
-return unsupported without consuming frames, as does general structure
-elimination. The [indexed computation](indexed.md) runs before ordinary
-inference. The ordinary path declines indexed elimination.
+The [enumeration path](enumerations.md) takes a motive, one minor per
+constructor and a major. [Indexed computation](indexed.md) runs before
+ordinary definition inference. Ordinary inference declines indexed, general structure and
+[direct recursive elimination](recursive.md) without consuming frames.
 Only the original single parameter, single field fragment, with a checked
 field arity for `A → … → A`, consumes exactly four
 arguments for the following restricted application, with `A` and `B` local
@@ -169,6 +169,32 @@ The graph supplies already resolved names and shares the motive and minor.
 These are bounded
 implementation checks, not proofs of decoding, map publication, full inference,
 arbitrary graph shapes or consistency. All earlier proof gates remain required.
+
+## LEAN-55 enumeration refresh
+
+R-915 compared locked release builds of `69dfb2566ac55bd140d53bfcf5806e053701fe56`
+and its scratch merge into `2449d6a7e6ceeaece850224ec2636e62d9e661e2`.
+Empty types and enumerations, indexed reflexivity and field-bearing structures
+share the generated motive universe check. The pinned Lean differentials
+retain the consistent target rename rejections for all three paths.
+
+| cb9adefe | Valid accepted / 258 | Invalid rejected / 235 | Declines | Parsed | Verified declarations | Groups |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Enumeration base | 43 | 57 | 393 | 36,541 | 1,677 | 457 |
+| Scratch merge | 52 | 58 | 383 | 40,059 | 2,205 | 620 |
+
+**Complete decisions:** 100 → 110 across 493 pairs, no losses, wrong decisions
+or errors. New accepts: renovation 055, 057, 072, 116 and 125; tutorial 038,
+040, 059 and 060. New rejection: renovation 074. Both builds accept KEq and
+eqType and reject LEqNoK.
+
+**Prefix only:** `frozen_progress` reports 76 continuing declines advanced
+in parsed records, verified declarations and first stop position. The other
+307 were unchanged on those measures. First stops at `inductive` fell from
+290 to 207; `proj` rose from 3 to 61, `def` from 63 to 74 and `thm` from 6
+to 10. The private Mathlib input was not mounted. AC-3 remains on hold for
+independent replay of both locked revisions, including real Mathlib first
+blockers and parsed and verified counts.
 
 ## LEAN-55 indexed refresh
 

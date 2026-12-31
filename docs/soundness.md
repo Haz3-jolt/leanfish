@@ -5,8 +5,9 @@ and a derivation for every declaration, in its actual context, with no imported
 axioms. Only the [bounded export profile checks](export31.md), the bounded
 lookup, application, parameter pairing, level and prefix lemmas below,
 the [definition lemmas](definitions.md), [scoped product steps](products.md),
-the [inductive telescope lemma](inductives.md), selected [structure rules](structures.md)
-and [bounded indexed schema checks](indexed.md) are machine-checked.
+the [inductive telescope lemma](inductives.md), selected [structure](structures.md)
+and [enumeration rules](enumerations.md), plus [bounded indexed schema checks](indexed.md)
+are machine-checked.
 Separate bounded proofs cover [recursive fields and operands](recursive.md)
 in production and [function eta](eta.md) in the test/Kani-only module.
 The rest of this document describes the implementation and its test obligations.
@@ -48,16 +49,16 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    a typing judgment. Even unused nodes must decode; open syntax need not be
    closed in isolation. Each use must be checked in its context, including
    the exact prefix match described below for theorems only.
-5. For `thm` and `def`, the name is non-anonymous, `type` and `value` already exist,
+5. For `thm` and `def`, name zero denotes the anonymous name. `type` and `value` already exist,
    `levelParams` lists distinct non-anonymous names and `all` contains
    exactly the declaration's own name.
    `check_export` rejects repeated canonical names across all kinds. It adds
    a theorem or definition signature to the shared environment **only after**
    `check_declaration` succeeds. A 3.2.0 inductive must independently pass
-   structural validation and the [field-bearing structure](structures.md),
-   the [indexed](indexed.md) or [direct recursion](recursive.md) schema.
-   `CheckedGroup::publish` preflights the family, all constructors and the
-   recursor before inserting any signature. Metadata,
+   structural validation and one of the [field-bearing structure](structures.md),
+   [enumeration](enumerations.md), [indexed](indexed.md) or
+   [direct recursion](recursive.md) schemas. `CheckedGroup::publish` preflights
+   the family, all constructors and the recursor before inserting any signature. Metadata,
    names and expressions never count as declarations. Success requires clean
    EOF and a nonempty declaration set. Any error propagates immediately;
    there is no second route to exit 0. Tests include multiple theorems, an
@@ -104,7 +105,8 @@ and differential results across the 64-bit boundary.
 
 ## Checked constant references (LEAN-12)
 
-`const` contains exactly a non-anonymous name and a list `us`. The decoder
+`const` contains a name and a list `us`. Name zero follows the same signature
+lookup and duplicate checks as other definition names. The decoder
 checks table references even in unused syntax. The 3.1.0 profile declines
 constants after these checks. In 3.2.0, declaration order is checked
 at **use**: allocating syntax does not introduce a declaration. In `infer`,
@@ -113,10 +115,11 @@ Only signatures of checked theorems, safe definitions and complete inductive
 groups are available, never an axiom, opaque declaration or a provisional member.
 The table stores no bodies. For a verified safe definition syntactically
 `fun (x : Sort u) => x`, the signature records `u` for the structure
-parameter check only. There is no general unfolding path. Only the original
-unary structure and indexed reflexivity descriptors authorize the respective
-[structure elimination](structures.md#publication-and-downstream-use) and
-[reflexivity computation](indexed.md) in definitions. General structure and
+parameter check only. There is no general unfolding path. Checked recursor
+descriptors authorize only [unary structure elimination](structures.md#publication-and-downstream-use)
+in a definition,
+[restricted enumeration use](enumerations.md#downstream-use) or
+[reflexivity computation](indexed.md) in a definition. General structure and
 direct recursion markers do not authorize reduction.
 
 `Scope::with_arguments` checks exact arity and normalizes every actual in
@@ -316,9 +319,10 @@ LEAN-50 AC-1: With a read-only default rustup home, setup and proofs use
 Test: `bash scripts/test-kani-setup.sh`
 
 `scripts/check-proof.sh` checks the Kani version and runs harnesses sequentially with
-`kani` on inductive arity, context, level atoms, universe bindings, structure schema
-and recursive fields, and with `cargo kani` on the library including the indexed
-schema and shared recursor universe check (4 GiB virtual memory per
+`kani` on inductive arity, enumeration rules, context, level atoms, universe
+bindings, structure schema and recursive fields, and with `cargo kani` on
+the library including indexed and structure checks, enumeration use and
+the shared recursor universe check (4 GiB virtual memory per
 process, GNU `timeout` at 120 s per harness).
 The [eta harnesses](eta.md) exercise a test/Kani-only module; the recursive
 field checks (`only_uniform_direct_fields`, `recursive_calls_in_field_order`)
@@ -332,6 +336,7 @@ for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
 The five [scoped product harnesses](products.md) have fifteen covers in total.
 The six [structure harnesses](structures.md) have fifteen covers;
 the shared `motive_universes` harness has three more.
+The four [enumeration harnesses](enumerations.md) have eleven covers.
 The two eta harnesses have seven covers and the two recursive-field
 harnesses have three. The operand harness has three more.
 The two [export profile harnesses](export31.md) have five.

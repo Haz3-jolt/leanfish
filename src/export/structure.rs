@@ -96,6 +96,9 @@ impl Inductive {
             return self.check_recursive(decoder, arena);
         }
         let [Object(ctor)] = &*self.ctors else {
+            if self.ctors.iter().all(|Object(ctor)| ctor.num_fields == 0) {
+                return super::inductive::enumeration::check(&self, decoder, arena);
+            }
             return Err(Unsupported("group size"));
         };
         if owner.num_params == 2 && owner.num_indices == 1 {
