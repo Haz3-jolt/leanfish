@@ -102,7 +102,7 @@ for binary in "$release/leanfish" "${@:2}"; do
             */tutorial/11[67]_*) expect "$binary" "$work/$member" 1 'malformed: inconsistent recursor parameters'; continue ;;
             */tutorial/11[89]_*) blocker='structure elimination mode' ;;
             */tutorial/12[01]_*) blocker='group size' ;;
-            */tutorial/122_*) blocker='structure shape' ;;
+            */tutorial/122_*) blocker='inductive semantics' ;;
             *) echo "No verified first blocker for $member" >&2; exit 1 ;;
         esac
         expect "$binary" "$work/$member" 2 "unsupported: $blocker"
