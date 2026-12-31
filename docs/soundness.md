@@ -7,7 +7,8 @@ lookup, application, parameter pairing, level and prefix lemmas below,
 the [definition lemmas](definitions.md), [opaque admission](opaque.md),
 [scoped product steps](products.md),
 the [inductive telescope lemma](inductives.md), selected [structure](structures.md)
-and [enumeration rules](enumerations.md), plus [bounded indexed schema checks](indexed.md)
+and [enumeration rules](enumerations.md), [singleton elimination and motive
+universe checks](singletons.md) and [bounded indexed schema checks](indexed.md)
 are machine-checked.
 Separate bounded proofs cover [recursive fields and operands](recursive.md)
 in production and [function eta](eta.md) and [projections](projections.md)
@@ -59,9 +60,10 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    a theorem, definition or opaque signature to the shared environment **only after**
    `check_declaration` succeeds. A 3.2.0 inductive must independently pass
    structural validation and one of the [one-field](structures.md),
-   [enumeration](enumerations.md), [indexed](indexed.md) or
-   [direct recursion](recursive.md) schemas. `CheckedGroup::publish` preflights
-   the family, all constructors and the recursor before inserting any signature. Metadata,
+   [closed singleton](singletons.md), [enumeration](enumerations.md),
+   [indexed](indexed.md) or [direct recursion](recursive.md) schemas.
+   `CheckedGroup::publish` preflights the family, all constructors and the
+   recursor before inserting any signature. Metadata,
    names and expressions never count as declarations. Success requires clean
    EOF and a nonempty declaration set. Any error propagates immediately;
    there is no second route to exit 0. Tests include multiple theorems, an
@@ -120,8 +122,9 @@ Only ordinary definitions retain a body ID in `Signature`. `with_constant`
 exposes only the declared type. Checked recursor descriptors authorize
 [restricted enumeration use](enumerations.md#downstream-use) and, in a
 definition or opaque body, [structure elimination](structures.md#publication-and-downstream-use)
-and [reflexivity computation](indexed.md). The direct recursion marker does
-not authorize reduction. There is no unfolding path.
+and [reflexivity computation](indexed.md). Closed singleton
+recursors carry no descriptor. The direct recursion marker does not authorize
+reduction. There is no unfolding path.
 
 `Scope::with_arguments` checks exact arity and normalizes every actual in
 the caller, including arguments for unused parameters. `bind` pairs results
@@ -343,6 +346,8 @@ The two eta harnesses have seven covers and the two recursive-field
 harnesses have three. The operand harness has three more.
 The two [export profile harnesses](export31.md) have five.
 The three [indexed harnesses](indexed.md) have eight covers.
+The [singleton elimination and motive universe harnesses](singletons.md) have
+four and three covers respectively.
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
@@ -442,7 +447,8 @@ sufficient memory. No consistency, resource bound or full Lean result follows.
 Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
 mutual groups, axioms, unsafe or partial definitions, unsafe opaque declarations,
-quotients, inductives outside the four schemas, recursive reduction, type aliases, lets, projections,
+quotients, inductives outside the [supported schemas](inductives.md), recursive
+reduction, type aliases, lets, projections,
 literals and expression metadata. Outside the scoped product fragment the
 checker also declines applications in types, general products as theorem terms and
 computed types as `Sort` arguments. Before declining a recognized 3.2.0 record,

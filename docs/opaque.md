@@ -92,9 +92,9 @@ both prefixes through line 106, including `Eq` and `Nat`, check. The pinned
 base declines the opaque record; the merge reaches its signature but cannot
 use a recursive family as a rigid opaque type. Neither reaches the theorem.
 The local `scripts/check-arena.py` comparison against
-`26a35317856e6a6635420729cc6333c6354a6dc6` preserves all decisions:
-43/258 valid accepted, 57/235 invalid inputs rejected (29 invalid, 28 malformed),
-393 declined. Only the two unread cases change decline reason. Zero gains,
+`b24bf52a696dbd86dfe3b38478e1cf341b96f68b` preserves all decisions:
+53/258 valid accepted, 68/235 invalid inputs rejected (40 invalid, 28 malformed),
+372 declined. Only the two unread cases change decline reason. Zero gains,
 losses, wrong decisions or errors on these 493 inputs. This is internal rule
 progress, not an independent result. Nine omitted cases are unmeasured.
 Require separate revision-pinned operator comparisons on the published integrated

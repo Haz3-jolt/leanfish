@@ -16,6 +16,8 @@ mod products;
 mod projections;
 #[path = "cli/recursive.rs"]
 mod recursive;
+#[path = "cli/singleton.rs"]
+mod singleton;
 #[path = "cli/v31.rs"]
 mod v31;
 #[path = "cli/wide.rs"]
@@ -888,6 +890,8 @@ fn bad_references() {
         };
         let expected = if record.get("opaque").is_some() {
             ""
+        } else if record.get("inductive").is_some() {
+            "invalid"
         } else {
             "unsupported"
         };
