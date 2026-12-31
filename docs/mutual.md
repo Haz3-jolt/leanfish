@@ -2,7 +2,7 @@
 
 **No production authorization.** `tests/mutual.rs` compiles
 `src/kernel/mutual.rs` against a fixture adapter. The release binary does
-not compile this path. On base `e795b0b76a86e5c01349cb16c65ff8b1dc1d6fcd`
+not compile this path. On base `8dbedd9c043f664f938124f93e33b2882ec64991`
 `Decoder::next_record` declines `const` and `check_stream` has a duplicate
 name set, not a checked environment. Do not treat a successful family check
 as checking a declaration, its recursors, or the containing stream.
@@ -76,7 +76,11 @@ changes only expression 4's codomain from expression 1 to 2. Both are
 rejected with `invalid return type for 'Bud.sprout'`. Other Rust mutations
 are isolated tests, not attributed to Lean.
 
-| Input | Lean `leanchecker --from-export /dev/stdin` | Isolated Rust | Locked release stdin |
+Local comparison: base `8dbedd9c043f664f938124f93e33b2882ec64991` and
+provider merge `1b7ce3a6bcb12fa4fecf800da09c1535e75406ac` (R-350 changes
+only tests and this document). The base is the merge's second parent.
+
+| Input | Lean `leanchecker --from-export /dev/stdin` | Isolated Rust | Locked release stdin (both) |
 | --- | --- | --- | --- |
 | Two exported cycles | accepts | both validate | 2, unsupported: expression |
 | Synthetic wrong owner | rejects | invalid owner | 2, unsupported: expression |
@@ -89,18 +93,22 @@ For the four controls, pipe `tar -xOzf "$archive" "$entry"` separately to
 each executable. The RBTree inputs are singleton controls. Local
 `python3 scripts/check-arena.py "$archive" "$base" "$candidate"` with
 `/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz` and locked
-release binaries before and after this patch gave:
+release binaries gave:
 
 | Public cb9adefe (493) | Valid accepted | Invalid rejected | Declines | Wrong | Execution errors |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `e795b0b` | 28 | 19 | 446 | 0 | 0 |
-| R-279 worktree | 28 | 19 | 446 | 0 | 0 |
+| `8dbedd9` | 28 | 19 | 446 | 0 | 0 |
+| `1b7ce3a` + R-350 tests | 28 | 19 | 446 | 0 | 0 |
 
 Zero changed decisions, zero losses, zero newly fully checked declarations.
-This is not independent verification. The published integrated revision
-requires a fresh paired cb9adefe and full Mathlib report with both revision
-IDs, no wrong decisions, losses or errors, CI and independent review.
-Mathlib was not measured here.
+This local run excludes full Mathlib and the nine omitted large valid cases.
+P-1496 is not integrated evidence: `0bbfe7633f25` did not contain its
+comparison base `ed0932c51d12`. Before independent replay, require
+`git merge-base --is-ancestor "$base_sha" "$published_sha"`. Attach the
+per-input cb9adefe and separate full Mathlib results to C-35 with both
+revision IDs, the four control verdicts and any omissions. Require zero wrong
+decisions, losses or execution errors, CI, proofs and fresh review on that
+published revision.
 
 ## Proof boundary
 

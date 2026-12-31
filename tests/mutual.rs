@@ -157,19 +157,27 @@ fn mutual_scope_is_phase_local() {
     ));
     for name in [4, 8, 7] {
         let mut fixture = direct();
-        fixture.nodes[1] = Node::Const(name, vec![]);
-        assert!(matches!(
-            fixture.validate(),
-            Err(Invalid(_) | Unsupported(_))
-        ));
+        let grow = &mut fixture.members[0].constructors[0];
+        let Node::Pi(_, result) = fixture.nodes[grow.ty] else {
+            panic!()
+        };
+        let domain = fixture.nodes.len();
+        fixture.nodes.push(Node::Const(name, vec![]));
+        grow.ty = fixture.nodes.len();
+        fixture.nodes.push(Node::Pi(domain, result));
+        assert!(
+            matches!(
+                fixture.validate(),
+                Err(Unsupported("not a staged family type"))
+            ),
+            "field reference {name}"
+        );
     }
 }
 
 #[test]
 fn mutual_publication_is_atomic() {
-    let occupied = |id| id == 42;
-    let check = |fixture: Fixture| fixture.check(occupied);
-    let batch = check(direct()).unwrap();
+    let batch = direct().validate().unwrap();
     assert_eq!(
         batch
             .members()
@@ -180,7 +188,10 @@ fn mutual_publication_is_atomic() {
     );
     assert_eq!(batch.members()[1].constructors[1].name, 5);
     assert_eq!(batch.members()[1].constructors[1].result.target, 2);
-    assert!(check(decode(&wrong_owner(EXPORT), 0).unwrap()).is_err());
+    assert!(matches!(
+        decode(&wrong_owner(EXPORT), 0).unwrap().validate(),
+        Err(Invalid("constructor result owner"))
+    ));
     for occupied in [1, 5, 18] {
         assert!(matches!(
             direct().check(|id| id == occupied),
@@ -191,12 +202,6 @@ fn mutual_publication_is_atomic() {
         leanfish::check_export(EXPORT.as_bytes()),
         Err(Unsupported(_))
     ));
-    assert!(occupied(42));
-    for member in batch.members() {
-        assert!(!occupied(member.name));
-        assert!(member.constructors.iter().all(|ctor| !occupied(ctor.name)));
-    }
-    assert!(check(direct()).is_ok());
 }
 
 #[test]
