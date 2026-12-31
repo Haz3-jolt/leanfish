@@ -4,7 +4,8 @@ Build an independent proof checker for Lean 4 and compete in the [Lean Kernel Ar
 
 ## First working fragment
 
-`leanfish` reads Lean NDJSON **3.2.0** from stdin. It checks independent
+`leanfish` reads Lean NDJSON **3.2.0** and a [restricted 3.1.0 profile](docs/export31.md)
+from stdin. It checks independent
 theorems over propositions, including `theorem propId (P : Prop) (h : P) : P := h`.
 It supports universe-polymorphic theorems with `Sort` levels built from
 zero, parameters, successor, `max` and `imax`, dependent products including
