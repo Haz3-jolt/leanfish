@@ -123,7 +123,11 @@ struct Schema {
 impl Schema {
     fn at_refl(&self, terms: Terms<'_>, id: u32, shift: u32) -> Check<()> {
         let (function, [at, witness]) = terms.spine(id)?;
-        require(function == Var(shift) && terms.get(at)? == Var(shift + 1))?;
+        require(function == Var(shift))?;
+        let Var(point) = terms.get(at)? else {
+            return Err(Unsupported);
+        };
+        require(point == shift + 1)?;
         terms.application(witness, self.ctor, [Var(shift + 2), Var(shift + 1)])
     }
 

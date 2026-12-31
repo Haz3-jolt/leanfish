@@ -39,6 +39,18 @@ cat >> "$work/conversion.ndjson" <<'EOF'
 {"ie":66,"lam":{"binderInfo":"implicit","body":65,"name":3,"type":0}}
 {"def":{"all":[15],"hints":{"regular":1},"levelParams":[2,16],"name":15,"safety":"safe","type":52,"value":66}}
 EOF
+sed '/"ie":60/,$d' "$work/calls.ndjson" > "$work/seed-conversion.ndjson"
+cat >> "$work/seed-conversion.ndjson" <<'EOF'
+{"ie":60,"lam":{"binderInfo":"default","body":1,"name":4,"type":13}}
+{"ie":61,"app":{"fn":60,"arg":2}}
+{"ie":62,"app":{"fn":1,"arg":61}}
+{"ie":63,"app":{"fn":62,"arg":23}}
+{"ie":64,"lam":{"binderInfo":"default","body":59,"name":19,"type":63}}
+{"ie":65,"lam":{"binderInfo":"default","body":64,"name":17,"type":44}}
+{"ie":66,"lam":{"binderInfo":"default","body":65,"name":4,"type":1}}
+{"ie":67,"lam":{"binderInfo":"implicit","body":66,"name":3,"type":0}}
+{"def":{"all":[15],"hints":{"regular":1},"levelParams":[2,16],"name":15,"safety":"safe","type":52,"value":67}}
+EOF
 sed 's/"arg":13,"fn":57/"arg":2,"fn":57/' "$work/calls.ndjson" > "$work/index.ndjson"
 sed 's/"body":1,"name":14/"body":2,"name":14/' "$work/minimal.ndjson" > "$work/rule.ndjson"
 sed 's/"arg":1,"fn":9}/"arg":2,"fn":9}/' "$work/minimal.ndjson" > "$work/constructor.ndjson"
@@ -64,5 +76,6 @@ for input in index rule constructor large; do
 done
 compare weak 0 2
 compare conversion 0 2
+compare seed-conversion 0 2
 compare export 0 2
 LEANFISH_TEST_BIN="$binary" cargo test --locked --test cli indexed::
