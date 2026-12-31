@@ -3,9 +3,38 @@ use crate::context::BinderType::{Sort, Var};
 use crate::export::{Decoder, Projection};
 use crate::level::{Level, Scope};
 use serde_json::Value;
+use std::io::Cursor;
+
+mod lean;
 
 fn variables(arena: &mut Arena) -> [ExprId; 5] {
     std::array::from_fn(|index| arena.push(index as u32, Expr::BVar(index)).unwrap())
+}
+
+fn decode(records: &[Value]) -> (Arena, Decoder<Cursor<Vec<u8>>>) {
+    let mut stream = Vec::new();
+    for record in records {
+        if ["inductive", "def", "thm"]
+            .iter()
+            .any(|key| record.get(key).is_some())
+        {
+            continue;
+        }
+        if record.get("proj").is_some() || record.get("const").is_some() {
+            serde_json::to_writer(
+                &mut stream,
+                &serde_json::json!({"ie":record["ie"],"sort":0}),
+            )
+            .unwrap();
+        } else {
+            serde_json::to_writer(&mut stream, record).unwrap();
+        }
+        stream.push(b'\n');
+    }
+    let mut arena = Arena::default();
+    let mut decoder = Decoder::new(Cursor::new(stream));
+    while decoder.next_record(&mut arena).unwrap().is_some() {}
+    (arena, decoder)
 }
 
 #[test]
@@ -16,21 +45,7 @@ fn exported_field_types_match_both_accessors() {
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())
             .collect();
-        let mut stream = String::new();
-        for record in &records {
-            if record.get("inductive").is_some() || record.get("def").is_some() {
-                continue;
-            }
-            if record.get("proj").is_some() || record.get("const").is_some() {
-                stream.push_str(&format!(r#"{{"ie":{},"sort":0}}"#, record["ie"]));
-            } else {
-                stream.push_str(&record.to_string());
-            }
-            stream.push('\n');
-        }
-        let mut arena = Arena::default();
-        let mut decoder = Decoder::new(stream.as_bytes());
-        while decoder.next_record(&mut arena).unwrap().is_some() {}
+        let (arena, decoder) = decode(&records);
         let id = |index| arena.resolve(index).unwrap();
         let pi = |index| match arena.get(id(index)) {
             Expr::Pi { domain, body } => (*domain, *body),

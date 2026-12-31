@@ -17,8 +17,8 @@ def readSecond (pair : CargoPair α β) : β := pair.second
 def readRight (pair : RenamedPair α β) : β := pair.right
 def readPacked (box : Packed) : box.carrier := box.value
 
-theorem reduceSecond (first : α) (second : β) :
+theorem reduceSecond {α : Type u} {β : Type v} (first : α) (second : β) :
     (CargoPair.mk first second).second = second := rfl
 
-theorem reduceRight (left : α) (right : β) :
+theorem reduceRight {α : Type u} {β : Type v} (left : α) (right : β) :
     (RenamedPair.mk left right).right = right := rfl

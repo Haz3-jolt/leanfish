@@ -58,44 +58,46 @@ slots to preserve arena indices; it reads the head and projections separately.
 Renaming `Prod` in that comparison is synthetic. Neither that test nor the
 constructor-spine tests count as validated declarations.
 
-With the [pinned Lean toolchain](../tests/fixtures/README.md), run the pending
-source differential. `reduceSecond` and `reduceRight` require reduction by
-`rfl`. `Packed.value` is valid in Lean but outside this fragment. The three
-negative declarations exercise an out-of-bounds field, a non-structure receiver
-and a different structure with the same field type. Failed declarations do
-not have successful Lean exports.
+With `lean`, `leanexport` and `leanchecker` from the [pinned Lean
+toolchain](../tests/fixtures/README.md) on `PATH`, run:
 
 ```bash
-set -eu
-mkdir -p target
-lean -R tests/fixtures -o target/Projections.olean tests/fixtures/Projections.lean
-LEAN_PATH=target leanexport Projections -- CargoPair.second RenamedPair.right BinaryOp.run \
-  readSecond readRight readPacked reduceSecond reduceRight > target/projections.ndjson
-if lean tests/fixtures/BadProjections.lean >target/bad-projections.log 2>&1; then exit 1; fi
-test "$(grep -c 'error: (kernel)' target/bad-projections.log)" = 3
-cargo build --release --locked
-bin="${CARGO_TARGET_DIR:-target}/release/leanfish"
-for file in tests/fixtures/prod-snd.ndjson target/projections.ndjson; do
-  status=0
-  "$bin" < "$file" || status=$?
-  test "$status" = 2
-done
-LEANFISH_TEST_BIN="$bin" cargo test --locked --test cli projection
+bash scripts/check-projections.sh
 ```
+
+The script compiles `Projections.lean`, replays the original export and runs
+`exported_reductions` (ignored by ordinary Cargo tests because it needs Lean).
+`reduceSecond` and `reduceRight` prove the two constructor reductions by `rfl`.
+For each equality the test substitutes the constructor application for `self`
+in the exported accessor's `proj` and replays that expression in place of the
+accessor call. It supplies `project` with the same payload, fixture constructor
+domains, and argument types from the theorem's binders. It compares the result
+type and reduced argument with the equality's type argument and right side.
+
+Lean 4.38.0-rc1 and the isolated rule agreed on both reductions and rejected
+three separate mutations of `reduceRight`: field 2, a `CargoPair` receiver,
+and a forged `CargoPair` owner on a `RenamedPair`. The script also checks the
+three kernel errors in `BadProjections.lean` (including a `Nat` receiver).
+`Packed.value` is valid in Lean but its earlier-field dependency remains outside
+the fragment. No Lean result is used for authorization. The locked release
+reads the original export on stdin and declines before the projections; the
+separate CLI tests exercise `proj` directly after a supported prefix.
 
 ## Paired replay
 
-Local locked releases, `a27137e` versus this change, via stdin:
+Provider replay P-632 compared `f12a9b2ba103` with `7b8261fb37b3` on frozen
+`cb9adefe`. P-758 repeated the comparison against `e795b0b76a86` with the
+same results. To repeat the downloadable subset with locked releases via stdin:
 
 ```bash
 python3 scripts/check-arena.py /opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz \
   "$BASE_BINARY" "${CARGO_TARGET_DIR:-target}/release/leanfish"
 ```
 
-Both: 0/258 valid accepted, 8/235 invalid rejected (5 invalid, 3 malformed),
-485 unsupported; no changed decisions, wrong answers, lost decisions or errors.
-No additional verified declarations. `084` stops at the first `const` on
-line 21, before the group at 64 or projections at 70 and 79. Full Mathlib was
-not available locally; record 197 is a target, not measured progress. The
-provider draft still needs independent paired runs, Lean source comparison,
-review and CI. Recheck all of these after integration.
+All 493 outcomes were unchanged: 28/258 valid accepted, 19/235 invalid
+rejected (47 correct decisions), 446 declines, no wrong answers, lost
+decisions or errors. Both full Mathlib runs declined on expressions. Nine
+omitted large valid cases remain unassessed. Projections added zero verified
+declarations and zero decisions. `084` stops at `const` on line 21, before
+the group at 64 or projections at 70 and 79. Mathlib record 197 is still a
+target, not measured progress.
