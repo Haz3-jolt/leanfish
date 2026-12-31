@@ -217,18 +217,21 @@ On x86-64 Linux with rustup, Rust 1.100.0, Cargo's bin directory on `PATH`,
 and network access for installation, run from the root:
 
 ```sh
-cargo install kani-verifier --version 0.69.0 --locked
-kani setup
+bash scripts/setup-kani.sh
 bash scripts/check-proof.sh
 cargo test --locked lookup_lifts_dependent_binder
 ```
 
-The script checks the Kani version and runs harnesses sequentially
-on inductive arity, context, level atoms and the library via `cargo kani`
-(4 GiB virtual memory per process, GNU `timeout` at 120 s
-per harness). The eight harnesses described below call production code.
-The [natural arithmetic proofs](nat-mul-div.md) instead check an isolated
-prerequisite, not a release acceptance path.
+LEAN-50 AC-1: With a read-only default rustup home, setup and proofs use
+`target/rustup` while workspace checks keep the provisioned toolchain.
+Test: `bash scripts/test-kani-setup.sh`
+
+`scripts/check-proof.sh` checks the Kani version and runs harnesses sequentially
+with `kani` and `cargo kani` (4 GiB virtual memory per process, GNU `timeout`
+at 120 s per harness). The arity, context, level, prefix and definition
+harnesses below call production code. The [recursive field](recursive.md),
+[typed function eta](eta.md) and [natural arithmetic](nat-mul-div.md)
+harnesses check isolated prerequisites, not release acceptance paths.
 Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
 failed checks and four satisfied covers per context and prefix harness,
 three each for `guarded_level_rules` and `complete_signature`, and two each
@@ -323,6 +326,8 @@ that non-reference fields, group semantics or typing were validated. Unknown
 record shapes are malformed. There is no support
 yet for global dependencies, general term substitution, reduction or general
 definitional equality.
+The [typed function eta step](eta.md) is a tested prerequisite, not a
+release conversion path.
 
 ## Paired Arena replay (LEAN-9)
 
