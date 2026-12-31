@@ -156,12 +156,14 @@ this walk or [simple definition typing](definitions.md) restarts the entire
 judgment under the [scoped product rules](products.md). `Simple::binder`
 remembers a product domain even when the compact proposition-arrow rule
 succeeds, so a later decline also triggers the restart. Neither successful
-checks nor invalid judgments are retried.
+checks nor invalid judgments are retried. An application in a type also
+triggers a retry if the declaration type or value is a product.
 For [polymorphic 3.1.0 declarations](export31.md), the simple walk's
 decline is final: the retry could introduce an incompatible implicit `imax`.
 The scoped retry does not reuse the prefix cache or a partial typing result.
-It validates constant lookups and universe arguments but declines rather than
-interning a constant. A product used only as a theorem term does not by
+It validates constant lookups and universe arguments and can intern applied
+heads with [restricted signatures](products.md#applied-components-lean-54).
+A product used only as a theorem term does not by
 itself trigger this fallback.
 
 Contexts list binder types oldest first; `#0` is the newest variable. A
@@ -323,7 +325,7 @@ failed checks and four satisfied covers for lookup and each prefix harness,
 five for application, three each for `guarded_level_rules`,
 `exact_simultaneous_bindings` and `complete_signature`, and two each
 for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
-The five [scoped product harnesses](products.md) have fifteen covers in total.
+The five [scoped product harnesses](products.md) have eighteen covers in total.
 The three [structure harnesses](structures.md) have six covers.
 The two eta harnesses have seven covers and the two recursive-field
 harnesses have three. The operand harness has three more.

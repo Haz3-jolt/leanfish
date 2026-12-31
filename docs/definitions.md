@@ -29,8 +29,9 @@ from innermost to outermost into the body's universe with `imax`. Look up
 normal forms by scope-local ID; never compare IDs as heights. The existing
 normalization limits apply. A product-domain decline or a later decline after
 a proposition-arrow binder can restart the whole definition under the
-[scoped product rules](products.md). An application in a type encountered
-first still declines.
+[scoped product rules](products.md). An application in a type can also trigger
+that retry for a product declaration type or product value. Its inferred type
+must already expose a sort when the application forms a product component.
 
 The shared name set contains only checked declarations. A duplicate, read
 failure, invalid later declaration, malformed or unsupported suffix stops the

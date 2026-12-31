@@ -1,10 +1,30 @@
 use super::*;
 
 #[kani::proof]
+#[kani::unwind(3)]
 fn formation() {
     let domain: Node = kani::any();
     let body: Node = kani::any();
-    let result = domain.universe().and_then(|level| {
+    let term: Id = kani::any();
+    let outer: Id = kani::any();
+    let mut context = Vec::with_capacity(2);
+    context.push(outer);
+    let bound = domain.bind_domain(term, &mut context);
+    assert_eq!(context[0], outer);
+    if let Node::Sort(level) = domain {
+        assert_eq!(bound, Ok(level));
+        assert_eq!(context.len(), 2);
+        assert_eq!(context[1], term);
+        kani::cover!(term != level && term != outer);
+    } else {
+        assert_eq!(context.len(), 1);
+        assert!(bound.is_err());
+        if matches!(domain, Node::App(..)) {
+            assert!(matches!(bound, Err(Unsupported(_))));
+            kani::cover!(true);
+        }
+    }
+    let result = bound.and_then(|level| {
         body.product_sort(level, |left, right| {
             Ok(if right == 0 { 0 } else { left.max(right) })
         })
@@ -67,7 +87,11 @@ fn binder_cutoffs() {
     kani::assume(depth < DEPTH);
     let (left, right) = match node {
         Node::Pi(left, right) | Node::Lam(left, right) | Node::App(left, right) => (left, right),
-        _ => return,
+        _ => {
+            assert_eq!(node.map_children(depth, |_, _| Err(LIMIT)), Ok(node));
+            kani::cover!(matches!(node, Node::Const(_)));
+            return;
+        }
     };
     let first: Id = kani::any();
     let second: Id = kani::any();

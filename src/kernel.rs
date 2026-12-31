@@ -2,7 +2,7 @@ use crate::CheckError::{self, Invalid, Unsupported};
 use crate::Declarations;
 use crate::context::{BinderType, LocalContext, apply, lookup};
 use crate::level::{LevelId, Scope};
-use crate::term::{Arena, Expr, ExprId, NameId, Recursor, Theorem};
+use crate::term::{Arena, Expr, ExprId, NameId, Recursor, Signature, Theorem};
 
 mod definition;
 #[cfg(any(test, kani))]
@@ -162,7 +162,12 @@ pub(super) fn check_declaration(
     };
     if allows_scoped_products
         && let Err(Unsupported(_)) = result
-        && (result == Err(product::DOMAIN) || simple.saw_product_domain)
+        && (result == Err(product::DOMAIN)
+            || simple.saw_product_domain
+            || (result == Err(product::APPLICATION)
+                && [declaration.ty, declaration.value]
+                    .iter()
+                    .any(|&expr| matches!(arena.get(expr), Expr::Pi { .. }))))
     {
         return product::check(arena, declaration, declarations, theorem);
     }
@@ -269,7 +274,7 @@ fn check_simple_domain(
         }
         Expr::Pi { .. } => Err(product::DOMAIN),
         Expr::Const { .. } => Err(Unsupported("constant in a type")),
-        Expr::App { .. } => Err(Unsupported("application in a type")),
+        Expr::App { .. } => Err(product::APPLICATION),
         Expr::Lam { .. } => Err(Invalid("lambda used as a type")),
     }
 }
@@ -279,10 +284,10 @@ fn with_constant<'a, T>(
     name: NameId,
     levels: &[LevelId],
     scope: &mut Scope<'a>,
-    check: impl FnOnce(ExprId, &mut Scope<'a>) -> Result<T, CheckError>,
+    check: impl FnOnce(&Signature, &mut Scope<'a>) -> Result<T, CheckError>,
 ) -> Result<T, CheckError> {
     let decl = declarations.get(&name).ok_or(Invalid("unknown constant"))?;
-    scope.with_arguments(&decl.params, levels, |instance| check(decl.ty, instance))
+    scope.with_arguments(&decl.params, levels, |instance| check(decl, instance))
 }
 
 fn type_head<'a>(
@@ -300,7 +305,7 @@ fn type_head<'a>(
         *name,
         levels,
         scope,
-        |signature, _| match arena.get(signature) {
+        |signature, _| match arena.get(signature.ty) {
             Expr::Sort(_) => Err(Unsupported("constant in a type")),
             _ => Err(Invalid("constant is not a type")),
         },
@@ -422,7 +427,7 @@ fn check_prop(
                 context.push(check_goal(context, index)?);
                 return Ok(context.drain(prefix..).rev().collect());
             }
-            Expr::App { .. } => return Err(Unsupported("application in a type")),
+            Expr::App { .. } => return Err(product::APPLICATION),
             _ => return Err(Invalid("expected a proposition")),
         }
     }

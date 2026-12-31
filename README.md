@@ -18,7 +18,8 @@ at exactly their declared universe arity. It also checks [one-field structures](
 and a restricted use of their recursors in definitions. For a bounded fragment of
 [directly recursive families](docs/recursive.md), it checks the derived recursor
 signature and computation rules without executing the rules. The scoped product
-fallback still declines constant references. Indexed, nested and mutual groups,
+fallback can check applied constants with simple signatures but declines bare
+constant references. Indexed, nested and mutual groups,
 unfolding and Mathlib remain unsupported.
 
 From the repository root on x86-64 Linux, use Rust 1.100.0 with Cargo,

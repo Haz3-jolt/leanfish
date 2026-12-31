@@ -25,7 +25,7 @@ compare() {
     fi
 }
 
-for name in useProduct underProduct productLevel proofConversion keepPredicate; do
+for name in useProduct underProduct productLevel proofConversion keepPredicate appliedDomain appliedBody; do
     LEAN_PATH=$work leanexport Products -- "$name" > "$work/$name.ndjson"
 done
 compare useProduct 0 0
@@ -33,6 +33,12 @@ compare underProduct 0 0
 compare productLevel 0 0
 compare proofConversion 0 2 unsupported
 compare keepPredicate 0 0
+compare appliedDomain 0 0
+compare appliedBody 0 0
+sed 's/"arg":10,"fn":9/"arg":7,"fn":9/' "$work/appliedDomain.ndjson" > "$work/badDomain.ndjson"
+sed 's/"arg":1,"fn":9/"arg":7,"fn":9/' "$work/appliedBody.ndjson" > "$work/badBody.ndjson"
+compare badDomain 1 1 invalid
+compare badBody 1 1 invalid
 sed 's/"body":1,"name":2/"body":0,"name":2/' "$work/keepPredicate.ndjson" > "$work/wrongResult.ndjson"
 compare wrongResult 1 1 invalid
 sed 's/"arg":2,"fn":6/"arg":7,"fn":6/' "$work/useProduct.ndjson" > "$work/forward.ndjson"

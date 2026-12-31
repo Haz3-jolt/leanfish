@@ -9,3 +9,7 @@ theorem productLevel.{u,v} (A : Sort u) (B : Sort v)
 theorem proofConversion (P : Prop) (a b : P) (F : P → Prop) (h : F a) : F b := h
 
 def keepPredicate (f : Prop → Prop) : Prop → Prop := f
+
+def appliedDomain : Type := ∀ _ : @id Type Prop, Prop
+
+def appliedBody : Prop := ∀ P : Prop, @id Prop P

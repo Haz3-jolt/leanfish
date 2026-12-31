@@ -4,7 +4,8 @@ use crate::level::{LevelId, Levels};
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct NameId(pub u32);
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct ExprId(u32);
 
 #[cfg(kani)]

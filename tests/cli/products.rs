@@ -1,5 +1,130 @@
 use super::{app, append, binder, definitions::definition, json, primitives, theorem, verdict};
 
+fn polymorphic_identity() -> String {
+    let mut identity = definition(1, 8, 9);
+    identity["def"]["levelParams"] = json!([2]);
+    append(
+        primitives(),
+        &[
+            json!({"il":1,"param":2}),
+            json!({"il":2,"succ":0}),
+            json!({"il":3,"succ":2}),
+            json!({"ie":7,"sort":1}),
+            binder(8, "forallE", 7, 3),
+            binder(9, "lam", 7, 5),
+            identity,
+            json!({"ie":10,"sort":2}),
+        ],
+    )
+}
+
+#[test]
+fn forall_applied_domain_checks_the_whole_spine() {
+    for (name, levels, argument, expected) in [
+        (1, json!([3]), 0, ""),
+        (1, json!([3]), 10, "invalid"),
+        (1, json!([3]), 1, "invalid"),
+        (1, json!([2]), 0, "invalid"),
+        (1, json!([1]), 0, "invalid"),
+        (1, json!([]), 0, "invalid"),
+        (3, json!([3]), 0, "invalid"),
+    ] {
+        let prefix = append(
+            &polymorphic_identity(),
+            &[
+                json!({"ie":11,"const":{"name":name,"us":levels}}),
+                app(12, 11, 10),
+                app(13, 12, argument),
+                binder(14, "forallE", 13, 0),
+            ],
+        );
+        let stream = append(&prefix, &[definition(3, 10, 14)]);
+        verdict(&stream, expected);
+        if expected.is_empty() {
+            verdict(&append(&stream, &[json!({"ie":15,"sort":4})]), "malformed");
+            verdict(&append(&prefix, &[definition(3, 0, 14)]), "invalid");
+        }
+    }
+}
+
+#[test]
+fn forall_does_not_replace_an_applied_domain_by_its_sort() {
+    for body in [3, 14] {
+        let stuck = append(
+            &polymorphic_identity(),
+            &[
+                json!({"ie":11,"const":{"name":1,"us":[3]}}),
+                app(12, 11, 10),
+                app(13, 12, 0),
+                binder(14, "forallE", 1, 3),
+                binder(15, "forallE", 13, body),
+                definition(3, 0, 15),
+            ],
+        );
+        assert!(verdict(&stuck, "unsupported").contains("conversion"));
+    }
+}
+
+#[test]
+fn forall_preserves_applied_heads_under_binders() {
+    for (body, expected) in [(14, ""), (0, "invalid"), (15, "unsupported")] {
+        let stream = append(
+            primitives(),
+            &[
+                binder(7, "forallE", 0, 0),
+                binder(8, "lam", 0, 1),
+                definition(1, 7, 8),
+                binder(9, "forallE", 0, 1),
+                binder(10, "lam", 0, 9),
+                definition(2, 7, 10),
+                json!({"ie":11,"const":{"name":1,"us":[]}}),
+                json!({"ie":12,"const":{"name":2,"us":[]}}),
+                app(13, 11, 1),
+                app(14, 11, 2),
+                app(15, 12, 2),
+                binder(16, "forallE", 13, body),
+                binder(17, "forallE", 0, 16),
+                binder(18, "lam", 13, 1),
+                binder(19, "lam", 0, 18),
+                theorem(3, 17, 19),
+            ],
+        );
+        verdict(&stream, expected);
+    }
+}
+
+#[test]
+fn forall_applied_body_requires_a_sort_after_substitution() {
+    let prefix = append(
+        &polymorphic_identity(),
+        &[
+            json!({"ie":11,"const":{"name":1,"us":[2]}}),
+            app(12, 11, 0),
+            app(13, 12, 1),
+            app(14, 12, 0),
+        ],
+    );
+    for (body, expected) in [(13, ""), (14, "invalid"), (12, "invalid")] {
+        let stream = append(
+            &prefix,
+            &[binder(15, "forallE", 0, body), definition(3, 0, 15)],
+        );
+        verdict(&stream, expected);
+    }
+    let proof = append(
+        &prefix,
+        &[
+            json!({"ie":15,"const":{"name":1,"us":[0]}}),
+            app(16, 15, 2),
+            app(17, 16, 1),
+            binder(18, "forallE", 1, 17),
+            binder(19, "forallE", 0, 18),
+            definition(3, 0, 19),
+        ],
+    );
+    assert!(verdict(&proof, "invalid").contains("expected a type"));
+}
+
 #[test]
 fn arrow_binder_then_quantified_argument() {
     for (codomain, expected) in [(2, ""), (1, "invalid")] {
