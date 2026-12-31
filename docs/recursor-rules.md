@@ -4,7 +4,10 @@
 Its executable caller is `Family::check_eliminator` in the [direct recursion
 probe](recursive.md). The production library includes this module only for
 Kani. The probe and the release direct-recursion validator share
-`Family::eliminator_type`, which derives the type and ordered binder prefix.
+`Family::eliminator_type`, which derives the type and ordered binder prefix
+for direct families. If any field is a recursive function, the probe instead
+checks the entire family against `Family::function_eliminator` because even
+the other constructors' rules bind the higher-order minors.
 Release still builds and compares its own expected RHS terms in
 `src/export/recursive.rs` before publication. The isolated matcher neither
 authorizes declarations nor changes reduction or release acceptance.

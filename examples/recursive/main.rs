@@ -1,11 +1,9 @@
 mod check;
 #[path = "../../src/export/inductive/equation.rs"]
 pub(crate) mod equation;
-#[path = "../../src/export/recursive/field.rs"]
-mod field;
-pub(crate) mod input;
-#[path = "../../src/export/recursive/schema.rs"]
-pub(crate) mod schema;
+pub mod input;
+pub mod occurrence;
+pub mod syntax;
 
 use input::{Record, Tables, keys};
 use leanfish::CheckError::{self, Invalid, Malformed, Unsupported};
@@ -13,8 +11,6 @@ use std::collections::HashSet;
 use std::io::Read;
 
 type Result<T> = std::result::Result<T, CheckError>;
-type Name = usize;
-type Universe = usize;
 
 pub fn validate(input: impl Read) -> Result<(usize, usize)> {
     const LIMIT: u64 = 1 << 20;

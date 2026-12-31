@@ -4,7 +4,7 @@ mod recursive;
 use leanfish::CheckError::{self, Invalid, Malformed, Unsupported};
 use recursive::equation::{Argument, CheckedBranch, SuppliedRule, check_rule};
 use recursive::input::{Node, Record, Tables, array};
-use recursive::schema::Term::{Const, Sort, Var};
+use recursive::syntax::Term::{Const, Sort, Var};
 use serde_json::{Value, json};
 use std::io::Write;
 use std::process::{Command, Stdio};

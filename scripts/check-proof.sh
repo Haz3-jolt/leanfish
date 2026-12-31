@@ -30,6 +30,9 @@ done
 for harness in only_uniform_direct_fields recursive_calls_in_field_order; do
     timeout -k 10s 120s kani src/export/recursive/field.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
+for harness in strictly_positive_function_fields occurrence::higher_order_ih_preserves_bindings; do
+    RUSTFLAGS=--edition=2024 timeout -k 10s 120s kani examples/recursive/proofs.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
+done
 for harness in equation_binder_slots equation_recursive_arguments; do
     timeout -k 10s 120s cargo kani --lib --target-dir target/proof --harness "export::inductive::equation::proof::$harness" --exact --output-format terse
 done
