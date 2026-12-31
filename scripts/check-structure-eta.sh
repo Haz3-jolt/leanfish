@@ -29,7 +29,7 @@ binary=${CARGO_TARGET_DIR:-target}/release/leanfish
 LEANFISH_TEST_BIN="$binary" cargo test --locked --test cli structure_eta_release_boundary
 
 compare() {
-    local file=$1 expected=$2 blocker=$3 status=0
+    local file=$1 expected=$2 blocker=$3 position=$4 status=0
     echo "$file"
     timeout 30s leanchecker --from-export "$work/$file" > "$work/lean" 2>&1 || status=$?
     cat "$work/lean"
@@ -41,13 +41,15 @@ compare() {
     timeout 30s "$binary" < "$work/$file" > "$work/fish" 2>&1 || status=$?
     cat "$work/fish"
     [[ $status == 2 && $(cat "$work/fish") == "unsupported: $blocker" ]]
+    bash scripts/check-structures.sh --frontier "$work/$file" "$binary" |
+        grep -F "first_unsupported=$position "
 }
 
-compare rebuild.ndjson 0 'structure shape'
+compare rebuild.ndjson 0 'expression' 96
 cases=(good/tutorial/111_structEta.ndjson bad/tutorial/112_indexedStructEta.ndjson
        bad/bugs/eta-ctor-alias.ndjson good/renovation/136_etaCtor.ndjson)
 tar -xzf "$archive" -C "$work" "${cases[@]}"
-compare "${cases[0]}" 0 'structure shape'
-compare "${cases[1]}" 1 'group size'
-compare "${cases[2]}" 1 'group size'
-compare "${cases[3]}" 0 'structure shape'
+compare "${cases[0]}" 0 'structure shape' 64
+compare "${cases[1]}" 1 'structure shape' 52
+compare "${cases[2]}" 1 'structure shape' 57
+compare "${cases[3]}" 0 'structure shape' 24
