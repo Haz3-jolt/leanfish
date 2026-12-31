@@ -94,7 +94,7 @@ with enough structure to reach the semantic boundary still declines.
 
 ## Implementation proofs and gates
 
-`bash scripts/check-proof.sh` passed all 12 harnesses with Kani 0.69.0.
+In R-293, `bash scripts/check-proof.sh` passed all 12 then-registered harnesses with Kani 0.69.0.
 Both new harnesses use unwind 3, including unwinding assertions:
 
 - `prop_elimination_scope` compares `eligibility` with a case table on zero,
