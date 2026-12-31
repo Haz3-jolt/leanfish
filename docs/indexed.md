@@ -60,6 +60,8 @@ Use x86-64 Linux, Rust 1.100.0 and Lean 4.38.0-rc1 (commit
 From the repo root, with the release binaries on PATH:
 
 ```bash
+set -euo pipefail
+unset CARGO_TARGET_DIR
 bash scripts/check-indexed.sh
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
@@ -67,8 +69,14 @@ cargo test --locked --workspace
 cargo build --release --locked
 bash scripts/check-release.sh target/release/leanfish
 bash scripts/test-release-paths.sh
+bash scripts/check-eta.sh target/release/leanfish /opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
 # With kani-verifier 0.69.0 installed and kani setup complete:
-bash scripts/check-proof.sh
+bash scripts/check-proof.sh 2>&1 | tee target/check-proof.log
+for harness in kernel::eta::proofs::{fresh_index,typed_expansion} \
+               only_uniform_direct_fields recursive_calls_in_field_order \
+               proof::indexed_{constructor,elimination,computation}; do
+  grep -Fx "Checking harness $harness..." target/check-proof.log
+done
 ```
 
 `Indexed.lean` checks the dependent eliminator and uses `rfl` to prove the
@@ -100,20 +108,22 @@ substitution, general inductives or kernel consistency.
 
 ## Decisions and gates
 
-The provider refreshed `d6cacb653644` by merging main into the draft. On
-`7fb7fac992e7`, the pinned Lean differential, formatting, strict Clippy,
-workspace tests (70 passed, one ignored) and release checks passed locally.
-`bash scripts/check-proof.sh` verified all 13 harnesses and satisfied 36/36
-cover properties in one run, including the three indexed harnesses and
-`only_uniform_direct_fields` and `recursive_calls_in_field_order`.
+The provider merged `ed0932c51d12` into `e588cbaab9c9` to produce
+`bcceb57f0bd1`. The only change to main's proof script is the addition of
+the three indexed harnesses. On this merge the pinned indexed and eta Lean
+differentials, the [recursive replay](recursive.md#reproduce), formatting,
+strict Clippy, workspace tests (75 passed, one diagnostic ignored) and
+release checks passed locally. One run of `bash scripts/check-proof.sh`
+verified all 15 distinct harnesses and satisfied 43/43 cover properties,
+including both eta, both recursive and all three indexed harnesses.
 
 Replay the **local** comparison in a checkout containing both pins, with the
 frozen public archive (digest in `docs/soundness.md`):
 
 ```bash
 set -euo pipefail
-base=e795b0b76a86e5c01349cb16c65ff8b1dc1d6fcd
-head=7fb7fac992e7fe98da47a6eeef57be7a44d03aca
+base=ed0932c51d12ff7f2cb5e70416674627fbdb268e
+head=bcceb57f0bd179245fdd4f045c04dbc84862df5a
 archive=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
 git merge-base --is-ancestor "$base" "$head"
 mkdir -p target
@@ -136,6 +146,8 @@ python3 scripts/check-arena.py "$archive" "${bins[@]}"
 | Invalid files rejected (typing + malformed) | 15 + 4 of 235 | 15 + 4 of 235 |
 | Completed correct decisions | 47 | 47 |
 | Declines | 446 | 446 |
+| First public expression → declaration | `const Eq.{u_1}` → `Eq.refl` | `const Eq.{u_1}` → `Eq.refl` |
+| First local `Init` expression → declaration | `const Zero.{u}` → `Zero.mk` | `const Zero.{u}` → `Zero.mk` |
 
 No gains, losses, wrong answers or errors. First declines: 436 expressions
 (433 `const`, three `letE`), six product domains, two format versions, one
@@ -176,31 +188,77 @@ for binary in binaries:
 PY
 ```
 
-For a small independent reproduction of the Mathlib blocker, use the pinned
-Lean exporter, not the private stream:
+To check the two local stops, replay the public case and a small `Init`
+export. For each binary check the prefix before and at the first constant,
+then follow the constructor's result type back to that exact expression.
+The operator can also set `MATHLIB` to the uncompressed private NDJSON to
+test the prefix hypothesis. A mismatch needs investigation, not attribution
+from the `Init` example. This probe does not replace the full run.
 
 ```bash
+tar -xOzf "$archive" bad/bad-prelude/forged-bool-swapped-beq-false.ndjson > "$pair/public.ndjson"
 leanexport Init -- Zero Add Eq > "$pair/prefix.ndjson"
-for binary in "${bins[@]}"; do
-  for lines in 11 12 122; do
-    status=0
-    reason=$(head -n "$lines" "$pair/prefix.ndjson" | "$binary" 2>&1) || status=$?
-    if [[ $lines == 11 ]]; then
-      [[ $status == 1 && $reason == 'malformed: no checked declaration' ]]
-    else
-      [[ $status == 2 && $reason == 'unsupported: expression' ]]
-    fi
-  done
-done
+python3 - "$pair" "${bins[@]}" ${MATHLIB:+"$MATHLIB"} <<'PY'
+import itertools, json, subprocess, sys
+pair, base, head, *private = sys.argv[1:]
+for path in [f'{pair}/public.ndjson', f'{pair}/prefix.ndjson', *private]:
+    with open(path, 'rb') as stream:
+        lines = list(itertools.islice(stream, 122))
+    rows = list(map(json.loads, lines))
+    names = {row['in']: row['str'] for row in rows if 'str' in row}
+    params = {row['il']: names[row['param']]['str'] for row in rows if 'param' in row}
+    terms = {row['ie']: row for row in rows if 'ie' in row}
+    stop = next(index for index, row in enumerate(rows) if 'const' in row)
+    ctor, = next(row['inductive']['ctors'] for row in rows if 'inductive' in row)
+    result = terms[ctor['type']]
+    while 'forallE' in result:
+        result = terms[result['forallE']['body']]
+    while 'app' in result:
+        result = terms[result['app']['fn']]
+    assert result == rows[stop]
+    name = names[ctor['name']]
+    assert name['pre'] == result['const']['name'] == ctor['induct']
+    family = names[name['pre']]['str']
+    level, = result['const']['us']
+    location = stop + 1, result['ie'], family, params[level], name['str']
+    expected = (20, 8, 'Eq', 'u_1', 'refl') if path == f'{pair}/public.ndjson' else (
+        12, 3, 'Zero', 'u', 'mk')
+    assert location == expected, location
+    for binary in (base, head):
+        for size in (stop, stop + 1, len(lines)):
+            run = subprocess.run([binary], input=b''.join(lines[:size]),
+                                 capture_output=True, timeout=30, env={})
+            verdict = (1, b'malformed: no checked declaration') if size == stop else (
+                2, b'unsupported: expression')
+            assert (run.returncode, run.stderr.strip()) == verdict
+        print(binary, path, location)
+PY
 ```
 
-Both stop at `const` `Zero.{u}` (line 12, expression 3), used in the result
-of `Zero.mk` (type expression 7). Zero declarations are verified before the
-`Zero` group at 43; `Add` at 81 and `Eq` at 122 are not reached either.
+In the local `Init` export both stop at `const` `Zero.{u}` (line 12,
+expression 3), used in the result of `Zero.mk` (type expression 7).
+Neither verifies a declaration before the `Zero` group at 43; `Add` at 81
+and `Eq` at 122 are not reached either.
 
-P-752 independently measured the **previous** head `d6cacb653644` against
-the same base: 47 unchanged correct decisions and a separate full Mathlib
-expression decline. It excluded nine other large valid inputs. P-1044 requests
-a fresh operator pair on the pins above, including full Mathlib. Neither
-local replay substitutes for that evidence, CI on the published snapshot or
-fresh independent review. AC-3 remains open.
+### Independent operator evidence
+
+Both operator reports measured the **pre-refresh** head
+`e588cbaab9c91e3be8c52efe9a8dffe9899759e1`, not `bcceb57f0bd1`:
+
+| Report | Base | Correct decisions (base / head) | Full Mathlib (base / head) |
+| --- | --- | --- | --- |
+| P-1317 | `ed0932c51d12ff7f2cb5e70416674627fbdb268e` | 47 / 47 | expression decline / expression decline |
+| P-1587 | `8dbedd9c043f664f938124f93e33b2882ec64991` | 47 / 47 | expression decline / expression decline |
+
+On each pin `cb9adefe` had 28/258 valid accepts and 19/235 invalid rejects,
+446 declines (436 on expressions), no gains, losses, wrong answers or errors.
+Nine other large valid inputs were omitted. The operator-confirmed expression
+and enclosing declaration and private verified-declaration counts are
+**unavailable** for each pin. The 58 public occurrences and the `Init` prefix
+are not private evidence.
+
+P-1436 renewed P-1044 for the local pair. Main advanced again during replay:
+`8dbedd9c043f` was not in the provider checkout. Per P-1595 and P-1604,
+AC-3 remains open for provider refresh, combined checks, operator replay of
+the published pair including separate full Mathlib and per-pin diagnostics,
+CI and fresh independent review.
