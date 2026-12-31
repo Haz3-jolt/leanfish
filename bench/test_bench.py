@@ -110,7 +110,12 @@ class Runner(unittest.TestCase):
         cls.addClassCleanup(temporary.cleanup)
         cls.root = Path(temporary.name)
         cls.base, cls.head = cls.root / "base", cls.root / "head"
-        subprocess.run(["rustc", HERE / "checker_double.rs", "-o", cls.base], check=True)
+        subprocess.run(
+            ["cargo", "build", "--locked", "--offline", "--manifest-path", HERE / "Cargo.toml",
+             "--bin", "checker_double", "--target-dir", cls.root],
+            check=True,
+        )
+        cls.base.hardlink_to(cls.root / "debug" / "checker_double")
         cls.head.hardlink_to(cls.base)
         for name, (_, data) in generate.corpus().items():
             (cls.root / name).write_bytes(data)

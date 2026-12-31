@@ -7,9 +7,14 @@ coverage or an Arena result. Keep results private. No external checker,
 corpus name, digest or expected verdict belongs in the kernel.
 
 From the repository root on Linux (Python 3.10+, GNU `/usr/bin/time`, optional
-`perf`; Rust for the test double):
+`perf`; Rust and Cargo for the test double). The helper has its own Cargo
+workspace and lockfile. Root workspace checks skip it, so run these checks
+explicitly before the Python tests, which build the helper through Cargo:
 
 ```sh
+cargo fmt --manifest-path bench/Cargo.toml --all -- --check
+cargo clippy --manifest-path bench/Cargo.toml --locked --offline --workspace --all-targets -- -D warnings
+cargo test --manifest-path bench/Cargo.toml --locked --offline --workspace
 python3 -B -m unittest discover -s bench -v
 mkdir -p bench/out
 python3 -B bench/generate.py bench/out > bench/out/manifest.json
