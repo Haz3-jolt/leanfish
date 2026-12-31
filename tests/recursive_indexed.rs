@@ -156,7 +156,7 @@ fn validate_indexed_application_shape_and_scope() {
         "dependent-index",
         change(CARRY, 19, "/app/arg", json!(17)),
         "index type",
-        "group size",
+        "inductive semantics",
     );
     for (input, reason) in [
         (change(SHIFT, 3, "/const/us", json!([0])), "family universe"),
@@ -212,7 +212,7 @@ fn indexed_validation_is_name_independent() {
 
 #[test]
 fn indexed_release_authorization_boundary() {
-    for (input, blocker) in [(SHIFT, "structure shape"), (CARRY, "group size")] {
+    for (input, blocker) in [(SHIFT, "structure shape"), (CARRY, "inductive semantics")] {
         validate(input.as_bytes()).unwrap();
         assert_eq!(
             leanfish::check_export(input.as_bytes()),

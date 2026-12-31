@@ -55,10 +55,10 @@ byte-for-byte with `recursive-indexed.ndjson` and `recursive-indexed-dependent.n
 with one altered application or change `Carry α β y` to `Carry α α y` for
 `y : β`, preserving backward edges, arity and the original recursor. Each
 case goes unchanged to `leanchecker --from-export /dev/stdin`,
-the isolated probe and release `leanfish`. With `f95da56` integrated, release
-declines `Shift` and its four mutations on `structure shape`, and `Carry`,
-`dependent-index`, `Stride` and 095–097 on `group size` (exit 2). Only 053
-exits 1, `malformed: inconsistent recursor parameters`.
+the isolated probe and release `leanfish`. With `dfda29fe` integrated, release
+declines `Shift`, its four mutations and 095–097 on `structure shape`, and
+`Carry`, `dependent-index` and `Stride` on `inductive semantics` (exit 2).
+Only 053 exits 1, `malformed: inconsistent recursor parameters`.
 
 | Input | Lean kernel | Constructor probe |
 | --- | --- | --- |
@@ -101,42 +101,54 @@ substitution, the entire constructor validator or release soundness.
 
 Reproduce with `cargo build --release --locked` and
 `"${CARGO_TARGET_DIR:-target}/release/leanfish" < tests/fixtures/recursive-indexed.ndjson`.
-Constants now decode. After `check_structure`, LEAN-15's `Inductive::check_semantics`
-in `src/export/structure.rs` requires one constructor and a nonindexed,
-one-field structure with one parameter. `Shift` has one index and three fields;
-`Carry` and `Stride` each have two constructors. Registration still requires
-an indexed group checker verifying motives, minors, elimination restrictions
-and computation rules. Neither the constructor evidence nor the earlier
-metadata rejection of 053 adds a fully checked indexed decision.
+After `check_structure`, LEAN-15's `Inductive::check_semantics` in
+`src/export/structure.rs` sends recursive groups with multiple constructors
+to LEAN-52's `check_recursive` in `src/export/recursive.rs`. Its nonzero-index
+guard stops `Carry` (two indices) and `Stride` (one) before constructor checks.
+The single-constructor `Shift` instead fails the nonindexed, one-field
+structure check. For 095–097, the prefix trace from
+`bash scripts/check-structures.sh --frontier INPUT BINARY` shows the recursive
+`N` accepted at record 59, then the parameterless, zero-field `True` blocked
+at record 74, before any projection.
+Indexed registration still requires verified motives, minors, elimination
+restrictions and computation rules. Neither the constructor evidence nor the
+earlier metadata rejection of 053 adds a fully checked indexed decision.
 
 ### Paired replay
 
-Independent replay P-3072 compared main `3357e9e31cf776a44a87d69b80680e2bfba63657`
-with published C-37 `202961757ad7ebf17435ac69667c74d47c96b93f`. Both made 50
-correct decisions, declined 443 public inputs and declined full Mathlib on
-expression. The published head lacked main's Kani lock and concurrency test.
-
-R-541 verified that the local provider merge
-`c1830e86ae1594e2fbb93c5f150b248ec1ffb6f1` contains both revisions. Its locked
-release binary was byte-identical to main's. All 493 cb9adefe transitions from
-main to the merge were unchanged:
+Independent replay P-4753 compared main `dfda29fef86cda9d0dbb0bf8c4755e3fc09623de`
+with stale C-37 `5bc02ec536ac17defdf8e0c78f2831d322ddbd86` (77 versus 74
+correct; both declined full Mathlib as unsupported). R-767 verified that
+provider merge `0388e1f29249192a6ff6cd01af718814f3d1f10a` contains both parents.
+Its locked release binary was byte-identical to main's. All 493 local cb9adefe
+transitions from main to the merge were unchanged:
 
 | Verdict or first blocker on both sides | Good | Bad |
 | --- | ---: | ---: |
-| Accepted | 30 | 0 |
-| Invalid | 0 | 16 |
-| Malformed | 0 | 4 |
-| Unsupported: expression | 227 | 214 |
-| Unsupported: axiom | 0 | 1 |
+| Accepted | 33 | 0 |
+| Invalid | 0 | 21 |
+| Malformed | 0 | 23 |
+| Unsupported: structure shape | 165 | 101 |
+| Unsupported: group size | 34 | 70 |
+| Unsupported: expression | 5 | 5 |
+| Unsupported: structure elimination mode | 4 | 4 |
+| Unsupported: constant in a type | 4 | 2 |
+| Unsupported: nested inductive recursors | 4 | 1 |
+| Unsupported: application in a type | 4 | 1 |
+| Unsupported: structure formation or field | 3 | 2 |
+| Unsupported: axiom | 0 | 2 |
+| Unsupported: 3.1.0 constant | 0 | 2 |
+| Unsupported: inductive semantics | 0 | 1 |
+| Unsupported: constant in scoped product | 1 | 0 |
 | Unsupported: product requires conversion | 1 | 0 |
 
-Lean 4.37.1 rejects `bad/bugs/pi-closure-context` and
-`bad/bugs/closure-level-subst`; both releases decline both on expression
-after [3.1 decoding](export31.md). **Zero fully checked gains**, losses, wrong
-answers or execution errors. The constructor probe adds no production decision.
-Lean 4.38.0-rc1 and the merge agree on all prior losses: accept
-`good/tutorial/029_defEqLambda` and `good/perf/level-max-imax`, reject
-`bad/bugs/open-term-cache-context` and the `imax` → `max` mutation.
+**Zero fully checked gains**, losses, wrong answers or execution errors
+against main: 77 correct decisions and 416 declines. The three P-4753 losses
+all declined on `group size` at the stale head. With main's direct recursion,
+both releases accept `044_natDef` and reject `116_reflOccLeft` and
+`117_reflOccInIndex` on `malformed: inconsistent recursor parameters`.
+Lean 4.38.0-rc1 agrees on the verdicts but rejects the latter two on constructor
+occurrences. These recoveries are not gains from indexed validation.
 
 For independent replay, obtain `BASE_SHA` and `HEAD_SHA` from current main and
 the published C-37 snapshot **outside the checkout**. A stale `origin/main`
@@ -158,10 +170,12 @@ python3 scripts/check-arena.py "$archive" "$BASE" "$HEAD"
 ```
 
 `test-kani-setup.sh` checks concurrent setup and proof runs with simulated
-tools, then runs the real combined proof suite. Each simulated proof run must
-include both indexed harnesses. `OLD_BIN` and `NEW_BIN` are the Lean 4.37.1
-and 4.38.0-rc1 bin directories.
-The public archive excludes Mathlib. Per P-3174, record both published SHAs,
+tools, then runs the real combined proof suite. Retain `direct_call_operand`,
+both field harnesses in `src/export/recursive/field.rs` and both indexed
+harnesses. `OLD_BIN` and `NEW_BIN` are the Lean 4.37.1 and 4.38.0-rc1 bin
+directories.
+
+The public archive excludes Mathlib. Per P-4840, record both published SHAs,
 all transitions, first blockers and separate full Mathlib results on the
 LEAN-47 board, not in a new commit that changes the measured SHA. The local
 merge is not that evidence. AC-15 and AC-17 remain open pending independent
