@@ -134,7 +134,7 @@ semantics or end-to-end soundness.
 
 Using `bin` and `check_decline` from the isolated replay, check the first
 diagnostic as well as the exit status. These observations are for the locked
-release with `26a35317856e` integrated (R-943), not requirements to keep
+release with `b24bf52a696d` integrated (R-1021), not requirements to keep
 declining forever.
 
 ```sh
@@ -152,7 +152,8 @@ for file in good/other/nested-{binder-index,pi-arg-nested,via-second-mutual}.ndj
   case "$file" in
     */nested-pi-arg-nested.ndjson) reason='nested inductive recursors' ;;
     */nested-via-second-mutual.ndjson) reason='group size' ;;
-    *) reason='structure shape' ;;
+    */nested-binder-index.ndjson) reason='structure shape' ;;
+    */nested-name-capture.ndjson) reason='constant in scoped product' ;;
   esac
   check_decline target/replay.ndjson "$reason" || exit 1
 done
@@ -163,11 +164,11 @@ done
 | `good/other/nested-binder-index` | accept 0 | unsupported: structure shape |
 | `good/other/nested-pi-arg-nested` | accept 0 | unsupported: nested inductive recursors |
 | `good/other/nested-via-second-mutual` | accept 0 | unsupported: group size |
-| `bad/bugs/nested-name-capture` | reject 1, `boom` type mismatch | unsupported: structure shape |
+| `bad/bugs/nested-name-capture` | reject 1, `boom` type mismatch | unsupported: constant in scoped product |
 
-The Pi case now reaches `T` (record 355) on both the pinned base and the
-merge, rather than stopping at structure shape as in R-827. The other three
-stop earlier at `OfNat` (100), `OddList`/`EvenList` (134) and `U` (129),
+The name-capture case now passes `U` (129), `B` (149) and `PUnit` (161)
+before declining at `B.casesOn` (180). The binder, Pi and mutual cases
+still stop at `OfNat` (100), `T` (355) and `OddList`/`EvenList` (134),
 respectively. None exercises specialization or yields a whole-file decision.
 
 Per LEAN-44 board P-1161/P-1348, the checked adapters above, independent
