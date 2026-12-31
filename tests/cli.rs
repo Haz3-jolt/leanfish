@@ -10,6 +10,8 @@ mod definitions;
 mod inductives;
 #[path = "cli/products.rs"]
 mod products;
+#[path = "cli/wide.rs"]
+mod wide;
 
 const IDENTITY: &str = include_str!("fixtures/identity.ndjson");
 
