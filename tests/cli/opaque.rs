@@ -61,6 +61,21 @@ fn unused_argument() {
 }
 
 #[test]
+fn enumeration_checks_the_unselected_minor() {
+    let (application, _) = include_str!("../fixtures/enumeration-application.ndjson")
+        .split_once(r#"{"def""#)
+        .unwrap();
+    let prefix = include_str!("../fixtures/enumeration.ndjson");
+    let valid = append(&format!("{prefix}{application}"), &[opaque(6, 39, 36)]);
+    verdict(&valid, "");
+    let forged = valid.replace(r#""fn":28,"arg":24"#, r#""fn":28,"arg":5"#);
+    assert_eq!(
+        verdict(&forged, "invalid"),
+        "invalid: enumeration minor type\n"
+    );
+}
+
+#[test]
 fn indexed_computation_checks_the_witness() {
     let (prefix, _) = include_str!("../fixtures/indexed.ndjson")
         .split_once(r#"{"def""#)
@@ -105,6 +120,17 @@ fn prior_checked_signature() {
             "invalid",
         );
     }
+}
+
+#[test]
+fn anonymous_opaque_uses_prior_declarations() {
+    let prefix = append(primitives(), &[json!({"ie":7,"const":{"name":0,"us":[]}})]);
+    verdict(&append(&prefix, &[opaque(0, 4, 6), opaque(3, 4, 7)]), "");
+    verdict(&append(&prefix, &[opaque(0, 4, 7)]), "invalid");
+    verdict(
+        &append(&prefix, &[opaque(0, 4, 6), opaque(0, 4, 6)]),
+        "invalid",
+    );
 }
 
 #[test]

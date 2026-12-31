@@ -19,9 +19,10 @@ Only success returns a `Signature` to the stream loop. It contains the name,
 parameters and type; `definition` is `None` for opaque declarations, theorems
 and inductive members, `Some(value)` for ordinary definitions even with hint
 `opaque`. As for definitions, the checker supports restricted [indexed
-computation](indexed.md) before ordinary inference and [structure
-elimination](structures.md) during inference. Neither makes the opaque
-declaration itself a recursor.
+computation](indexed.md), [enumeration forwarding and reduction](enumerations.md#downstream-use)
+and [structure elimination](structures.md). None makes the opaque declaration
+itself a recursor. Even when `Switch.on` selects the second minor, the first
+minor must have the expected type.
 The raw opaque value remains syntax in the arena, not a body available by constant
 lookup. The base has no production delta reduction. Future unfolding must use
 this projection, not recover bodies from syntax.
@@ -91,10 +92,9 @@ both prefixes through line 106, including `Eq` and `Nat`, check. The pinned
 base declines the opaque record; the merge reaches its signature but cannot
 use a recursive family as a rigid opaque type. Neither reaches the theorem.
 The local `scripts/check-arena.py` comparison against
-`df458343660e55a3e19f1ae98e76c0944fe8c94f` preserves all decisions:
-35/258 valid accepted, 45/235 invalid inputs rejected (22 invalid, 23 malformed),
-413 declined. Both binaries accept `040_KEq` and `043_eqType` and reject
-`043_LEqNoK` for invalid indexed elimination. Zero gains,
+`26a35317856e6a6635420729cc6333c6354a6dc6` preserves all decisions:
+43/258 valid accepted, 57/235 invalid inputs rejected (29 invalid, 28 malformed),
+393 declined. Only the two unread cases change decline reason. Zero gains,
 losses, wrong decisions or errors on these 493 inputs. This is internal rule
 progress, not an independent result. Nine omitted cases are unmeasured.
 Require separate revision-pinned operator comparisons on the published integrated

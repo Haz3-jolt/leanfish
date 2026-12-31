@@ -11,6 +11,8 @@ use std::io::BufRead;
 
 mod indexed;
 mod inductive;
+#[cfg(any(test, kani))]
+mod projection;
 mod recursive;
 mod structure;
 mod v31;
@@ -162,12 +164,11 @@ struct Let {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Projection {
     type_name: u32,
+    idx: u32,
     r#struct: u32,
-    #[serde(flatten)]
-    _extra: IgnoredAny,
 }
 
 #[derive(Deserialize)]
@@ -610,8 +611,7 @@ impl<R: BufRead> Decoder<R> {
                 arena.resolve(binding.body)?;
             }
             OtherExpr::Proj(Object(projection)) => {
-                self.name(projection.type_name)?;
-                arena.resolve(projection.r#struct)?;
+                self.projection(arena, projection)?;
             }
             OtherExpr::Mdata(Object(metadata)) => {
                 arena.resolve(metadata.expr)?;
@@ -619,6 +619,18 @@ impl<R: BufRead> Decoder<R> {
             OtherExpr::Literal => {}
         }
         Ok(())
+    }
+
+    fn projection(
+        &self,
+        arena: &Arena,
+        projection: Projection,
+    ) -> Result<(NameId, usize, ExprId), CheckError> {
+        Ok((
+            self.name(projection.type_name)?,
+            projection.idx as usize,
+            arena.resolve(projection.r#struct)?,
+        ))
     }
 
     fn names(&self, indices: Vec<u32>) -> Result<(), CheckError> {
@@ -638,7 +650,7 @@ impl<R: BufRead> Decoder<R> {
                 return Err(Malformed("duplicate declaration group member"));
             }
         }
-        if name == NameId(0) || !members.contains(&name) {
+        if !members.contains(&name) {
             return Err(Malformed("invalid declaration group"));
         }
         let params = decl
@@ -738,9 +750,6 @@ impl<R: BufRead> Decoder<R> {
                 constant: Object(constant),
             } => {
                 let name = self.name(constant.name)?;
-                if name == NameId(0) {
-                    return Err(Malformed("anonymous constant"));
-                }
                 let levels = constant
                     .us
                     .into_iter()
