@@ -11,6 +11,8 @@ use std::io::BufRead;
 
 mod indexed;
 mod inductive;
+#[cfg(any(test, kani))]
+mod projection;
 mod recursive;
 mod structure;
 mod v31;
@@ -162,12 +164,11 @@ struct Let {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Projection {
     type_name: u32,
+    idx: u32,
     r#struct: u32,
-    #[serde(flatten)]
-    _extra: IgnoredAny,
 }
 
 #[derive(Deserialize)]
@@ -526,6 +527,8 @@ pub struct Decoder<R> {
     #[cfg(test)]
     pub decoded: usize,
     #[cfg(test)]
+    pub published_groups: usize,
+    #[cfg(test)]
     position: usize,
     input: R,
     line: String,
@@ -549,6 +552,8 @@ impl<R: BufRead> Decoder<R> {
         Self {
             #[cfg(test)]
             decoded: 0,
+            #[cfg(test)]
+            published_groups: 0,
             #[cfg(test)]
             position: 0,
             input,
@@ -604,8 +609,7 @@ impl<R: BufRead> Decoder<R> {
                 arena.resolve(binding.body)?;
             }
             OtherExpr::Proj(Object(projection)) => {
-                self.name(projection.type_name)?;
-                arena.resolve(projection.r#struct)?;
+                self.projection(arena, projection)?;
             }
             OtherExpr::Mdata(Object(metadata)) => {
                 arena.resolve(metadata.expr)?;
@@ -613,6 +617,18 @@ impl<R: BufRead> Decoder<R> {
             OtherExpr::Literal => {}
         }
         Ok(())
+    }
+
+    fn projection(
+        &self,
+        arena: &Arena,
+        projection: Projection,
+    ) -> Result<(NameId, usize, ExprId), CheckError> {
+        Ok((
+            self.name(projection.type_name)?,
+            projection.idx as usize,
+            arena.resolve(projection.r#struct)?,
+        ))
     }
 
     fn names(&self, indices: Vec<u32>) -> Result<(), CheckError> {

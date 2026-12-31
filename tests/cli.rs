@@ -10,10 +10,14 @@ mod indexed;
 mod inductives;
 #[path = "cli/products.rs"]
 mod products;
+#[path = "cli/projections.rs"]
+mod projections;
 #[path = "cli/recursive.rs"]
 mod recursive;
 #[path = "cli/safety.rs"]
 mod safety;
+#[path = "cli/singleton.rs"]
+mod singleton;
 #[path = "cli/v31.rs"]
 mod v31;
 #[path = "cli/wide.rs"]
@@ -878,7 +882,12 @@ fn bad_references() {
         } else {
             (IDENTITY, 7)
         };
-        verdict(&append(prefix, std::slice::from_ref(record)), "unsupported");
+        let expected = if record.get("inductive").is_some() {
+            "invalid"
+        } else {
+            "unsupported"
+        };
+        verdict(&append(prefix, std::slice::from_ref(record)), expected);
         for path in *references {
             let mut broken = record.clone();
             *broken.pointer_mut(path).unwrap() = json!(missing);

@@ -1,9 +1,9 @@
 # Declaration safety: isolated prerequisite
 
-**No new release decisions.** At `69dfb25` the checked prefix contains signatures
+**No new release decisions.** At `b24bf52` the checked prefix contains signatures
 of theorems, safe definitions and supported inductive groups, including empty
-types and enumerations. The decoder declines unsafe and partial definitions
-before publication. `src/kernel/safety.rs` is built
+types, enumerations and closed singletons. The decoder declines unsafe and
+partial definitions before publication. `src/kernel/safety.rs` is built
 under `test` or `kani` only (LEAN-34, P-1227 and P-3642). A decoder decline
 is not evidence that the dependency was checked.
 
@@ -76,7 +76,7 @@ index shifts under the cleared environment in `tests/cli.rs`.
 
 Use Lean 4.38.0-rc1, commit `4b0b4e960f459d46bcc702df65fcda065cba602f`,
 and its bundled leanexport 3.2.0 on `PATH`. `BASE_BIN` is an absolute path
-to the locked release saved from `69dfb2566ac55bd140d53bfcf5806e053701fe56`.
+to the locked release saved from `b24bf52a696dbd86dfe3b38478e1cf341b96f68b`.
 
 ```sh
 cargo build --release --locked
@@ -131,8 +131,9 @@ with format 3.2.0), different record/name ordering and implicit recursor motive.
 The script compares the relevant names, proposition, `False`, literal and both
 declarations after the hint change, not byte equality of those prefixes.
 
-Local paired public results: 43/258 valid accepts and 57/235 invalid rejects
-(29 invalid, 28 malformed) on both, 393 unchanged declines, zero wrong decisions,
-losses, errors or gains. Relative to `c76a4e4`, the 10 additional accepts and
-13 additional rejects come from the pinned base, not safety enforcement. Fresh independent
+Local paired public results: 53/258 valid accepts and 68/235 invalid rejects
+(40 invalid, 28 malformed) on both, 372 unchanged declines, zero wrong decisions,
+losses, errors or gains. Relative to `6cdd53c`, the 10 additional accepts and
+11 additional rejects were all `structure shape` declines. The pinned base
+restores those decisions, not safety enforcement. Fresh independent
 integrated Arena and full Mathlib results, CI and review are still required.

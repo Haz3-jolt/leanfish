@@ -6,11 +6,13 @@ axioms. For the release checker, only the [bounded export profile checks](export
 the bounded lookup, application, parameter pairing, level and prefix lemmas below,
 the [definition lemmas](definitions.md), [scoped product steps](products.md),
 the [inductive telescope lemma](inductives.md), selected [structure](structures.md)
-and [enumeration rules](enumerations.md), plus [bounded indexed schema checks](indexed.md)
+and [enumeration rules](enumerations.md), [singleton elimination and motive
+universe checks](singletons.md) and [bounded indexed schema checks](indexed.md)
 are machine-checked.
 Separate bounded proofs cover [recursive fields and operands](recursive.md)
-in production. The [function eta](eta.md) and [declaration safety](safety.md)
-proofs exercise test/Kani-only modules and do not extend release acceptance.
+in production. The [projection](projections.md), [function eta](eta.md) and
+[declaration safety](safety.md) proofs exercise test/Kani-only modules and do
+not extend release acceptance.
 The rest of this document describes the implementation and its test obligations.
 
 ## From bytes to declarations
@@ -57,9 +59,10 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    a theorem or definition signature to the shared environment **only after**
    `check_declaration` succeeds. A 3.2.0 inductive must independently pass
    structural validation and one of the [one-field](structures.md),
-   [enumeration](enumerations.md), [indexed](indexed.md) or
-   [direct recursion](recursive.md) schemas. `CheckedGroup::publish` preflights
-   the family, all constructors and the recursor before inserting any signature. Metadata,
+   [closed singleton](singletons.md), [enumeration](enumerations.md),
+   [indexed](indexed.md) or [direct recursion](recursive.md) schemas.
+   `CheckedGroup::publish` preflights the family, all constructors and the
+   recursor before inserting any signature. Metadata,
    names and expressions never count as declarations. Success requires clean
    EOF and a nonempty declaration set. Any error propagates immediately;
    there is no second route to exit 0. Tests include multiple theorems, an
@@ -117,8 +120,9 @@ groups are available, never an axiom, opaque declaration or a provisional member
 The table stores no bodies. Checked recursor descriptors authorize only
 [structure elimination](structures.md#publication-and-downstream-use) in a definition,
 [restricted enumeration use](enumerations.md#downstream-use) or
-[reflexivity computation](indexed.md) in a definition. The direct recursion
-marker does not authorize reduction. There is no unfolding path.
+[reflexivity computation](indexed.md) in a definition. Closed singleton
+recursors carry no descriptor. The direct recursion marker does not authorize
+reduction. There is no unfolding path.
 
 `Scope::with_arguments` checks exact arity and normalizes every actual in
 the caller, including arguments for unused parameters. `bind` pairs results
@@ -321,8 +325,9 @@ Test: `bash scripts/test-kani-setup.sh`
 bindings, structure and indexed schemas and recursive fields, and with
 `cargo kani` on the library (4 GiB virtual memory per
 process, GNU `timeout` at 120 s per harness).
-The [declaration safety](safety.md) and [typed function eta](eta.md) harnesses
-exercise test/Kani-only modules. The [recursive field](recursive.md) checks
+The [projection](projections.md), [declaration safety](safety.md) and
+[typed function eta](eta.md) harnesses exercise test/Kani-only modules.
+The [recursive field](recursive.md) checks
 (`only_uniform_direct_fields`, `recursive_calls_in_field_order`)
 exercise `src/export/recursive/field.rs`; `direct_call_operand` exercises
 the production matcher for a recursive argument.
@@ -335,10 +340,13 @@ The five [scoped product harnesses](products.md) have fifteen covers in total.
 The three [structure harnesses](structures.md) have six covers.
 The four [enumeration harnesses](enumerations.md) have eleven covers.
 The two [declaration safety harnesses](safety.md) have ten covers.
+The two [projection harnesses](projections.md) have six covers.
 The two eta harnesses have seven covers and the two recursive-field
 harnesses have three. The operand harness has three more.
 The two [export profile harnesses](export31.md) have five.
-The three [indexed harnesses](indexed.md) have seven covers.
+The three [indexed harnesses](indexed.md) have eight covers.
+The [singleton elimination and motive universe harnesses](singletons.md) have
+four and three covers respectively.
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
@@ -438,7 +446,8 @@ sufficient memory. No consistency, resource bound or full Lean result follows.
 Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
 mutual groups, axioms, unsafe or partial definitions, opaque declarations,
-quotients, inductives outside the three schemas, recursive reduction, type aliases, lets, projections,
+quotients, inductives outside the [supported schemas](inductives.md), recursive
+reduction, type aliases, lets, projections,
 literals and expression metadata. Outside the scoped product fragment the
 checker also declines applications in types, general products as theorem terms and
 computed types as `Sort` arguments. Before declining a recognized 3.2.0 record,
