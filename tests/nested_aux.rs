@@ -88,6 +88,49 @@ fn specializes_checked_container() {
 }
 
 #[test]
+fn ordinary_field_sharing_a_reserved_head_declines() {
+    let origin = rose();
+    let parcel = parcel();
+    let parcel_unit = app(1, vec![app(7, vec![])]);
+    let envelope = Block {
+        parameters: 1,
+        levels: vec![],
+        declarations: vec![
+            Decl {
+                name: 5,
+                owner: None,
+                body: Sort(1),
+            },
+            Decl {
+                name: 6,
+                owner: Some(5),
+                body: pi(parcel_unit.clone(), pi(Var(1), app(5, vec![Var(2)]))),
+            },
+        ],
+    };
+    let uniform = [app(10, vec![Var(0)])];
+    let view = || assumed(&origin, &envelope, &uniform);
+    let alone = specialize(&[view()]).unwrap();
+    assert_eq!(
+        alone.declarations[1].ty,
+        pi(
+            Sort(1),
+            pi(
+                parcel_unit,
+                pi(
+                    app(10, vec![Var(1)]),
+                    call(alone.declarations[0].name.clone(), &[], vec![Var(2)])
+                )
+            )
+        )
+    );
+    assert!(matches!(
+        specialize(&[assumed(&origin, &parcel, &uniform), view()]),
+        Err(Unsupported("unmatched auxiliary occurrence"))
+    ));
+}
+
+#[test]
 fn nested_name_capture_is_not_an_alias() {
     let origin = rose();
     let block = parcel();

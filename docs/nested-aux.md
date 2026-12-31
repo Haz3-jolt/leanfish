@@ -46,6 +46,14 @@ Restoration exchanges the prefixes in the opposite direction. It requires
 exact auxiliary identity, levels, scoped variables and residual arity.
 Unrelated original heads are preserved, never interpreted as auxiliaries.
 
+An ordinary field can still share a **reserved** head. For example, an
+`Envelope (Rose α)` constructor with a `Parcel Unit` field specializes on
+its own, preserving that field. If the same plan also reserves `Parcel
+(Rose α)`, the field's prefix does not match and the whole plan declines.
+`ordinary_field_sharing_a_reserved_head_declines` checks both cases. Until
+the adapter distinguishes ordinary uses from mandatory approved sites, a
+prefix mismatch cannot safely be treated as an ordinary use.
+
 Missing inputs, unsupported shapes, mismatches and exhausted bounds return
 `Unsupported`. Limits: 64 views, declarations per block and total entries;
 48 parameters, declaration levels, traversal depth and local depth per walk;
@@ -69,7 +77,7 @@ cargo test --locked --test nested_aux
 cargo test --locked --test cli inductives
 cargo build --release --locked
 bin=${CARGO_TARGET_DIR:-target}/release/leanfish
-"$bin" < target/nested-aux.ndjson  # expected exit 2 on e795b0b
+"$bin" < target/nested-aux.ndjson  # expected exit 2 on 8dbedd9c
 ```
 
 Lean accepted the positive source and replay. `Rose.rec_1` has major premise
@@ -123,6 +131,14 @@ for file in good/other/nested-{binder-index,pi-arg-nested,via-second-mutual}.ndj
   leanchecker --from-export target/replay.ndjson || echo "Lean exit $?"
   "$bin" < target/replay.ndjson || echo "leanfish exit $?"
 done
+```
+
+For paired measurements, record the published base and head commits and
+use locked release binaries built from those exact revisions. Reject a
+divergent pair before replay:
+
+```sh
+git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA" || exit 1
 python3 scripts/check-arena.py "$archive" "$BASE_BIN" "$HEAD_BIN"
 ```
 
@@ -133,9 +149,13 @@ python3 scripts/check-arena.py "$archive" "$BASE_BIN" "$HEAD_BIN"
 | `good/other/nested-via-second-mutual` | accept 0 | unsupported: expression 2, line 14 |
 | `bad/bugs/nested-name-capture` | reject 1, `boom` type mismatch | unsupported: expression 2, line 115 |
 
-Local base `e795b0b` versus this worktree: all 493 public outcomes unchanged
+Factory merge `8f3f3212` includes base `8dbedd9c` and retains both the eta
+and auxiliary proof harnesses. Local replay of `8dbedd9c` versus the
+refreshed worktree left all 493 public outcomes unchanged
 (28 good accepted, 15 bad invalid, 4 bad malformed, 446 declined). No wrong
-or lost decisions or execution errors observed. **Zero new fully checked
+or lost decisions, timeouts or execution errors observed. First declines:
+436 expressions, six binder domains, two format versions, one axiom and
+one universe parameter limit. **Zero new fully checked
 declarations and zero whole-file gains.** No production code changed.
 `Decoder::next_record` stops before these groups; even past that boundary,
 `Inductive::check_structure` checks references but declines nested recursors.
@@ -143,7 +163,9 @@ Neither result exercised specialization.
 
 Per LEAN-44 board P-1161/P-1348, the checked adapters above, independent
 nested recursor construction and validation, and integration with the single
-checked environment remain outstanding. Factory must still obtain independent
-paired cb9adefe and full Mathlib results on the exact integrated revision,
-including checked counts, wrong/lost decisions, timeouts and errors, plus CI
-and independent review. The local public comparison does not meet those gates.
+checked environment remain outstanding. P-1509 compared divergent tips
+(`ed0932c5` and `5691db73`), not this integration. Per P-1690, Factory must
+obtain independent paired cb9adefe and full Mathlib results on the published
+integrated head, including per-input gains, losses, wrong decisions, first
+declines, timeouts and errors. Neither the historical pair nor local replay
+replaces those results, CI and independent review on the same head.
