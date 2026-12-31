@@ -2,6 +2,8 @@ mod check;
 #[path = "../recursive/input.rs"]
 pub mod input;
 mod spine;
+#[path = "../recursive/syntax.rs"]
+pub mod syntax;
 
 use check::ConstructorEvidence;
 use input::{Record, Tables, keys};
