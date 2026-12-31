@@ -31,8 +31,8 @@ safe** `String` and `ByteArray` identities in the current declaration prefix,
 with the distinguished prelude definitions, not just well-formed references
 or declarations with those names. Before using the UTF-8 payload as a
 projection result, also check the projection's identity, type and semantics
-against that same prelude. Base `dfda29fef86c` checks prior references,
-one-field structures and a direct recursive schema but does not establish
+against that same prelude. Base `df458343660e` checks prior references,
+one-field structures, indexed equality and direct recursion but does not establish
 these identities. `checked_definitions_do_not_authorize_literals`
 checks that defining either name as `Prop : Type` succeeds and that the
 corresponding literal still declines.
@@ -63,19 +63,21 @@ aliases of `False` under the two literal type names allow literal proofs of
 why source acceptance is not authorization. `leanchecker-paranoid --from-export`
 accepts the valid stream but rejects the forged proof of `impossible` with
 unknown constant `String`. On this base the complete valid
-and forged streams both decline at `inductive` (records 60 and 17 respectively),
+and forged streams both decline at `inductive` (records 149 and 17 respectively),
 before the literal. The isolated tests exercise the gate directly.
 
 ## Frozen comparison
 
-Local locked release stdin replay against `dfda29fef86c` on the `cb9adefe`
-public archive: identical outcomes, 33/258 valid accepted, 44/235 invalid
-rejected (21 invalid, 23 malformed), 416 declines, no wrong answers, losses
-or errors. Relative to `3a3e0e6572e0`, the base restores acceptance of
-`044_natDef` and rejects `116_reflOccLeft` and `117_reflOccInIndex` for
-inconsistent recursor parameters. **No fully checked string gain.**
-The three renovation streams stop at `inductive` on record 60 (structure
-shape); `bad-prelude/unsafe-string-false` stops on record 19 (group size).
+Local locked release stdin replay against `df458343660e` on the `cb9adefe`
+public archive: identical outcomes, 35/258 valid accepted, 45/235 invalid
+rejected (22 invalid, 23 malformed), 413 declines, no wrong answers, losses
+or errors. Relative to `4e0c09972c29`, the base's indexed equality rule
+accepts `040_KEq` and `043_eqType` and rejects `043_LEqNoK`, matching Lean.
+**No fully checked string gain.** The three renovation streams pass `Eq`
+at record 60 but decline at `Array` (structure formation or field) at record
+149 for 161 and 162, and 187 for 169. `bad-prelude/unsafe-string-false`
+stops on record 19 (group size). Pinned `leanchecker-paranoid --from-export`
+accepts 161 and rejects 162, 169 and the unsafe export.
 With each literal isolated after identity:
 
 | Case | Payloads | Result |
