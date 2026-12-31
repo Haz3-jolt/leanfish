@@ -3,10 +3,10 @@
 **Target, not a proved theorem:** exit 0 implies a completely decoded stream
 and a derivation for every declaration, in its actual context, with no imported
 axioms. Only the [bounded export profile checks](export31.md), the bounded
-lookup, application, level and prefix lemmas below,
-the [definition lemmas](definitions.md), [scoped product steps](products.md)
-and the [inductive telescope
-lemma](inductives.md) are machine-checked.
+lookup, application, parameter pairing, level and prefix lemmas below,
+the [definition lemmas](definitions.md), [scoped product steps](products.md),
+the [inductive telescope lemma](inductives.md) and selected
+[structure rules](structures.md) are machine-checked.
 Separate bounded proofs cover [recursive fields](recursive.md) in the
 standalone example and [function eta](eta.md) in the test/Kani-only module.
 Neither extends release acceptance.
@@ -41,7 +41,7 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    so different wire indices cannot hide a duplicate declaration or parameter.
    `Levels` starts with implicit zero. Consecutive `il` records from 1 add
    `param` (a non-anonymous name), `succ`, `max` or `imax` with strictly
-   earlier level operands. `sort` and even declined `const.us` must reference
+   earlier level operands. `sort` and every entry of `const.us` must reference
    existing levels. Only a sort at a level equal to zero gives `Prop`.
 4. `Arena::push` (`src/term.rs`) assigns dense `ExprId`s from 0. `resolve`
    checks every child before insertion. Thus edges go strictly backward and
@@ -55,8 +55,11 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
 5. For `thm` and `def`, the name is non-anonymous, `type` and `value` already exist,
    `levelParams` lists distinct non-anonymous names and `all` contains
    exactly the declaration's own name.
-   `check_export` tracks canonical declaration names and rejects repeats.
-   It inserts a name only after `check_theorem` or `check_definition` succeeds. Metadata,
+   `check_export` rejects repeated canonical names across all kinds. It adds
+   a theorem or definition signature to the shared environment **only after**
+   `check_declaration` succeeds. A 3.2.0 inductive must independently pass
+   structural validation and the [one-field schema](structures.md) before
+   `CheckedGroup::publish` preflights and inserts all three signatures. Metadata,
    names and expressions never count as declarations. Success requires clean
    EOF and a nonempty declaration set. Any error propagates immediately;
    there is no second route to exit 0. Tests include multiple theorems, an
@@ -68,8 +71,7 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
 Each declaration has a fresh `Scope`. Formal parameters are simultaneously
 substituted by distinct symbolic variables in declaration order. The general
 substitution takes exactly one normal form per formal; actual arguments are
-not recursively resubstituted. Instantiation with composite arguments is
-tested, not yet used for constant lookup. The iterative walk memoizes raw
+not recursively resubstituted. The iterative walk memoizes raw
 level IDs only inside that substitution. Both operands must be in scope
 even for `imax u 0`. No unused open syntax acquires a global meaning.
 
@@ -102,23 +104,85 @@ The [Lean comparison](../tests/fixtures/README.md) checks a real export.
 See [wide scopes](wide-levels.md) for the mask choice, substitution tests
 and differential results across the 64-bit boundary.
 
+## Checked constant references (LEAN-12)
+
+`const` contains exactly a non-anonymous name and a list `us`. The decoder
+checks table references even in unused syntax. The 3.1.0 profile declines
+constants after these checks. In 3.2.0, declaration order is checked
+at **use**: allocating syntax does not introduce a declaration. In `infer`,
+the current declaration and all later ones are absent from the environment.
+Only checked theorem, safe definition and complete structure signatures are
+available, never an axiom, opaque declaration or a provisional member.
+The table stores no bodies. A checked recursor additionally carries a derived
+descriptor for [restricted elimination](structures.md#publication-and-downstream-use)
+in a definition body. There is no unfolding path.
+
+`Scope::with_arguments` checks exact arity and normalizes every actual in
+the caller, including arguments for unused parameters. `bind` pairs results
+with the callee's distinct formals in order. `definition::signature` reads the
+callee's closed type in an empty term context under that substitution, with
+a fresh level memo but the caller's sort interner and work budget. Thus
+identically spelled parameters cannot capture actuals, unrelated sort IDs
+cannot compare equal, and the caller's substitution and memo are restored
+before checking the next operand. No body is rechecked or assumed valid
+from its type alone. The result is reversed into inference order. At a constant
+type head, `type_head` uses the same lookup and argument checks. A closed
+signature here is either a product (not a sort) or a sort. Reject the former
+as a type and decline the latter because type aliases are not represented.
+
+`constant_matches_inline_proof_under_simultaneous_substitution` compares a
+reference at `(v, succ u)` with the explicit lambda on matching and mismatched
+types. `checked_constant_order_and_stream` exercises declaration order and
+invalid suffixes. `checked_constant_proposition_argument` checks the type of
+the identity applied to `P → P` and rejects both ill-scoped endpoints.
+`callback_error_restores_caller_scope_and_memo` checks the saved memo and
+an uncached parameter after a callee fails under a nonidentity substitution.
+`checked_definition_references` and `validate_constants_before_declining_type_aliases`
+exercise mixed declarations, non-propositional signatures and type positions.
+
+AC-1: Check differential and adversarial cases, complete streams and bounded
+implementation obligations. Test: `cargo test --locked --workspace && bash scripts/check-proof.sh`
+
+AC-2: Replay all public cases against `3357e9e31cf776a44a87d69b80680e2bfba63657`
+as `BASE` and the release candidate as `HEAD` (executables as in the paired
+replay section). This baseline includes wide universes, scoped products, safe definitions and inductive
+structural validation, including the rejections of tutorials 047–049. Require a valid
+acceptance gain without wrong or lost verdicts or errors. Test: `set -o pipefail; python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD" | grep -E 'good: unsupported: .* -> accepted$'`
+
+AC-3: Check theorem and polymorphic identity references; reject forward,
+self, arity and scope errors. Test: `bash scripts/check-release.sh target/release/leanfish`
+
 ## Typing rules in `src/kernel.rs`
 
-The rules below describe `check_simple`. Only a product-domain decline from
+The rules below describe `check_simple`. A product-domain decline from
 this walk or [simple definition typing](definitions.md) restarts the entire
-judgment under the [scoped product rules](products.md).
+judgment under the [scoped product rules](products.md). `Simple::binder`
+remembers a product domain even when the compact proposition-arrow rule
+succeeds, so a later decline also triggers the restart. Neither successful
+checks nor invalid judgments are retried.
 For [polymorphic 3.1.0 declarations](export31.md), the simple walk's
 decline is final: the retry could introduce an incompatible implicit `imax`.
-That path does not reuse the prefix cache or a partial typing result.
+The scoped retry does not reuse the prefix cache or a partial typing result.
+It validates constant lookups and universe arguments but declines rather than
+interning a constant. A product used only as a theorem term does not by
+itself trigger this fallback.
 
 Contexts list binder types oldest first; `#0` is the newest variable. A
 stored type is relative to the context **before** its binder. The context is
-well formed if each entry is a scoped `Sort` or `Var(j)` referring in that
-prefix to a variable of some sort. The empty context is well formed.
+well formed if each entry is a scoped `Sort`, a `Var(j)` referring in that
+prefix to a variable of some sort, or an `Arrow` as defined below. The empty
+context is well formed.
 
 - **Domains.** `check_domain` admits `Sort u` or `#j` when `type_universe`
   finds a sort by lookup. Inference gives `Sort u : Sort (succ u)`.
   Neither a proof variable nor a lambda is a type here.
+- **Proposition arrows.** As a domain or type argument, a product of two
+  variables is supported when the first has type `Prop` and the second has
+  type `Prop` after adding a proof of the first. Thus the product has sort
+  `Prop`, and the second cannot be that proof. Store `Arrow(i,j)` with both
+  indices relative to the outer context, removing the proof binder from the
+  second. Lift both on lookup. As a result type, expand the arrow into the
+  reversed vector `[Var(j + 1), Var(i)]`.
 - **Propositions.** In `check_prop`, a variable is a proposition
   precisely when lookup gives `Prop`. A product `∀ x : A, B` is a proposition
   when `A` is an admitted domain and `B` is a proposition after adding `A`
@@ -133,16 +197,19 @@ prefix to a variable of some sort. The empty context is well formed.
   is relative to the binders outside it. A singleton has no function domain.
 - **Application.** Infer `f : ∀ x : A, B` and `a : A` in the same context.
   `apply` in `src/context.rs` requires a nonempty codomain and compares the
-  entire argument type with `[A]` before substituting. Return `B[a/x]` by
-  truncating the updated vector to the length returned on success. For a
-  `Sort` domain the argument must be a type variable `#k` of that same sort.
-  For a `Var(j)` domain it can be a term: no type in this fragment can
+  entire argument type with `[A]` (expanded for an arrow) before substituting.
+  Truncate to the returned length and expand any arrow result. For a `Sort`
+  domain the argument must be a type variable `#k` of that same sort or a
+  checked proposition arrow for `Sort 0`. For other domains it can be a term:
+  no type in this fragment can
   mention that term, but removing the binder still changes indices.
 
 At depth `d` under the removed binder (zero at the next domain), sorts
 and indices below `d` are unchanged. Indices above `d` decrease by one.
 An index equal to `d` denotes the removed variable: replace it with `k + d`
-to avoid capture. Fail if this needs a missing variable, a proof as a type,
+to avoid capture, lifting both endpoints for an arrow replacement. Decline
+arrow replacements into vectors already containing arrows. Fail if this
+needs a missing variable, a proof as a type,
 or an overflowing index. A failed substitution discards the whole inference.
 
 `check_simple` requires structural equality of the two complete vectors,
@@ -190,11 +257,11 @@ Each theorem starts at the empty prefix. Slot `p` represents the unique
 parent `rows[..p]` **only** because the walk reached it through `p` exact
 matches or validated extensions. All domains at that slot collide. The
 stored entry is itself the complete domain key: `Sort(0)` or `Var(j)`.
-Only `check_domain` success at the end of the chain can append a row. No
+Only `check_simple_domain` success at the end of the chain can append a row. No
 replacement is allowed. A different key, ineligible domain or full chain
 on extension copies just the matched rows into local storage. This domain
 and all remaining binders then use ordinary validation, never rejoining
-at an equal depth. The cache reserves at most 1,024 rows (16 KiB on x86-64)
+at an equal depth. The cache reserves at most 1,024 rows (24 KiB on x86-64)
 plus the vector header and limit; this does not bound local checking memory.
 
 The historical cache also copied the prefix at the end of every successful
@@ -203,7 +270,9 @@ neither lookup mutates the context. Check the goal is a proposition first,
 then infer the proof variable with lifting and compare the two singleton
 types directly. This avoids replay and allocating two result vectors, not
 either judgment. All other tails still use `check_prop` then `infer` on
-private storage. No theorem verdict or proof suffix is cached.
+private storage. Product domains always fall back, so no `Arrow` is stored.
+Constant tails still use the checked declaration map and the caller's scope.
+No theorem verdict or proof suffix is cached.
 
 `paired_binders_match_separate_walks` compares enabled, disabled and separate
 walks, including exact errors. `prefix_cache_*` tests exercise collisions,
@@ -245,7 +314,7 @@ LEAN-50 AC-1: With a read-only default rustup home, setup and proofs use
 Test: `bash scripts/test-kani-setup.sh`
 
 `scripts/check-proof.sh` checks the Kani version and runs harnesses sequentially with
-`kani` on inductive arity, context, level atoms and the recursive-field
+`kani` on inductive arity, context, level atoms, universe bindings and the recursive-field
 example, and with `cargo kani` on the library (4 GiB virtual memory per
 process, GNU `timeout` at 120 s per harness).
 The [function eta](eta.md) and [structure eta](structure-eta.md)
@@ -253,10 +322,12 @@ harnesses exercise test/Kani-only modules; the recursive
 field checks (`only_uniform_direct_fields`, `recursive_calls_in_field_order`)
 exercise `examples/recursive/field.rs`, not release dispatch.
 Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
-failed checks and four satisfied covers per context and prefix harness,
-three each for `guarded_level_rules` and `complete_signature`, and two each
+failed checks and four satisfied covers for lookup and each prefix harness,
+five for application, three each for `guarded_level_rules`,
+`exact_simultaneous_bindings` and `complete_signature`, and two each
 for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
 The five [scoped product harnesses](products.md) have fifteen covers in total.
+The three [structure harnesses](structures.md) have six covers.
 The two function eta harnesses have seven covers, the three structure eta
 harnesses have nine, and the two recursive-field harnesses have three.
 The two [export profile harnesses](export31.md) have five.
@@ -270,6 +341,7 @@ every 64-bit `usize` index `i`, with unrestricted `usize` payloads:
 - If `i ≥ n`, the result is `None`, including when `i + 1` would overflow.
 - Otherwise select entry `n - 1 - i`. For `Sort(s)` return `Some(Sort(s))`.
   For `Var(j)` return `Some(Var(j + i + 1))` if representable, else `None`.
+  For `Arrow` apply that lift to both indices or fail on either overflow.
 
 The specification subtracts in a different order from the implementation
 and computes the expected sum in `u128`, then converts back. The sole input
@@ -282,16 +354,25 @@ regression (stored `Var(0)` instead of `Var(1)` immediately after introduction).
 ### `application_and_substitution`
 
 For all function type lengths `0..=5`, argument type lengths `0..=2` and
-optional variable indices, including arbitrary `BinderType` entries and
+optional replacements, including arbitrary `BinderType` entries and
 all 64-bit payloads, `apply` returns `None` for a missing domain or codomain,
-a non-singleton or mismatched argument type, or a substitution failure as
+a mismatched argument vector, or a substitution failure as
 defined above. Otherwise it returns the old length minus one, and every
 component of that prefix equals the specified substitution. The harness
 checks positions from the result outward, computing depth from position
 and checking the lifted sum in `u128`. It uses unwind bound 6. Covers
 witness mismatch, overflow, simultaneous lifting under at least two binders
-with lowering and preservation, and lowering for a non-variable proof.
+with lowering and preservation, lowering for a non-variable proof and
+successful substitution of an arrow below a binder.
 Neither harness's length bounds are imposed by the executable.
+
+### `exact_simultaneous_bindings`
+
+For all formal and actual counts through four and symbolic `u32` names and
+payloads, the production `bindings` iterator exists exactly for equal lengths
+and emits each original pair in position order and nothing more. Covers
+include both arity errors and a swap. This checks positional pairing, not
+normalization of arguments, map insertion, environment lookup or restoration.
 
 ### `wide_parameter_rules`
 
@@ -320,7 +401,7 @@ For arbitrary rows of length 1–8, any occupied slot and two independently
 chosen eligible domains (including arbitrary `usize` indices), run production
 `PrefixCache::step` first at the end of the parent prefix, then on the
 occupied slot after storing the validated result. An invalid first domain
-cannot append. A probe hits exactly when fresh `check_domain` in the same
+cannot append. A probe hits exactly when fresh `check_simple_domain` in the same
 prefix succeeds with that entry; otherwise it falls back. The sort callback
 asserts literal zero and returns zero, modeling only that branch of `Scope::sort`.
 Covers witness invalid insertion, collision, zero and a depth-eight variable hit.
@@ -349,19 +430,18 @@ sufficient memory. No consistency, resource bound or full Lean result follows.
 Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
 mutual groups, axioms, unsafe or partial definitions, opaque declarations,
-quotients, inductives, recursors, constants, lets, projections,
+quotients, inductives and recursors outside the one-field fragment, type aliases, lets, projections,
 literals and expression metadata. Outside the scoped product fragment the
-checker also declines applications in types, products as theorem terms and
+checker also declines applications in types, general products as theorem terms and
 computed types as `Sort` arguments. Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the
 tables so far, including nested inductive declarations and recursor rules.
 See [inductive structure and its bounded telescope proof](inductives.md) for
-additional checks on the decline path; no group is registered or accepted.
+the common checks that precede the separate semantic judgment.
 `bad_references` mutates these fields independently. A decline does not imply
 that non-reference fields, group semantics or typing were validated. Unknown
 record shapes in 3.2.0 are malformed; out-of-profile 3.1.0 tags decline.
-There is no support
-yet for global dependencies, general term substitution, reduction or general
+There is no support yet for general term substitution, reduction or general
 definitional equality.
 The [typed function eta step](eta.md) is a tested prerequisite, not a
 release conversion path.
@@ -410,7 +490,7 @@ The 420 level stops moved to expressions (357), declarations (62) and an
 axiom (1). Of the 414 expression stops, 411 were `const` (212 valid, 199
 invalid) and 3 were `letE`. Separately, full Mathlib still declined: prefix
 checks moved the first blocker from a universe parameter on line 4 to the
-constant `Zero.{u}` on line 12, before the first inductive on line 81.
+constant `Zero.{u}` on line 12, before Zero on line 43 and Add on line 81.
 This is prerequisite progress, not a new completed proof.
 
 ## Release stdin: dependent application

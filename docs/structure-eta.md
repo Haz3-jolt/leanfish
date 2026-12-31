@@ -1,10 +1,10 @@
 # Constructor eta: isolated conversion step
 
-`src/kernel/structure_eta.rs` is compiled only for tests and Kani. At base
-`e795b0b76a86`, `term::Expr` cannot represent constants or projections, the
-decoder declines inductive semantics, and theorem and definition checking do
-not offer general typed conversion. Neither decoder dispatch nor acceptance
-changes here.
+`src/kernel/structure_eta.rs` is compiled only for tests and Kani. Base
+`f95da56cb891` decodes constants and checks [one-field structures](structures.md),
+but `term::Expr` cannot represent projections and theorem and definition
+checking do not offer general typed conversion. Neither decoder dispatch nor
+acceptance changes here.
 
 ## Rule and handoff
 
@@ -20,10 +20,11 @@ corresponding projection. No syntactic projection match is required. Only
 The `StructureConversion` contract is an assumption, not a way to derive
 metadata from input flags. Before activation:
 
-- LEAN-12 must supply the shared checked declaration prefix and canonical names.
+- Use LEAN-12's shared checked declaration prefix and canonical names.
   Both sides' level keys must come from the same universe normalization scope.
-- LEAN-15 must provide checked constructor ownership, telescope, group shape
-  and eligibility. `instance` returns `Some` only with this evidence. Counts,
+- Adapt LEAN-15's checked groups to supply constructor ownership, telescope,
+  group shape and eligibility, not just the structure recursor's field arity.
+  `instance` returns `Some` only with this evidence. Counts,
   `hasEta`, or a successful structural parse alone cannot supply it.
 - LEAN-19 must adapt `field(instance, receiver, index)` to substitute parameters
   and earlier projections into the ordered field domains. Return the type and
@@ -61,20 +62,21 @@ also terminates without eta success. These are corresponding typed examples,
 not end-to-end checking of Lean exports by the isolated step.
 
 Local results from `leanchecker --from-export` (4.38.0-rc1) and locked release
-stdin, with a 30-second timeout per run. Every decline is exit 2,
-`unsupported: expression`, at the first `const` shown (expression index).
+stdin, with a 30-second timeout per run. Every decline is exit 2 at an
+inductive group, before eta comparison. Record numbers are one-based, from
+`bash scripts/check-structures.sh --frontier "$export" "$binary"`.
 
 | Export | Lean | First release blocker |
 | --- | --- | --- |
-| Generated `rebuild` | accept | `Parcel` (3) |
-| `good/tutorial/111_structEta.ndjson` | accept | `Prod` (6) |
-| `bad/tutorial/112_indexedStructEta.ndjson` | type mismatch | `Bool` (1) |
-| `bad/bugs/eta-ctor-alias.ndjson` | type mismatch | `Bool` (1) |
-| `good/renovation/136_etaCtor.ndjson` | accept | `True` (1) |
+| Generated `rebuild` | accept | `Eq` (91), structure shape after `Parcel` (43) |
+| `good/tutorial/111_structEta.ndjson` | accept | `Prod` (64), structure shape |
+| `bad/tutorial/112_indexedStructEta.ndjson` | type mismatch | `Bool` (35), group size |
+| `bad/bugs/eta-ctor-alias.ndjson` | type mismatch | `Bool` (35), group size |
+| `good/renovation/136_etaCtor.ndjson` | accept | `True` (24), structure shape |
 
 Local `python3 scripts/check-arena.py "$archive" "$base" "$head"` against
-`e795b0b76a86` preserved all 493 public outcomes: 28 accepted, 19 rejected,
-446 unsupported. No wrong or lost decisions, errors, earlier-blocker movement,
+`f95da56cb891` preserved all 493 public outcomes: 32 accepted, 42 rejected,
+419 unsupported. No wrong or lost decisions, errors, earlier-blocker movement,
 new fully checked exports or new checked declarations. This is **not** an
 independent integrated replay. Require fresh paired public and full Mathlib
 results against the current base on the published head, CI and independent
