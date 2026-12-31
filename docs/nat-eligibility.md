@@ -4,7 +4,8 @@
 sufficient condition for three direct `Nat.rec` schemas. It does not implement
 conversion, evaluate literals or compute an arithmetic result. The only
 adapters are fixtures under `cfg(test)` and `cfg(kani)`. In particular,
-`check_stream`'s set of declaration names cannot construct a `CheckedDeclView`.
+`check_records` publishes signatures, not the checked definition bodies and
+Nat and Bool recursor evidence needed to construct a `CheckedDeclView`.
 Do not use `Inductive::check_structure` as proof of recursor semantics.
 
 ## Contract and assumptions
@@ -97,24 +98,28 @@ and 35 tokens). Separate Rust tests change each operation and Nat dependency
 token in turn. These are not proofs of arbitrary input decoding, provider
 invariants, native arithmetic correctness or end-to-end consistency.
 
-### Local cb9adefe replay, R-292
+### Local cb9adefe replay, R-710
 
 The identical bytes went to `leanchecker --from-export /dev/stdin` and the
-locked release binary. The script also checks the prefixes immediately before
-and through the first constant. All four release runs stop there with
-`unsupported: expression`, **before eligibility**.
+locked release binary. Constants now decode. A definition using undeclared
+`Nat.add` fails lookup as `invalid: unknown constant`. For the fresh Lean
+controls the first unsupported group is `Nat` at line 51 (`group size`).
+The script checks prefixes immediately before and through the first inductive
+group and the entire stream. All four frozen inputs stop **before eligibility**.
 
-| `bad/bad-prelude` input | Pinned Lean default kernel | First constant line |
-| --- | --- | ---: |
-| nat-add-native | accepts | 9 |
-| forged-nat-mul-false | accepts | 20 |
-| nat-lor-sampled | accepts | 9 |
-| forged-bool-swapped-beq-false | rejects `bad_bool_eq` | 20 |
+| `bad/bad-prelude` input | Pinned Lean default kernel | First unsupported group (line, reason) |
+| --- | --- | --- |
+| nat-add-native | accepts | `False` (17, group size) |
+| forged-nat-mul-false | accepts | `Eq` (58, structure shape) |
+| nat-lor-sampled | accepts | `False` (17, group size) |
+| forged-bool-swapped-beq-false | rejects `bad_bool_eq` | `Eq` (58, structure shape) |
 
-Local base `e795b0b76a86e5c01349cb16c65ff8b1dc1d6fcd` versus this worktree:
-493 unchanged outcomes (28 good accepted, 15 bad invalid, 4 bad malformed,
-446 unsupported), no wrong or lost decisions, crashes or timeouts. The 28
-complete accepted streams contain 28 definitions. **Zero additional fully
+Local base `f95da56cb891e13eedb0128c895e811a95b1e4a8` versus this worktree:
+493 unchanged outcomes (32 good accepted, 42 bad rejected, 419 unsupported),
+no wrong or lost decisions, crashes or timeouts. The complete accepted streams
+contain 30 definitions, two theorems and one structure group (type, constructor
+and recursor). The dominant stops are `structure shape` (238, including 122
+`Eq`) and `group size` (146, including 46 `Nat` and 17 `Bool`). **Zero additional fully
 checked declarations, zero additional complete verdicts, zero changed stops.**
 This is not an independent integrated result. Keep CI and review, and require
 lean-ops paired public and full Mathlib reports on the exact refreshed base

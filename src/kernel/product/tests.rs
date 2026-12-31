@@ -40,9 +40,10 @@ fn definition_mode_still_checks_the_entire_type() {
         ty,
         value,
     };
-    check(&arena, &declaration, false).unwrap();
+    let declarations = Declarations::new();
+    check(&arena, &declaration, &declarations, false).unwrap();
     assert_eq!(
-        check(&arena, &declaration, true),
+        check(&arena, &declaration, &declarations, true),
         Err(Invalid("expected a proposition"))
     );
     declaration.ty = arena
@@ -55,7 +56,20 @@ fn definition_mode_still_checks_the_entire_type() {
         )
         .unwrap();
     assert_eq!(
-        check(&arena, &declaration, false),
+        check(&arena, &declaration, &declarations, false),
         Err(Invalid("product type mismatch"))
+    );
+    declaration.value = arena
+        .push(
+            6,
+            Expr::Const {
+                name: NameId(2),
+                levels: Box::new([]),
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        check(&arena, &declaration, &declarations, false),
+        Err(Invalid("unknown constant"))
     );
 }

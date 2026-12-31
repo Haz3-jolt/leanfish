@@ -201,10 +201,13 @@ fn production_gate_requires_checked_evidence() {
         r#"{"in":1,"str":{"pre":0,"str":"Nat"}}"#,
         r#"{"in":2,"str":{"pre":1,"str":"add"}}"#,
         r#"{"const":{"name":2,"us":[]},"ie":0}"#,
+        r#"{"in":3,"str":{"pre":0,"str":"probe"}}"#,
+        r#"{"ie":1,"sort":0}"#,
+        r#"{"def":{"all":[3],"levelParams":[],"name":3,"type":1,"value":0,"safety":"safe","hints":"opaque"}}"#,
     ]
     .join("\n");
-    assert!(matches!(
+    assert_eq!(
         crate::check_export(export.as_bytes()),
-        Err(CheckError::Unsupported(_))
-    ));
+        Err(CheckError::Invalid("unknown constant"))
+    );
 }
