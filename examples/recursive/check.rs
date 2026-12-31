@@ -1,20 +1,11 @@
 use super::equation::{Argument, CheckedBranch, Shape, SuppliedRule, TermView, check_rule};
-use super::field::{Field, Head, classify, de_bruijn, fold_recursive};
+use super::field::{Field, Head, classify, de_bruijn};
 use super::input::{Node, Tables, array, index, keys};
+use super::schema::{Constructor, Family, Term};
 use super::{Invalid, Result, Unsupported};
 use Term::{Const, Sort, Var};
 use serde_json::{Value, json};
 use std::collections::HashSet;
-
-#[derive(Clone)]
-pub enum Term {
-    Sort(usize),
-    Var(usize),
-    Const(usize, Vec<usize>),
-    App(Box<Term>, Box<Term>),
-    Pi(Box<Term>, Box<Term>),
-    Lam(Box<Term>, Box<Term>),
-}
 
 impl TermView for Tables {
     type Domain = Term;
@@ -45,26 +36,6 @@ impl SuppliedRule {
 }
 
 impl Term {
-    pub(crate) fn app(self, arg: Self) -> Self {
-        Self::App(Box::new(self), Box::new(arg))
-    }
-
-    fn apply(self, slots: std::ops::Range<usize>) -> Self {
-        slots.fold(self, |term, slot| term.app(Var(slot)))
-    }
-
-    pub(crate) fn pi(self, domains: &[Self]) -> Self {
-        domains.iter().rev().fold(self, |body, domain| {
-            Self::Pi(Box::new(domain.clone()), Box::new(body))
-        })
-    }
-
-    fn lam(self, domains: &[Self]) -> Self {
-        domains.iter().rev().fold(self, |body, domain| {
-            Self::Lam(Box::new(domain.clone()), Box::new(body))
-        })
-    }
-
     pub(crate) fn matches(&self, nodes: &[Node], id: usize, depth: usize) -> bool {
         match (self, &nodes[id]) {
             (Sort(level), Node::Sort(actual)) => level == actual,
@@ -90,39 +61,11 @@ impl Term {
     }
 }
 
-struct Constructor {
-    name: usize,
-    fields: Vec<Field>,
-}
-
-pub struct Family {
-    name: usize,
-    rec: usize,
-    universes: Vec<usize>,
-    levels: Vec<usize>,
-    parameters: Vec<Term>,
-    constructors: Vec<Constructor>,
-}
-
 impl Family {
     pub fn names(&self) -> impl Iterator<Item = usize> {
         [self.name, self.rec]
             .into_iter()
             .chain(self.constructors.iter().map(|ctor| ctor.name))
-    }
-
-    fn applied(&self, name: usize) -> Term {
-        Const(name, self.levels.clone()).apply(0..self.parameters.len())
-    }
-
-    fn fields(&self, ctor: &Constructor) -> Vec<Term> {
-        ctor.fields
-            .iter()
-            .map(|field| match *field {
-                Field::Recursive => self.applied(self.name),
-                Field::Parameter(slot) => Var(slot),
-            })
-            .collect()
     }
 
     fn constructor(&self, tables: &Tables, name: usize, value: &Value) -> Result<Constructor> {
@@ -183,27 +126,8 @@ impl Family {
             return Err(Invalid("elimination universe not fresh"));
         }
         let level = tables.level(json!({"param":fresh}))?;
-        let mut prefix = self.parameters.clone();
-        let motive = prefix.len();
-        prefix.push(Sort(level).pi(&[self.applied(self.name)]));
-        for ctor in &self.constructors {
-            let start = prefix.len();
-            let minor =
-                fold_recursive(&ctor.fields, start, self.fields(ctor), |mut minor, slot| {
-                    minor.push(Var(motive).app(Var(slot)));
-                    minor
-                });
-            let constructed = self
-                .applied(ctor.name)
-                .apply(start..start + ctor.fields.len());
-            prefix.push(Var(motive).app(constructed).pi(&minor));
-        }
-        let major = prefix.len();
-        Var(motive)
-            .app(Var(major))
-            .pi(&[self.applied(self.name)])
-            .pi(&prefix)
-            .check(tables, &rec["type"], "eliminator type")?;
+        let (ty, prefix) = self.eliminator_type(level);
+        ty.check(tables, &rec["type"], "eliminator type")?;
         let mut levels = vec![level];
         levels.extend(&self.levels);
         let mut rules = Vec::new();
@@ -222,7 +146,7 @@ impl Family {
             let branch = CheckedBranch {
                 constructor: ctor.name,
                 prefix: &prefix,
-                minor: motive + 1 + position,
+                minor: self.parameters.len() + 1 + position,
                 fields: &fields,
             };
             let rule = &rec["rules"][position];
@@ -233,7 +157,7 @@ impl Family {
         expected_params.extend(&self.universes);
         let expected = json!({
             "name": self.rec, "all": [self.name], "levelParams": expected_params,
-            "numParams": motive, "numIndices": 0, "numMotives": 1, "numMinors": self.constructors.len(),
+            "numParams": self.parameters.len(), "numIndices": 0, "numMotives": 1, "numMinors": self.constructors.len(),
             "isUnsafe": false, "k": false, "rules": rules, "type": rec["type"]
         });
         if *rec != expected {

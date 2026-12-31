@@ -18,11 +18,11 @@ grep -E 'BadRecursorRules.lean:12:[0-9]+: error: fail to show termination' "$wor
 cargo build --release --locked
 cargo build --release --locked --example recursive
 release=${CARGO_TARGET_DIR:-target}/release
-decline() {
+check_release() {
     local code=0
     "$release/leanfish" <"$1" >"$work/out" 2>"$work/err" || code=$?
     printf '%s: leanfish exit %s, %s\n' "${1##*/}" "$code" "$(cat "$work/err")"
-    [[ $code == 2 && ! -s $work/out && $(cat "$work/err") == 'unsupported: expression' ]]
+    [[ $code == "$2" && ! -s $work/out && $(cat "$work/err") == "$3" ]]
 }
 
 for name in Token Flag Fork West; do
@@ -30,7 +30,11 @@ for name in Token Flag Fork West; do
     "$tools/leanexport" RecursorRules -- "$name" >"$input"
     cmp "tests/fixtures/rule-$name.ndjson" "$input"
     "$tools/leanchecker" --from-export "$input"
-    decline "$input"
+    case $name in
+        Token) check_release "$input" 2 'unsupported: structure shape' ;;
+        Fork) check_release "$input" 0 '' ;;
+        Flag|West) check_release "$input" 2 'unsupported: group size' ;;
+    esac
 done
 "$release/examples/recursive" <"$work/Fork.ndjson"
 LEANFISH_RULE_LEANCHECKER="$tools/leanchecker" cargo test --release --locked --test recursor_rules
@@ -42,5 +46,9 @@ for name in unit-rec-rule rec-rule-wrong-arg rec-rule-ill-founded nested-rec-rul
     "$tools/leanchecker" --from-export "$input" >"$work/reference" || status=$?
     [[ $status == 1 ]]
     grep '^Lean default kernel rejects the solution: while replaying declaration' "$work/reference"
-    decline "$input"
+    if [[ $name == unit-rec-rule ]]; then
+        check_release "$input" 2 'unsupported: structure shape'
+    else
+        check_release "$input" 2 'unsupported: group size'
+    fi
 done

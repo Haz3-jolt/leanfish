@@ -2,9 +2,9 @@
 mod recursive;
 
 use leanfish::CheckError::{self, Invalid, Malformed, Unsupported};
-use recursive::check::Term::{Const, Sort, Var};
 use recursive::equation::{Argument, CheckedBranch, SuppliedRule, check_rule};
 use recursive::input::{Node, Record, Tables, array};
+use recursive::schema::Term::{Const, Sort, Var};
 use serde_json::{Value, json};
 use std::io::Write;
 use std::process::{Command, Stdio};
@@ -192,6 +192,10 @@ fn wrong_field_argument() {
 
 fn rejects(changes: &[(usize, &str, usize)]) {
     let input = edit(FORK, changes);
+    assert_eq!(
+        leanfish::check_export(input.as_bytes()),
+        Err(Invalid("recursive computation rule"))
+    );
     reject(&input, recursive::validate(input.as_bytes()).map(|_| ()));
 }
 
@@ -319,16 +323,16 @@ fn unresolved_prerequisites() {
 
 #[test]
 fn authorization_boundary() {
-    for input in [
-        TOKEN,
-        FLAG,
-        FORK,
-        WEST,
-        &edit(TOKEN, &[(12, "/lam/body", 5)]),
+    assert_eq!(leanfish::check_export(FORK.as_bytes()), Ok(()));
+    for (input, reason) in [
+        (TOKEN, "structure shape"),
+        (FLAG, "group size"),
+        (WEST, "group size"),
+        (&edit(TOKEN, &[(12, "/lam/body", 5)]), "structure shape"),
     ] {
-        assert!(matches!(
+        assert_eq!(
             leanfish::check_export(input.as_bytes()),
-            Err(Unsupported(_))
-        ));
+            Err(Unsupported(reason))
+        );
     }
 }

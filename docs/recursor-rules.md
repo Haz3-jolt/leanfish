@@ -3,8 +3,11 @@
 `src/export/inductive/equation.rs` checks one supplied rule, not a declaration.
 Its executable caller is `Family::check_eliminator` in the [direct recursion
 probe](recursive.md). The production library includes this module only for
-Kani. There is no registration, reduction, environment or change to release
-acceptance here.
+Kani. The probe and the release direct-recursion validator share
+`Family::eliminator_type`, which derives the type and ordered binder prefix.
+Release still builds and compares its own expected RHS terms in
+`src/export/recursive.rs` before publication. The isolated matcher neither
+authorizes declarations nor changes reduction or release acceptance.
 
 ## Contract
 
@@ -43,8 +46,8 @@ compare the eliminator signatures. They do not validate arbitrary groups.
 
 ## Implementation proofs
 
-Run `bash scripts/check-proof.sh` with Kani 0.69.0. All 12 harnesses passed
-locally in R-287. The two new harnesses invoke `check_rule` and compare both
+Run `bash scripts/check-proof.sh` with Kani 0.69.0. The two equation
+harnesses invoke `check_rule` and compare both
 success and failure against independent explicit relations:
 
 - `equation_binder_slots` (unwind 7): three prefix binders, one plain field,
@@ -83,30 +86,38 @@ RHS variants as invalid recursors, agreeing with the isolated matcher.
 These include `Token.issue` instead of the minor, a call on that same
 nullary constructor, `true` instead of the Bool field, swapped `Fork` fields
 and calls, and `West.rec` instead of `East.rec` for `West.link`. The Lean
-comparison is test-only and occurs after checking the Rust result. All four
-valid exports still exit 2 on the locked release executable.
+comparison is test-only and occurs after checking the Rust result.
+
+The locked release executable accepts `Fork` through the existing direct
+schema. `check_export` rejects all 12 `Fork` mutations at `recursive computation
+rule`. The other three valid exports exit 2: `Token` has no parameter or field
+(`structure shape`), `Flag` first needs the two-constructor nonrecursive `Bool`
+and `West` needs a mutual group (both `group size`).
 
 The script also streams unmodified `cb9adefe` `bad/bugs` files from the VM
 archive to locked release `leanfish` and replays them separately with Lean:
 
 | File stem | Lean rejection while replaying | First release stop |
 | --- | --- | --- |
-| `unit-rec-rule` | `badR` | line 7, `const` |
-| `rec-rule-wrong-arg` | `bad` | line 9, `const` |
-| `rec-rule-ill-founded` | `boom` | line 9, `const` |
-| `nested-rec-rule-nfields` | `bad` | line 9, `const` |
+| `unit-rec-rule` | `badR` | line 26, `PUnit`: `unsupported: structure shape` |
+| `rec-rule-wrong-arg` | `bad` | line 17, `False`: `unsupported: group size` |
+| `rec-rule-ill-founded` | `boom` | line 17, `False`: `unsupported: group size` |
+| `nested-rec-rule-nfields` | `bad` | line 17, `False`: `unsupported: group size` |
 
-All four stops are `unsupported: expression` (2), expression index 1. None
-reaches the group. `Decoder::next_record` also declines inductive semantics
-after structural checks. Production wiring needs checked constant terms and
-verified single or mutual branch layouts (LEAN-15/18 and LEAN-37/40; handoff
-P-1203). Nested and indexed calls need additional metadata and are not handled.
+All four exit 2 at the first inductive group, not at constant decoding.
+`Inductive::check_semantics` requires one constructor, one parameter and one
+field on its nonrecursive structure path. `PUnit` has no parameters or fields;
+`False` has no constructors. None of these declines verifies a forged RHS.
+Beyond the direct schema, production needs verified branch layouts for the
+missing single and mutual families (LEAN-15/18 and LEAN-37/40; handoff P-1203).
+Nested and indexed calls need additional metadata and are not handled.
 
-Local `scripts/check-arena.py` replay, `e795b0b76a86e5c01349cb16c65ff8b1dc1d6fcd`
-versus the R-287 working tree: all 493 outcomes unchanged. Both fully checked
-28 valid files (28 definitions), rejected 19 bad files (15 invalid, 4 malformed)
-and declined 230 good and 216 bad files. No wrong decisions, losses, crashes,
-timeouts or other errors. **Zero new fully checked files or declarations.**
+Local `scripts/check-arena.py` replay, `dfda29fef86cda9d0dbb0bf8c4755e3fc09623de`
+versus the R-766 merge: all 493 outcomes unchanged. Both accepted 33 valid
+files, rejected 44 bad files (21 invalid, 23 malformed) and declined 225 good
+and 191 bad files. No wrong decisions, losses, crashes, timeouts or other
+errors. **Zero new fully checked files or verified declarations.** First-stop
+lines are not counts of parsed records or verified declarations.
 This is not independent measurement. Factory publication, paired public and
 full Mathlib replay on the exact integrated head and refreshed base, CI and
 independent review remain pending. Repeat the pair if either revision changes.
