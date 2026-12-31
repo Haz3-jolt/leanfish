@@ -17,16 +17,16 @@ well typed but `keepLeft P Prop` supplies a `Type` where `Prop` is required.
 
 Only success returns a `Signature` to the stream loop. It contains the name,
 parameters and type; `definition` is `None` for opaque declarations, theorems
-and structure members, `Some(value)` for ordinary definitions even with hint
-`opaque`. Only a checked structure recursor carries an elimination descriptor.
+and inductive members, `Some(value)` for ordinary definitions even with hint
+`opaque`. Only a checked structure recursor supports elimination here.
 The raw opaque value remains syntax in the arena, not a body available by constant
 lookup. The base has no production delta reduction. Future unfolding must use
 this projection, not recover bodies from syntax.
 
-After exact arity and scope checks, a constant whose signature is a sort,
-with no parameters, exposed definition or recursor, denotes a rigid type.
-Theorems must prove propositions and the supported structure members have
-product signatures, so neither can meet the sort-signature condition.
+After exact arity and scope checks, only a monomorphic opaque declaration
+whose signature is a sort denotes a rigid type. `Signature::is_opaque` comes
+from the checked judgment, not from the absence of a body: a direct recursive
+family such as `Tally : Type` also has no body, but its use as a type still declines.
 `Rigid` compares canonical names and is unchanged under lifting and substitution.
 Thus `Hidden → Hidden` differs from `Hidden → Prop` even after
 `opaque Hidden : Type := Prop`. Distinct opaque names with identical values
@@ -81,14 +81,16 @@ extract with `tar -xOzf "$archive" "$member" > target/case.ndjson`, then run
 | --- | --- | --- |
 | `bad/tutorial/014_selfProof.ndjson` | unknown constant `selfProof` | 1, invalid: unknown constant (theorem, not opaque) |
 | `bad/other/opaque-unread-arg.ndjson` | type mismatch in `bad`, `o 1 2` vs `o 1 3` | 2, unsupported: structure shape (`Eq`, line 60) |
-| `bad/other/opaque-unread-arg-def.ndjson` | type mismatch in `bad_def`, `f x y` vs `f x z` | 2, unsupported: group size (`Nat`, line 51) |
+| `bad/other/opaque-unread-arg-def.ndjson` | type mismatch in `bad_def`, `f x y` vs `f x z` | 2, unsupported: structure shape (`Eq`, line 101) |
 
 Both unread cases compare well-typed applications with different arguments;
-neither reaches the opaque declaration in leanfish. The local `scripts/check-arena.py`
-comparison against `f95da56cb891e13eedb0128c895e811a95b1e4a8` is unchanged:
-32/258 valid accepted, 42/235 invalid rejected, 419 declined. Both binaries
-accept `good/renovation/066_PBox.ndjson`. Zero gains, losses, wrong decisions
-or errors on these 493 inputs. This is internal rule
+neither reaches the opaque declaration in leanfish. In the second case the
+prefix through line 100, including `Nat`, now checks. The local `scripts/check-arena.py`
+comparison against `dfda29fef86cda9d0dbb0bf8c4755e3fc09623de` is unchanged:
+33/258 valid accepted, 44/235 invalid inputs rejected (21 invalid, 23 malformed),
+416 declined. Both binaries accept `044_natDef` and reject `116_reflOccLeft`
+and `117_reflOccInIndex` for inconsistent recursor parameters. Zero gains,
+losses, wrong decisions or errors on these 493 inputs. This is internal rule
 progress, not an independent result. Nine omitted cases are unmeasured.
 Require separate revision-pinned operator comparisons on the published integrated
 revision for cb9adefe and full Mathlib, plus CI and independent review.

@@ -1,4 +1,4 @@
-use super::{Arena, DeclRefs, Decoder, Expr, ExprId, Inductive, Level, LevelId, NameId, Object};
+use super::{Arena, Decoder, Expr, ExprId, Inductive, Level, LevelId, NameId, Object};
 use crate::CheckError::{self, Invalid, Unsupported};
 use crate::Declarations;
 use crate::term::{Recursor, Signature, StructureRecursor};
@@ -41,13 +41,17 @@ fn project(arena: &Arena, id: ExprId) -> Option<Node<NameId, ExprId>> {
 
 impl Inductive {
     pub(super) fn check_semantics(
-        &self,
+        self,
         decoder: &Decoder<impl BufRead>,
         arena: &Arena,
     ) -> Result<CheckedGroup, CheckError> {
-        let ([Object(owner)], [Object(ctor)], [Object(rec)]) =
-            (&*self.types, &*self.ctors, &*self.recs)
-        else {
+        let ([Object(owner)], [Object(rec)]) = (&*self.types, &*self.recs) else {
+            return Err(Unsupported("group size"));
+        };
+        if owner.is_rec && self.ctors.len() > 1 {
+            return self.check_recursive(decoder, arena);
+        }
+        let [Object(ctor)] = &*self.ctors else {
             return Err(Unsupported("group size"));
         };
         if owner.num_params != 1 || owner.num_indices != 0 || ctor.num_fields != 1 {
@@ -67,22 +71,9 @@ impl Inductive {
         let [Object(rule)] = &*rec.rules else {
             return Err(Unsupported("rule count"));
         };
-        let signature = |decl: &DeclRefs| -> Result<_, CheckError> {
-            Ok(Signature {
-                name: decoder.name(decl.name)?,
-                params: decl
-                    .level_params
-                    .iter()
-                    .map(|&id| decoder.name(id))
-                    .collect::<Result<_, _>>()?,
-                ty: arena.resolve(decl.r#type)?,
-                definition: None,
-                recursor: None,
-            })
-        };
-        let family = signature(&owner.decl)?;
-        let constructor = signature(&ctor.decl)?;
-        let mut recursor = signature(&rec.decl)?;
+        let family = decoder.signature(arena, &owner.decl)?;
+        let constructor = decoder.signature(arena, &ctor.decl)?;
+        let mut recursor = decoder.signature(arena, &rec.decl)?;
         let universe = match family.params.as_slice() {
             [] => None,
             [level] => Some(*level),
@@ -148,6 +139,7 @@ mod tests {
             params: Vec::new(),
             ty: Arena::default().push(0, Expr::Sort(LevelId::ZERO)).unwrap(),
             definition: None,
+            is_opaque: false,
             recursor: None,
         }
     }

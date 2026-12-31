@@ -1,0 +1,154 @@
+use super::{append, binder, verdict};
+use serde_json::{Value, json};
+
+const EXPORT: &str = include_str!("../fixtures/recursive.ndjson");
+
+fn unary() -> &'static str {
+    EXPORT.split_once("{\"in\":12,").unwrap().0
+}
+
+fn unary_group() -> (&'static str, Value) {
+    let record = unary().lines().last().unwrap();
+    let prefix = &unary()[..unary().len() - record.len() - 1];
+    (prefix, serde_json::from_str(record).unwrap())
+}
+
+fn families() -> String {
+    EXPORT
+        .lines()
+        .filter(|line| !line.starts_with("{\"def\":"))
+        .map(|line| format!("{line}\n"))
+        .collect()
+}
+
+fn edit(input: &str, before: &str, after: &str, category: &str) {
+    assert!(input.contains(before));
+    verdict(&input.replacen(before, after, 1), category);
+}
+
+#[test]
+fn direct_families_and_renamings() {
+    verdict(unary(), "");
+    let groups = families();
+    verdict(&groups, "");
+    verdict(
+        &groups
+            .replace("Tally", "Height")
+            .replace("tick", "next")
+            .replace("Strand", "Spine")
+            .replace("empty", "end"),
+        "",
+    );
+    verdict(EXPORT, "unsupported");
+    verdict(
+        &append(unary(), &[super::definitions::definition(4, 0, 1)]),
+        "",
+    );
+}
+
+#[test]
+fn recursive_family_is_not_an_opaque_type() {
+    let start = super::definitions::definition(4, 1, 6);
+    assert!(verdict(&append(unary(), &[start]), "unsupported").contains("constant in a type"));
+}
+
+#[test]
+fn constructor_tags_determine_minor_order() {
+    let (prefix, mut group) = unary_group();
+    group["inductive"]["ctors"]
+        .as_array_mut()
+        .unwrap()
+        .reverse();
+    verdict(&append(prefix, std::slice::from_ref(&group)), "");
+    group["inductive"]["recs"][0]["rules"]
+        .as_array_mut()
+        .unwrap()
+        .reverse();
+    verdict(&append(prefix, &[group]), "invalid");
+}
+
+#[test]
+fn recursive_fields_and_results() {
+    let (prefix, mut group) = unary_group();
+    group["inductive"]["ctors"][1]["type"] = json!(36);
+    let negative = append(prefix, &[binder(36, "forallE", 2, 1), group]);
+    assert!(verdict(&negative, "invalid").contains("negative"));
+    edit(
+        unary(),
+        r#""body":1,"name":4"#,
+        r#""body":0,"name":4"#,
+        "invalid",
+    );
+    let groups = families();
+    for (before, after) in [
+        (r#""arg":12,"fn":57"#, r#""arg":5,"fn":57"#),
+        (r#""arg":8,"fn":57"#, r#""arg":12,"fn":57"#),
+        (
+            r#""name":33,"type":55},"ie":64"#,
+            r#""name":33,"type":0},"ie":64"#,
+        ),
+        (r#""name":32,"us":[2]"#, r#""name":32,"us":[3]"#),
+    ] {
+        edit(&groups, before, after, "invalid");
+    }
+    edit(
+        &groups,
+        r#""arg":12,"fn":57"#,
+        r#""arg":58,"fn":57"#,
+        "unsupported",
+    );
+    edit(
+        &groups,
+        r#""type":138},"ie":145"#,
+        r#""type":60},"ie":145"#,
+        "unsupported",
+    );
+}
+
+#[test]
+fn forged_eliminators_and_computation() {
+    for (before, after) in [
+        (r#""arg":5,"fn":29"#, r#""arg":6,"fn":29"#),
+        (r#""arg":5,"fn":29"#, r#""arg":12,"fn":29"#),
+        (r#""arg":5,"fn":10"#, r#""arg":8,"fn":10"#),
+        (r#""arg":5,"fn":8"#, r#""arg":6,"fn":8"#),
+        (r#""name":5,"us":[2]"#, r#""name":5,"us":[1]"#),
+        (r#""rhs":35"#, r#""rhs":24"#),
+        (r#""arg":8,"fn":195"#, r#""arg":5,"fn":195"#),
+    ] {
+        edit(&families(), before, after, "invalid");
+    }
+}
+
+#[test]
+fn outside_direct_fragment() {
+    for flag in [
+        "isUnsafe",
+        "hasProjections",
+        "hasEta",
+        "isK",
+        "isImpredicative",
+        "k",
+    ] {
+        edit(
+            unary(),
+            &format!(r#""{flag}":false"#),
+            &format!(r#""{flag}":true"#),
+            "unsupported",
+        );
+    }
+    edit(
+        unary(),
+        r#""isRec":true"#,
+        r#""isRec":false"#,
+        "unsupported",
+    );
+    edit(
+        unary(),
+        r#""numNested":0"#,
+        r#""numNested":1"#,
+        "unsupported",
+    );
+    edit(unary(), r#""isUnsafe":false,"#, "", "malformed");
+    edit(unary(), r#""rhs":35"#, r#""extra":0,"rhs":35"#, "malformed");
+}

@@ -49,12 +49,14 @@ pub struct Signature {
     pub params: Vec<NameId>,
     pub ty: ExprId,
     pub definition: Option<ExprId>,
+    pub is_opaque: bool,
     pub recursor: Option<Recursor>,
 }
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum Recursor {
     Structure(StructureRecursor),
+    Direct,
     #[cfg_attr(
         not(test),
         allow(dead_code, reason = "enumeration export is not yet supported")

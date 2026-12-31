@@ -17,8 +17,11 @@ In 3.2.0 the simple checker can reference earlier checked theorems, safe definit
 and [safe opaque declarations](docs/opaque.md) at exactly their declared universe
 arity. Opaque values are checked but never unfolded. The checker also validates
 [one-field structures](docs/structures.md) and a restricted use of their recursors
-in definition and opaque bodies. The scoped product fallback still declines constant
-references. Indexed and recursive groups, unfolding and Mathlib remain unsupported.
+in definition and opaque bodies. For a bounded fragment of
+[directly recursive families](docs/recursive.md), it checks the derived recursor
+signature and computation rules without executing the rules. The scoped product
+fallback still declines constant references. Indexed, nested and mutual groups,
+unfolding and Mathlib remain unsupported.
 
 From the repository root on x86-64 Linux, use Rust 1.100.0 with Cargo,
 rustfmt and Clippy, Bash and the default Cargo target directory:
@@ -33,7 +36,7 @@ bash scripts/check-release.sh target/release/leanfish
 ```
 
 Exit 0 is silent and requires at least one checked theorem, definition, opaque
-declaration or structure group, validation of every record and clean EOF. Exit 1
+declaration or inductive group, validation of every record and clean EOF. Exit 1
 reports `malformed:` (including read failures) or `invalid:` on stderr.
 Exit 2 reports `unsupported:`. The release script repeats the stdin integration
 suite against the supplied executable with its environment cleared and `PATH`

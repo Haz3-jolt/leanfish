@@ -3,7 +3,7 @@ use crate::term::Signature;
 
 impl Signature {
     pub(super) fn is_rigid(&self) -> bool {
-        self.params.is_empty() && self.definition.is_none() && self.recursor.is_none()
+        self.is_opaque && self.params.is_empty()
     }
 }
 
@@ -31,12 +31,14 @@ impl Judgment<'_> {
             return Err(Invalid("duplicate declaration name"));
         }
         let transparent = matches!(self, Self::Definition);
+        let is_opaque = matches!(self, Self::Opaque);
         check(&declaration, self)?;
         Ok(Signature {
             name: declaration.name,
             params: declaration.params,
             ty: declaration.ty,
             definition: transparent.then_some(declaration.value),
+            is_opaque,
             recursor: None,
         })
     }
@@ -111,6 +113,7 @@ fn admission() {
             assert_eq!(checked.ty, ty);
             assert_eq!(checked.params, params[..count]);
             assert_eq!(checked.definition, if opaque { None } else { Some(value) });
+            assert_eq!(checked.is_opaque, opaque);
             assert_eq!(checked.is_rigid(), opaque && count == 0);
         }
     }

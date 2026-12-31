@@ -509,6 +509,9 @@ fn infer<const DEFINITION: bool>(
                             [next()?, next()?, next()?, next()?],
                         )?]
                     }
+                    Some(Recursor::Direct) => {
+                        return Err(Unsupported("direct recursion elimination"));
+                    }
                     Some(Recursor::Enumeration(_)) => {
                         return Err(Unsupported("enumeration recursor"));
                     }
@@ -605,6 +608,7 @@ mod tests {
                 params: vec![],
                 ty,
                 definition: None,
+                is_opaque: false,
                 recursor: Some(recursor),
             };
             let declarations = Declarations::from([(name, declaration)]);
@@ -625,6 +629,10 @@ mod tests {
         assert_eq!(
             check(structure),
             Err(Unsupported("partial structure recursor"))
+        );
+        assert_eq!(
+            check(Recursor::Direct),
+            Err(Unsupported("direct recursion elimination"))
         );
         for constructors in [vec![], vec![NameId(4), NameId(3)]] {
             let enumeration = Recursor::Enumeration(EnumerationRecursor {
