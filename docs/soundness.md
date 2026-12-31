@@ -3,7 +3,8 @@
 **Target, not a proved theorem:** exit 0 implies a completely decoded stream
 and a derivation for every declaration, in its actual context, with no imported
 axioms. Only the bounded lookup, application, level and prefix lemmas below,
-the [definition lemmas](definitions.md) and the [inductive telescope
+the [definition lemmas](definitions.md), [scoped product steps](products.md)
+and the [inductive telescope
 lemma](inductives.md) are machine-checked.
 The rest of this document describes the implementation and its test obligations.
 
@@ -95,6 +96,11 @@ and differential results across the 64-bit boundary.
 
 ## Typing rules in `src/kernel.rs`
 
+The rules below describe `check_simple`. Only a product-domain decline from
+this walk or [simple definition typing](definitions.md) restarts the entire
+judgment under the [scoped product rules](products.md).
+That path does not reuse the prefix cache or a partial typing result.
+
 Contexts list binder types oldest first; `#0` is the newest variable. A
 stored type is relative to the context **before** its binder. The context is
 well formed if each entry is a scoped `Sort` or `Var(j)` referring in that
@@ -129,7 +135,7 @@ An index equal to `d` denotes the removed variable: replace it with `k + d`
 to avoid capture. Fail if this needs a missing variable, a proof as a type,
 or an overflowing index. A failed substitution discards the whole inference.
 
-`check_theorem` requires structural equality of the two complete vectors,
+`check_simple` requires structural equality of the two complete vectors,
 independent of names or `ExprId`. Both traversals are iterative; `infer`
 uses frames to return from lambda bodies and to visit both operands of an
 application in order. There is no judgment cache,
@@ -140,7 +146,7 @@ of `h` was stored as `Var(0)` and becomes `Var(1)` in the body.
 ### Paired binders (LEAN-5)
 
 The two walks would start empty. While the next product and lambda have
-the same domain ID, `check_theorem` validates or reuses that domain once before extending
+the same domain ID, `check_simple` validates or reuses that domain once before extending
 their common context. Inductively, both separate walks would see the same
 arena node in exactly this context and push the same entry. A failure here
 is the type walk's own error. No proof-only check moves ahead of formation.
@@ -228,9 +234,10 @@ LEAN-50 AC-1: With a read-only default rustup home, setup and proofs use
 `target/rustup` while workspace checks keep the provisioned toolchain.
 Test: `bash scripts/test-kani-setup.sh`
 
-`scripts/check-proof.sh` checks the Kani version and runs the registered harnesses sequentially
-on inductive arity, context, level atoms, the library and recursive fields
-(4 GiB virtual memory per process, GNU `timeout` at 120 s per harness).
+`scripts/check-proof.sh` checks the Kani version and runs harnesses sequentially with
+`kani` on inductive arity, context, level atoms and the recursive-field
+example, and with `cargo kani` on the library (4 GiB virtual memory per
+process, GNU `timeout` at 120 s per harness).
 The [eta harnesses](eta.md) exercise a test/Kani-only module; the recursive
 field checks (`only_uniform_direct_fields`, `recursive_calls_in_field_order`)
 exercise `examples/recursive/field.rs`, not release dispatch.
@@ -238,6 +245,9 @@ Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
 failed checks and four satisfied covers per context and prefix harness,
 three each for `guarded_level_rules` and `complete_signature`, and two each
 for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
+The five [scoped product harnesses](products.md) have fifteen covers in total.
+The two eta harnesses have seven covers and the two recursive-field
+harnesses have three.
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
@@ -326,10 +336,11 @@ sufficient memory. No consistency, resource bound or full Lean result follows.
 
 Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
-mutual groups, product domains, axioms, unsafe or partial definitions, opaque declarations,
-quotients, inductives, recursors, applications in types, products as theorem terms,
-computed types as `Sort` arguments, constants, lets, projections,
-literals and expression metadata. Before declining a recognized 3.2.0 record,
+mutual groups, axioms, unsafe or partial definitions, opaque declarations,
+quotients, inductives, recursors, constants, lets, projections,
+literals and expression metadata. Outside the scoped product fragment the
+checker also declines applications in types, products as theorem terms and
+computed types as `Sort` arguments. Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the
 tables so far, including nested inductive declarations and recursor rules.
 See [inductive structure and its bounded telescope proof](inductives.md) for
