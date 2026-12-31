@@ -7,6 +7,8 @@ use crate::term::{Arena, Expr, ExprId, Theorem};
 use beta::{Budget, Inferred};
 
 mod definition;
+#[cfg(any(test, kani))]
+mod eta;
 pub use definition::check_definition;
 
 const PREFIX_LIMIT: usize = 1024;
