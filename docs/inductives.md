@@ -1,9 +1,10 @@
 # Inductive groups: structural validation
 
 `Inductive::check_structure` in `src/export/inductive.rs` borrows the decoder
-and expression arena. It cannot install a declaration. Success allows a
-separate semantic check for [one-field structures](structures.md) or
-[indexed reflexivity families](indexed.md). Other shapes still decline.
+and expression arena. It cannot install a declaration. Publication requires
+a separate semantic check for [one-field structures](structures.md),
+[indexed reflexivity families](indexed.md) or [direct recursion](recursive.md),
+followed by `CheckedGroup::publish`.
 
 - AC-1: Check nonempty, non-nested groups, including mutual groups, by canonical
   name, not raw index. Test: `cargo test --locked --test cli inductives`
@@ -11,7 +12,7 @@ separate semantic check for [one-field structures](structures.md) or
   negative recursion, with the boundary below. Test: `tests/cli/inductives.rs`
 - AC-3: No structural result authorizes a constant or counts as acceptance.
   Compare real stdin decisions separately on the published draft.
-  Test: `cargo test --locked --test cli inductives::structural_success_never_authorizes_recursion -- --exact`
+  Test: `cargo test --locked --test cli inductives::recursive_sprout_requires_semantic_validation -- --exact`
 
 ## What is checked
 
@@ -121,7 +122,7 @@ verdicts, first blockers and fully checked declaration counts from the
 operator on the published revision; no Mathlib gain is claimed here.
 `Empty` occurs at line 10 before its group at 18 and a later definition;
 the operator reports `Zero.{u}` at line 12 before line 81 in Mathlib.
-After LEAN-12, the inductives owner must check scoped references, parameter
+For additional fragments, the inductives owner must check scoped references, parameter
 and index typing, constructor results, universes, recursive occurrences and
 strict positivity, elimination restrictions, generated recursors and their
 computation rules together. Only then publish the entire group atomically.

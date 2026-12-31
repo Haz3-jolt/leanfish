@@ -60,6 +60,7 @@ pub struct Signature {
 #[derive(Debug, Eq, PartialEq)]
 pub enum Recursor {
     Structure(StructureRecursor),
+    Direct,
     Indexed(crate::indexed::Eliminator),
     #[cfg_attr(
         not(test),

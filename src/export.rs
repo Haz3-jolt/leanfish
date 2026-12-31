@@ -11,6 +11,7 @@ use std::io::BufRead;
 
 mod indexed;
 mod inductive;
+mod recursive;
 mod structure;
 mod v31;
 

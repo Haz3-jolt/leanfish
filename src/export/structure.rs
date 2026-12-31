@@ -41,13 +41,17 @@ fn project(arena: &Arena, id: ExprId) -> Option<Node<NameId, ExprId>> {
 
 impl Inductive {
     pub(super) fn check_semantics(
-        &self,
+        self,
         decoder: &Decoder<impl BufRead>,
         arena: &Arena,
     ) -> Result<CheckedGroup, CheckError> {
-        let ([Object(owner)], [Object(ctor)], [Object(rec)]) =
-            (&*self.types, &*self.ctors, &*self.recs)
-        else {
+        let ([Object(owner)], [Object(rec)]) = (&*self.types, &*self.recs) else {
+            return Err(Unsupported("group size"));
+        };
+        if owner.is_rec && self.ctors.len() > 1 {
+            return self.check_recursive(decoder, arena);
+        }
+        let [Object(ctor)] = &*self.ctors else {
             return Err(Unsupported("group size"));
         };
         if owner.num_params == 2 && owner.num_indices == 1 {
