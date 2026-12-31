@@ -105,3 +105,51 @@ not consequences of this rule. **No newly checked exports**: all 493 local
 outcomes unchanged (28 accepted, 15 invalid, 4 malformed, 446 declined).
 This is not the independent paired Arena and full-Mathlib evidence required
 on the published integrated revision, which must be refreshed after changes.
+
+## Integrated replay (C-30)
+
+R-552 locally compared `3357e9e31cf7` with its provider merge `0844fc80fa3a`.
+The six rows above reproduced unchanged, and Lean and both releases accepted
+`good/perf/level-max-imax.ndjson`. All 493 outcomes matched: 30 accepted,
+16 invalid, 4 malformed and 443 declined. **Zero newly checked exports**,
+losses, wrong decisions or errors. Full Mathlib was not available locally.
+
+For independent replay after publication, use the fixed parent from P-3235,
+not moving `main`. P-3088's head `ad86c34df04e` integrated `de714fd3c34b`,
+so it fails this preflight. In a checkout with full history, locate the
+integration merge even if the provider added a snapshot commit on top. Stop
+and report any mismatch before measuring either workload.
+
+```bash
+set -euo pipefail
+base=3357e9e31cf776a44a87d69b80680e2bfba63657
+published() { factory change status C-30 --output json | jq -er .head_sha; }
+head=$(published)
+merge=$(git rev-list --first-parent --merges -1 "$head")
+test -n "$merge"
+parent=$(git rev-parse "$merge^2")
+printf 'integrated parent: %s\npublished candidate: %s\n' "$parent" "$head"
+test "$parent" = "$base"
+test "$(git rev-parse HEAD)" = "$head"
+
+mkdir -p target
+pair=$(mktemp -d "$PWD/target/imax-pair.XXXXXXXX")
+for rev in "$base" "$head"; do
+  mkdir "$pair/$rev"
+  git archive "$rev" Cargo.toml Cargo.lock src | tar -xC "$pair/$rev"
+  cargo build --release --locked --manifest-path "$pair/$rev/Cargo.toml" \
+    --target-dir "$pair/$rev/build"
+done
+BASE_BIN="$pair/$base/build/release/leanfish"
+HEAD_BIN="$pair/$head/build/release/leanfish"
+ARCHIVE=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
+python3 scripts/check-arena.py "$ARCHIVE" "$BASE_BIN" "$HEAD_BIN"
+test "$(published)" = "$head"
+```
+
+Attach the independent per-input report for all 493 cases and the separate
+full-Mathlib run on the same binaries to C-30 or LEAN-39. Record both SHAs,
+elapsed time, peak RSS and instructions per arm (mark unavailable metrics),
+distinguishing decline from completion. The aggregate output alone does not
+clear AC-14/15. Report gains separately and require zero losses, wrong
+decisions and errors, plus CI, proofs and independent review on that head.
