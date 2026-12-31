@@ -86,16 +86,19 @@ The script checks 15 `rfl` examples and 15 wrong right-hand sides in both
 Lean and the isolated Rust tests. It requires an actual type mismatch per
 negative example. Without `--frozen` it still checks the release CLI boundary.
 With the archive it also passes the original bytes on stdin to both tools
-and tests the release prefixes immediately before and through the first constant.
+and tests release prefixes immediately before and through each blocking inductive.
+The shorter prefix must exit 1 with `malformed: no checked declaration`.
+Including the inductive must give the same exit 2 and diagnostic as the full export.
 
 On cb9adefe, Lean rejects `div_seven_zero` (`Nat.div 7 0 = 7`, line 5523 of
-`bad/bugs/nat-div-zero.ndjson`). The release checker stops at line 9. Lean's
-default kernel **accepts** the three `bad/bad-prelude/forged-nat-{mul,mod,gcd}-false.ndjson`
-exports; the release checker stops at line 20 of each. All four release
-outcomes are declines, not evidence of arithmetic or forgery detection.
+`bad/bugs/nat-div-zero.ndjson`). The release checker stops at `False` on line 17
+with `unsupported: group size`. Lean's default kernel **accepts** the three
+`bad/bad-prelude/forged-nat-{mul,mod,gcd}-false.ndjson` exports; the release
+checker stops at `Eq` on line 58 of each with `unsupported: structure shape`.
+All four release outcomes are declines, not evidence of arithmetic or forgery detection.
 
-Local `scripts/check-arena.py` replay from `e795b0b` to the LEAN-38 worktree
-matched all 493 public outcomes: 28 accepted, 15 invalid, 4 malformed and
-446 identical declines. No gains, losses, wrong decisions or execution errors.
-This does not substitute for independent paired public and full Mathlib runs
-on the eventual integrated draft and its base; Mathlib was not mounted here.
+Independent replay P-4387 (`f95da56cb891` vs `fa7a5cfe41ca`) matched all 493
+measured Arena outcomes: 32 valid acceptances, 42 invalid rejections and 419
+declines. Both revisions declined full Mathlib. There were no gains, losses,
+wrong decisions or errors. Nine large valid cases were not measured. Repeat
+the paired check on the integrated revision and its base.

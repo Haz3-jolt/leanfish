@@ -34,10 +34,11 @@ def differential():
     print(f"Isolated Rust and Lean: {len(wrong)} equalities and {len(wrong)} mismatches")
 
 
-def decline(binary, data):
+def check_release(binary, data, status, diagnostic):
     result = subprocess.run([binary], input=data, capture_output=True, env={}, timeout=30)
-    if result.returncode != 2 or result.stderr.strip() != b"unsupported: expression":
-        raise SystemExit(f"unexpected release outcome: {result}")
+    if (result.returncode != status or result.stdout
+            or result.stderr != f"{diagnostic}\n".encode()):
+        raise SystemExit(f"expected release exit {status} ({diagnostic}), got {result}")
 
 
 def frozen(binary, archive):
@@ -54,17 +55,18 @@ def frozen(binary, archive):
                 if (lean.returncode != 1 or b"type mismatch, 'div_seven_zero'" not in lean.stdout
                         or b"Eq (Nat.div 7 0) 7" not in lean.stdout):
                     raise SystemExit(f"unexpected Lean division outcome: {lean}")
-            elif lean.returncode != 0 or b"default kernel accepts" not in lean.stdout:
-                raise SystemExit(f"changed Lean forgery outcome: {lean}")
-            decline(binary, data)
+                record, diagnostic = 17, "unsupported: group size"
+            else:
+                if lean.returncode != 0 or b"default kernel accepts" not in lean.stdout:
+                    raise SystemExit(f"changed Lean forgery outcome: {lean}")
+                record, diagnostic = 58, "unsupported: structure shape"
             lines = data.splitlines(keepends=True)
-            first = next(index for index, line in enumerate(lines) if "const" in json.loads(line))
-            before = subprocess.run([binary], input=b"".join(lines[:first]),
-                                    capture_output=True, env={}, timeout=30)
-            if before.returncode != 1 or before.stderr.strip() != b"malformed: no checked declaration":
-                raise SystemExit(f"unexpected earlier blocker: {before}")
-            decline(binary, b"".join(lines[:first + 1]))
-            print(f"{name}: Lean exit {lean.returncode}; release unsupported by const line {first + 1}")
+            if len(lines) < record or "inductive" not in json.loads(lines[record - 1]):
+                raise SystemExit(f"{name}: expected inductive at line {record}")
+            check_release(binary, b"".join(lines[:record - 1]), 1, "malformed: no checked declaration")
+            check_release(binary, b"".join(lines[:record]), 2, diagnostic)
+            check_release(binary, data, 2, diagnostic)
+            print(f"{name}: Lean exit {lean.returncode}; release {diagnostic} at inductive line {record}")
 
 
 if __name__ == "__main__":
