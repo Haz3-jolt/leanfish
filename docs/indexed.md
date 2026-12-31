@@ -100,19 +100,107 @@ substitution, general inductives or kernel consistency.
 
 ## Decisions and gates
 
-Local smoke comparison only, `4fb59ee` versus this isolated worktree:
+The provider refreshed `d6cacb653644` by merging main into the draft. On
+`7fb7fac992e7`, the pinned Lean differential, formatting, strict Clippy,
+workspace tests (70 passed, one ignored) and release checks passed locally.
+`bash scripts/check-proof.sh` verified all 13 harnesses and satisfied 36/36
+cover properties in one run, including the three indexed harnesses and
+`only_uniform_direct_fields` and `recursive_calls_in_field_order`.
+
+Replay the **local** comparison in a checkout containing both pins, with the
+frozen public archive (digest in `docs/soundness.md`):
 
 ```bash
-python3 scripts/check-arena.py /opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz \
-  "$BASE_RELEASE" "${CARGO_TARGET_DIR:-target}/release/leanfish"
+set -euo pipefail
+base=e795b0b76a86e5c01349cb16c65ff8b1dc1d6fcd
+head=7fb7fac992e7fe98da47a6eeef57be7a44d03aca
+archive=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
+git merge-base --is-ancestor "$base" "$head"
+mkdir -p target
+pair=$(mktemp -d "$PWD/target/indexed-pair.XXXXXXXX")
+for pin in "$base" "$head"; do
+  mkdir "$pair/$pin"
+  git archive "$pin" | tar -xf - -C "$pair/$pin"
+  cargo build --locked --release --manifest-path "$pair/$pin/Cargo.toml" --target-dir "$pair/$pin/target"
+done
+bins=("$pair/$base/target/release/leanfish" "$pair/$head/target/release/leanfish")
+python3 scripts/check-arena.py "$archive" "${bins[@]}"
 ```
 
-Set `BASE_RELEASE` to the locked release binary built on that base. All 493
-public outcomes were unchanged: 0/258 valid accepted, 5/235 invalid rejected,
-488 declines. Two positive local schemas are **zero** newly registered groups,
-zero newly checked export declarations and zero new decisions. This checkout
-predates the shared interfaces. Per P-534 the operator must still compare the
-actual published pair on frozen cb9adefe **and full Mathlib**, reporting verified
-declarations separately from parse counts, first unsupported records and
-decision deltas. That gate, CI on the published head and independent review
-are not replaced by this local replay.
+| Measure | Main | Refreshed draft |
+| --- | ---: | ---: |
+| Indexed schemas exercised in isolation | 0 | 2 |
+| Indexed groups registered by the checker | 0 | 0 |
+| Verified public declaration occurrences | 58 | 58 |
+| Valid files accepted | 28/258 | 28/258 |
+| Invalid files rejected (typing + malformed) | 15 + 4 of 235 | 15 + 4 of 235 |
+| Completed correct decisions | 47 | 47 |
+| Declines | 446 | 446 |
+
+No gains, losses, wrong answers or errors. First declines: 436 expressions
+(433 `const`, three `letE`), six product domains, two format versions, one
+axiom and one universe parameter limit. In archive order the first expression
+stop is `const` `Eq.{u_1}` at line 20 of
+`bad/bad-prelude/forged-bool-swapped-beq-false.ndjson`, used in the result of
+`Eq.refl` in the `Eq` group at line 58. Neither checker reaches that group.
+
+The 58 occurrences are 56 definitions and two theorems. Count a declaration
+only if the release checker accepts the entire prefix ending there, including
+in files that later fail or decline. These are not unique names or completed
+files. Run after the paired build:
+
+```bash
+python3 - "$archive" "${bins[@]}" <<'PY'
+import collections, json, subprocess, sys, tarfile
+archive, *binaries = sys.argv[1:]
+for binary in binaries:
+    counts = collections.Counter()
+    with tarfile.open(archive, 'r|gz') as cases:
+        for case in cases:
+            prefix = bytearray()
+            for line in cases.extractfile(case):
+                prefix.extend(line)
+                try:
+                    record = json.loads(line)
+                except ValueError:
+                    break
+                kinds = record.keys() & {'def', 'thm'}
+                if not kinds:
+                    continue
+                run = subprocess.run([binary], input=prefix, capture_output=True, timeout=30, env={})
+                if run.returncode or run.stderr:
+                    break
+                counts.update(kinds)
+    print(counts)
+    assert counts == {'def': 56, 'thm': 2}
+PY
+```
+
+For a small independent reproduction of the Mathlib blocker, use the pinned
+Lean exporter, not the private stream:
+
+```bash
+leanexport Init -- Zero Add Eq > "$pair/prefix.ndjson"
+for binary in "${bins[@]}"; do
+  for lines in 11 12 122; do
+    status=0
+    reason=$(head -n "$lines" "$pair/prefix.ndjson" | "$binary" 2>&1) || status=$?
+    if [[ $lines == 11 ]]; then
+      [[ $status == 1 && $reason == 'malformed: no checked declaration' ]]
+    else
+      [[ $status == 2 && $reason == 'unsupported: expression' ]]
+    fi
+  done
+done
+```
+
+Both stop at `const` `Zero.{u}` (line 12, expression 3), used in the result
+of `Zero.mk` (type expression 7). Zero declarations are verified before the
+`Zero` group at 43; `Add` at 81 and `Eq` at 122 are not reached either.
+
+P-752 independently measured the **previous** head `d6cacb653644` against
+the same base: 47 unchanged correct decisions and a separate full Mathlib
+expression decline. It excluded nine other large valid inputs. P-1044 requests
+a fresh operator pair on the pins above, including full Mathlib. Neither
+local replay substitutes for that evidence, CI on the published snapshot or
+fresh independent review. AC-3 remains open.
