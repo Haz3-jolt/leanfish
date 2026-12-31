@@ -4,6 +4,8 @@
 owner, tag, rule references, counts and telescope lengths first. After the
 single-owner, single-recursor and single-constructor checks, `check_semantics`
 dispatches only zero parameters, zero indices and zero fields to `singleton`.
+Zero or multiple constructors never reach this arm. Indexed reflexivity is
+checked before it; field-bearing structures remain on their own path.
 Unsafe, recursive, nested and non-literal family sorts requiring reduction are
 outside this rule. There is no dispatch on the name of a family or constructor.
 
@@ -29,7 +31,7 @@ For large elimination, require one fresh generated motive level before `p`:
 the first root name in `u`, `u_1`, `u_2`, … not already in `p`. Resolve each
 through the decoder's canonical table; a missing name cannot be skipped.
 Consistently renaming this level throughout the export is not sufficient.
-This check also applies to direct recursion. In contrast,
+Direct recursion and closed enumerations share this check. In contrast,
 for small elimination, exactly `p` and motive codomain `Prop`. The shared
 `Family` builder matches the entire type and the large rule against the arena:
 
@@ -59,7 +61,7 @@ preflight collisions and publish all three signatures in the existing table.
   three recursor names. These are implementation checks, not proofs of
   decoding, normalization, schema reconstruction, publication or end-to-end
   soundness. Workspace regressions include field-bearing structures, direct
-  recursion, indexed declines and malformed groups.
+  recursion, indexed reflexivity, empty types, enumerations and malformed groups.
   Test: `cargo test --locked --workspace && bash scripts/test-kani-setup.sh`
 - AC-3: compare the exact integrated pair on the frozen archive and full
   Mathlib separately. Run the following replay with both release binaries
@@ -82,6 +84,64 @@ replay_mathlib() {
 }
 ```
 
+## Integrated replay (R-925)
+
+The second parent `69dfb2566ac55bd140d53bfcf5806e053701fe56` includes #26
+on #47 (`df458343660e55a3e19f1ae98e76c0944fe8c94f`). Compare its locked
+release with the merge of that parent into
+`68f467fd38a6954b2ea2f0432ee6556ee6d75aa4`. The measured `src` tree IDs
+(`git rev-parse HEAD:src` in each revision) are respectively
+`965b487f51db814aa3e2a7e6e46ea1344f58b8d9` and
+`400cb11c66171823de0d187d9136ae62298c4bfb`. These identify the checker
+sources, not the commit containing this report.
+
+| Frozen `cb9adefe` (493 streams) | Integrated base | Merge |
+| --- | ---: | ---: |
+| Valid accepted / 258 | 43 | 53 |
+| Invalid rejected / 235 | 57 | 68 |
+| Declined | 393 | 372 |
+| Wrong answers / errors | 0 / 0 | 0 / 0 |
+| Decoded records | 36,541 | 39,594 |
+| Published signatures | 1,677 | 1,995 |
+| Published groups | 457 | 558 |
+
+No completed decision was lost. Of the 79 streams initially stopped at
+closed singleton shapes, 21 finish (+10 valid, +11 invalid) and **58 only
+reach a later decline**. `PUnit` accounts for 2 completions and 35 later
+declines; `True` for 1 and 14. Fourteen later declines are at `PProd`.
+For prefix counts, feed the same sorted list of 493 extracted paths to
+`cargo test --locked --release --lib structures::frozen_progress -- --ignored --exact --nocapture`
+in each tree. The base counts one recursor descriptor per checked group;
+the merge counts successful publications, including descriptorless singletons.
+Resolve the reported record's declaration name through the input name table;
+for inductives count parameters, indices and fields on that record only.
+
+First stops at inductives fall from 290 to 250; definitions rise from 63
+to 78. The largest remaining inductive shapes are one constructor with no
+indices and (parameters, fields) `(2, 2)` (53 → 67), `(1, 1)` (55 → 58),
+`(0, 2)` (20 → 23) and `(0, 1)` (16 → 21). Leading head stops by declaration:
+
+| Declaration | Base → merge | First obstacle / related work |
+| --- | ---: | --- |
+| `Array` | 38 → 38 | One-field formation or field type (LEAN-55) |
+| `PProd` | 3 → 17 | Two parameters and two fields (LEAN-55) |
+| `Quot` | 15 → 15 | Quotient declaration (LEAN-24) |
+| `Prod` | 14 → 14 | Two parameters and two fields (LEAN-55) |
+| `And` | 13 → 13 | Two fields in Prop (LEAN-55, LEAN-32) |
+| `True.intro` | 13 → 13 | Definition with a constant in its type (LEAN-12, LEAN-22) |
+| `rfl` | 7 → 11 | Definition with an application in its type (LEAN-22) |
+
+The 23 lost decisions reported against `4b8fbbd34d65697357dce1a8096b7eb08f4793af`
+split into three indexed families (`040_KEq`, `043_LEqNoK`, `043_eqType`,
+exits 0/1/0), twelve empty families and eight binary enumerations. The
+first parent restored the three indexed outcomes but still declined the
+other twenty at `group size`. The merge matches the integrated base on all
+23. These restorations are not singleton gains.
+
+The author VM has the 493-case archive only. Full Mathlib and independent
+paired operator confirmation on the published merge remain open for AC-3.
+Nine other large valid inputs are outside the archive. No Arena submission.
+
 ## Supplemental measurements
 
 An additional local differential exported `Token`, `Witness` and `Marker`
@@ -102,6 +162,4 @@ initial `PUnit` stops, 15 move to `Eq`, six decline elsewhere and two finish;
 all six initial `True` stops move to later declines. `Eq` rises from 135 to
 156 first stops. These names are diagnostic only.
 
-The integrated #47 + #26 pair and full Mathlib are not in this checkout.
-Their operator replay remains required after publication. The local results
-are not a comparison to the 98/493 integrated candidate or an Arena submission.
+This earlier comparison predates both #47 and #26 and is not the integrated replay.
