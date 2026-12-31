@@ -125,6 +125,46 @@ fn let_application_scopes() {
 }
 
 #[test]
+fn proposition_arrow_cannot_capture_a_let() {
+    let prefix = append(
+        IDENTITY,
+        &[
+            json!({"ie":7,"bvar":2}),
+            binder(8, "forallE", 2, 7),
+            binder(9, "forallE", 3, 8),
+            binder(10, "forallE", 0, 9),
+            json!({"ie":11,"const":{"name":1,"us":[]}}),
+            json!({"il":1,"succ":0}),
+            json!({"ie":12,"sort":1}),
+            binding(13, 12, 0, 3),
+        ],
+    );
+    for (argument, expected) in [(3, ""), (13, "unsupported")] {
+        let input = append(
+            &prefix,
+            &[
+                app(14, 11, argument),
+                binder(15, "lam", 0, 14),
+                theorem(3, 10, 15),
+            ],
+        );
+        verdict(&input, expected);
+    }
+    for (body, expected) in [(14, ""), (15, "unsupported")] {
+        let input = append(
+            &prefix,
+            &[
+                binder(14, "lam", 3, 1),
+                binding(15, 12, 0, 14),
+                binder(16, "lam", 0, body),
+                theorem(3, 10, 16),
+            ],
+        );
+        verdict(&input, expected);
+    }
+}
+
+#[test]
 fn let_stream_validation() {
     let record = binding(7, 0, 2, 1);
     let valid = append(IDENTITY, std::slice::from_ref(&record));

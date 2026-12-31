@@ -32,12 +32,15 @@ must provide `Conversion` before removing the module gate:
 
 Rust tests supply explicit typing premises and structural conversion over
 interned expressions. Kani `fresh_index` checks every `usize` index and
-cutoff. `typed_expansion` runs the implementation for a lambda against a
-single variable, both orientations, symbolic index, product availability
-and three independent conversion results. It checks the actual comparison
-operands, binder choice and fresh application. It does not prove the
+cutoff. `typed_expansion` uses distinct model IDs, not an export arena. It
+runs the implementation for a lambda against a single variable, both
+orientations, symbolic index, product availability and three independent
+conversion results. It checks the actual comparison operands, binder choice
+and fresh application. It does not prove the
 callbacks, recursive tree lifting, normalization or release soundness.
 Nested products, lambdas and application spines have regression tests.
+Weakening preserves a constant's identity, including the order of its
+universe arguments, while shifting free term variables in its application.
 
 ## Replay and gates
 
@@ -57,17 +60,18 @@ The frozen streams are unmodified.
 | --- | --- | --- |
 | `etaPlain`, `etaDependent`, `etaOuter` | 0 | 2, product requires conversion |
 | `etaCaptured` mutation | 1, type mismatch | 2, product requires conversion |
-| 113, 114 | 0 | 2, expression (`const` for `Eq`) |
-| 115 | 1, type mismatch | 2, expression (`const` for `Eq`) |
+| 113, 114 | 0 | 2, inductive semantics |
+| 115 | 1, type mismatch | 2, inductive semantics |
 
 AC-2: Require the isolated valid, dependent and capture-sensitive conversions,
 the bounded proofs and the differential results above. The declines are
 prerequisite controls, not successful decisions.
 Test: `cargo test --locked --lib kernel::eta && bash scripts/check-proof.sh && bash scripts/check-eta.sh "$HEAD" "$ARCHIVE"`
 
-AC-3: The local 493-input pair was unchanged: 28 good accepted, 15 bad
-invalid, 4 bad malformed, 230 good and 216 bad declined. Zero gained or lost decisions, wrong
-decisions or errors. This is **not** independent integrated evidence. Keep
+AC-3: Before constant support, the eta-only 493-input pair was unchanged:
+28 good accepted, 15 bad invalid, 4 bad malformed, 230 good and 216 bad
+declined. Zero gained or lost decisions, wrong decisions or errors.
+This is **not** independent integrated evidence. Keep
 the draft on hold for CI, review and independent same-revision paired Arena
 and full Mathlib reports. Require no wrong or lost decisions, crashes,
 timeouts or other errors; count only checked decisions as gains. Full
