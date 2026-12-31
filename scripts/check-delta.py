@@ -1,5 +1,6 @@
 import argparse
 from pathlib import Path
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -43,6 +44,17 @@ def main():
     parser.add_argument("binary")
     parser.add_argument("archive")
     args = parser.parse_args()
+    executable = shutil.which("leanchecker-paranoid")
+    if not executable:
+        parser.error("put Lean v4.38.0-rc1's leanchecker-paranoid on PATH (see docs/delta.md)")
+    paranoid = Path(executable).resolve()
+    compiler = paranoid.with_name("lean")
+    if not compiler.is_file():
+        parser.error(f"missing Lean v4.38.0-rc1 compiler beside {paranoid}")
+    revision = subprocess.check_output([compiler, "--githash"], text=True, timeout=10).strip()
+    if revision != "4b0b4e960f459d46bcc702df65fcda065cba602f":
+        parser.error(f"expected Lean v4.38.0-rc1 beside {paranoid}, got revision {revision}")
+    print(f"Lean revision: {revision}")
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "input.ndjson"
         for name, data, mismatch in exports(args.archive):
@@ -51,7 +63,7 @@ def main():
             actual = checker(args.binary, data, [2] if args.blocked else allowed)
             path.write_bytes(data)
             lean = subprocess.run(
-                ["leanchecker-paranoid", "--from-export", path], capture_output=True, timeout=120
+                [paranoid, "--from-export", path], capture_output=True, timeout=120
             )
             if lean.returncode != expected:
                 raise SystemExit(f"{name}: expected Lean {expected}, got {lean}")

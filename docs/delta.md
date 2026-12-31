@@ -61,7 +61,17 @@ Lean accepted the valid alias and three valid perf exports. For the invalid
 companions the replay requires exit 1 and a kernel declaration type mismatch
 naming `deltaUse`, `loop_unfolded_once_bad` or `unfold_before_literal_bad`,
 respectively. A parser error does not count as a rejection. The locked release
-checker declined all seven. From the repository root set:
+checker declined all seven. The script checks `lean --githash` next to the
+resolved `leanchecker-paranoid`, not a separate `lean` on `PATH`. If needed,
+with `elan` installed, expose the pinned toolchain in the replay shell:
+
+```sh
+export ELAN_TOOLCHAIN=leanprover/lean4:v4.38.0-rc1
+elan toolchain install "$ELAN_TOOLCHAIN"
+export PATH="$(dirname "$(elan which lean)"):$PATH"
+```
+
+From the repository root set:
 
 ```sh
 cargo build --release --locked
