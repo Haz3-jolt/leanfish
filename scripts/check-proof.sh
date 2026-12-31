@@ -25,3 +25,6 @@ done
 for harness in only_uniform_direct_fields recursive_calls_in_field_order; do
     timeout -k 10s 120s kani examples/recursive/field.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
+for harness in proof::indexed_{constructor,elimination,computation}; do
+    timeout -k 10s 120s kani src/indexed/schema.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
+done

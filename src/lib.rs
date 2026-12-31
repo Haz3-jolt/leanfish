@@ -3,9 +3,12 @@ use std::io::BufRead;
 
 mod context;
 mod export;
+mod indexed;
 mod kernel;
 mod level;
 mod term;
+
+type Declarations = HashMap<term::NameId, term::Signature>;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CheckError {
@@ -19,15 +22,32 @@ pub fn check_export<R: BufRead>(input: R) -> Result<(), CheckError> {
 }
 
 fn check_stream<R: BufRead>(input: R, cache: &mut kernel::PrefixCache) -> Result<(), CheckError> {
+    check_into(input, cache, &mut Declarations::new())
+}
+
+fn check_into<R: BufRead>(
+    input: R,
+    cache: &mut kernel::PrefixCache,
+    declarations: &mut Declarations,
+) -> Result<(), CheckError> {
     let mut decoder = export::Decoder::new(input);
     let mut arena = term::Arena::default();
-    let mut declarations = HashMap::new();
     while let Some(record) = decoder.next_record(&mut arena)? {
         let (declaration, judgment) = match record {
             export::Record::Metadata
             | export::Record::Name(_)
             | export::Record::Expr(_)
             | export::Record::Level(_) => continue,
+            export::Record::Indexed(group) => {
+                if group
+                    .iter()
+                    .any(|member| declarations.contains_key(&member.name))
+                {
+                    return Err(CheckError::Invalid("duplicate declaration name"));
+                }
+                declarations.extend(group.map(|member| (member.name, member)));
+                continue;
+            }
             export::Record::Theorem(decl) => (decl, kernel::Judgment::Theorem(cache)),
             export::Record::Definition(decl) => (decl, kernel::Judgment::Definition),
         };
@@ -37,16 +57,57 @@ fn check_stream<R: BufRead>(input: R, cache: &mut kernel::PrefixCache) -> Result
         kernel::check_declaration(
             &arena,
             &declaration,
-            &declarations,
+            declarations,
             judgment,
             decoder.allows_scoped_products(&declaration),
         )?;
-        declarations.insert(declaration.name, declaration);
+        declarations.insert(
+            declaration.name,
+            term::Signature {
+                name: declaration.name,
+                params: declaration.params,
+                ty: declaration.ty,
+                recursor: None,
+            },
+        );
     }
     if declarations.is_empty() {
         return Err(CheckError::Malformed("no checked declaration"));
     }
     Ok(())
+}
+
+#[test]
+fn indexed_registration_is_atomic() {
+    let fixture = include_str!("../tests/fixtures/indexed.ndjson");
+    let (prefix, rest) = fixture.split_once(r#"{"inductive""#).unwrap();
+    let group = format!("{{\"inductive\"{}", rest.lines().next().unwrap());
+    let mut declarations = Declarations::new();
+    let mut cache = kernel::PrefixCache::default();
+    let forged = group.replace(r#""rhs":41"#, r#""rhs":37"#);
+    assert!(matches!(
+        check_into(
+            format!("{prefix}{forged}").as_bytes(),
+            &mut cache,
+            &mut declarations
+        ),
+        Err(CheckError::Invalid(_))
+    ));
+    assert!(declarations.is_empty());
+    let prior = r#"{"ie":42,"forallE":{"type":0,"body":0,"name":0,"binderInfo":"default"}}
+{"ie":43,"lam":{"type":0,"body":1,"name":0,"binderInfo":"default"}}
+{"def":{"all":[10],"name":10,"type":42,"value":43,"levelParams":[2],"hints":"opaque","safety":"safe"}}
+"#;
+    assert_eq!(
+        check_into(
+            format!("{prefix}{prior}{group}").as_bytes(),
+            &mut cache,
+            &mut declarations
+        ),
+        Err(CheckError::Invalid("duplicate declaration name"))
+    );
+    assert_eq!(declarations.len(), 1);
+    assert!(declarations[&term::NameId(10)].recursor.is_none());
 }
 
 #[test]
@@ -72,7 +133,11 @@ fn read_error_after_valid() {
     }
     let theorem = include_str!("../tests/fixtures/identity.ndjson");
     let definition = theorem.replace(r#""thm":{"#, r#""def":{"safety":"safe","hints":"opaque","#);
-    for valid in [theorem, &definition] {
+    let indexed = include_str!("../tests/fixtures/indexed.ndjson")
+        .split_once(r#"{"in":15,"#)
+        .unwrap()
+        .0;
+    for valid in [theorem, &definition, indexed] {
         check_export(valid.as_bytes()).unwrap();
         let input = io::BufReader::new(valid.as_bytes().chain(Failed));
         assert_eq!(

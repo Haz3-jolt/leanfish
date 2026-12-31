@@ -4,9 +4,9 @@
 and a derivation for every declaration, in its actual context, with no imported
 axioms. Only the [bounded export profile checks](export31.md), the bounded
 lookup, application, parameter pairing, level and prefix lemmas below,
-the [definition lemmas](definitions.md), [scoped product steps](products.md)
-and the [inductive telescope
-lemma](inductives.md) are machine-checked.
+the [definition lemmas](definitions.md), [scoped product steps](products.md),
+the [inductive telescope lemma](inductives.md) and [bounded indexed
+schema checks](indexed.md) are machine-checked.
 Separate bounded proofs cover [recursive fields](recursive.md) in the
 standalone example and [function eta](eta.md) in the test/Kani-only module.
 Neither extends release acceptance.
@@ -60,6 +60,10 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    there is no second route to exit 0. Tests include multiple theorems, an
    invalid second proof, a shared variable escaping its scope and truncated
    or unsupported suffixes, also run against the release binary.
+6. For a 3.2.0 `inductive`, structural checks precede the indexed schema
+   judgment. The stream loop checks all three canonical names for collisions
+   before publishing any member. The group cannot refer to provisional
+   signatures through ordinary constant lookup.
 
 ## Universes in `src/level.rs`
 
@@ -106,7 +110,7 @@ checks table references even in unused syntax. The 3.1.0 profile declines
 constants after these checks. In 3.2.0, declaration order is checked
 at **use**: allocating syntax does not introduce a declaration. In `infer`,
 the current declaration and all later ones are absent from the environment.
-Only checked theorems and safe definitions are available, never an axiom,
+Only checked theorems, safe definitions and checked group members are available, never an axiom,
 opaque declaration or an inductive group's provisional signature. `with_constant`
 exposes only the declared type, not the body. There is no unfolding path.
 
@@ -307,7 +311,7 @@ LEAN-50 AC-1: With a read-only default rustup home, setup and proofs use
 Test: `bash scripts/test-kani-setup.sh`
 
 `scripts/check-proof.sh` checks the Kani version and runs harnesses sequentially with
-`kani` on inductive arity, context, level atoms, universe bindings and the recursive-field
+`kani` on inductive arity, indexed schemas, context, level atoms, universe bindings and the recursive-field
 example, and with `cargo kani` on the library (4 GiB virtual memory per
 process, GNU `timeout` at 120 s per harness).
 The [eta harnesses](eta.md) exercise a test/Kani-only module; the recursive
@@ -321,6 +325,7 @@ for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
 The five [scoped product harnesses](products.md) have fifteen covers in total.
 The two eta harnesses have seven covers and the two recursive-field
 harnesses have three. The two [export profile harnesses](export31.md) have five.
+The three [indexed harnesses](indexed.md) have seven covers.
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
@@ -420,14 +425,14 @@ sufficient memory. No consistency, resource bound or full Lean result follows.
 Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
 mutual groups, axioms, unsafe or partial definitions, opaque declarations,
-quotients, inductives, recursors, type aliases, lets, projections,
+quotients, inductives and recursors outside the [indexed fragment](indexed.md), type aliases, lets, projections,
 literals and expression metadata. Outside the scoped product fragment the
 checker also declines applications in types, general products as theorem terms and
 computed types as `Sort` arguments. Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the
 tables so far, including nested inductive declarations and recursor rules.
 See [inductive structure and its bounded telescope proof](inductives.md) for
-additional checks on the decline path; no group is registered or accepted.
+additional checks on the decline path; structural checks alone never authorize registration.
 `bad_references` mutates these fields independently. A decline does not imply
 that non-reference fields, group semantics or typing were validated. Unknown
 record shapes in 3.2.0 are malformed; out-of-profile 3.1.0 tags decline.

@@ -1,8 +1,9 @@
-# Inductive groups: decline path only
+# Inductive groups: structural checks
 
 `Inductive::check_structure` in `src/export/inductive.rs` borrows the decoder
-and expression arena. It cannot install a declaration. Even success returns
-`unsupported: inductive semantics` from the decoder, not a checked record.
+and expression arena. It cannot install a declaration. Only the separate
+[indexed reflexivity check](indexed.md) can turn a structurally valid group
+into checked signatures. Other shapes still decline.
 
 - AC-1: Check nonempty, non-nested groups, including mutual groups, by canonical
   name, not raw index. Test: `cargo test --locked --test cli inductives`

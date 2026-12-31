@@ -17,6 +17,14 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked
       - run: cargo build --release --locked
+      - name: Compare indexed families and recursors with pinned Lean
+        env:
+          ELAN_TOOLCHAIN: leanprover/lean4:v4.38.0-rc1
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y elan
+          elan toolchain install "$ELAN_TOOLCHAIN"
+          bash scripts/check-indexed.sh
       - run: bash scripts/check-release.sh target/release/leanfish
       - run: bash scripts/test-release-paths.sh
       - run: bash scripts/test-kani-setup.sh

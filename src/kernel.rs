@@ -1,10 +1,8 @@
 use crate::CheckError::{self, Invalid, Unsupported};
+use crate::Declarations;
 use crate::context::{BinderType, LocalContext, apply, lookup};
 use crate::level::{LevelId, Scope};
 use crate::term::{Arena, Expr, ExprId, NameId, Theorem};
-use std::collections::HashMap;
-
-type Declarations = HashMap<NameId, Theorem>;
 
 mod definition;
 #[cfg(any(test, kani))]
@@ -157,6 +155,10 @@ pub(super) fn check_declaration(
 ) -> Result<(), CheckError> {
     let mut simple = Simple::new(declarations, allows_scoped_products);
     let theorem = matches!(judgment, Judgment::Theorem(_));
+    if !theorem && let Some(result) = crate::indexed::computation(arena, declaration, declarations)
+    {
+        return result;
+    }
     let result = match judgment {
         Judgment::Theorem(cache) => check_simple(arena, declaration, &mut simple, cache),
         Judgment::Definition => definition::check_definition(arena, declaration, &mut simple),

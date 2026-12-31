@@ -9,6 +9,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::BufRead;
 
+mod indexed;
 mod inductive;
 mod v31;
 
@@ -187,6 +188,12 @@ struct DeclRefs {
     name: u32,
     level_params: Vec<u32>,
     r#type: u32,
+}
+
+#[derive(Deserialize)]
+struct Quot {
+    #[serde(flatten)]
+    decl: DeclRefs,
     #[serde(flatten)]
     _extra: IgnoredAny,
 }
@@ -226,17 +233,22 @@ struct Definition {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Inductive {
     types: Vec<Object<InductiveType>>,
     ctors: Vec<Object<Constructor>>,
     recs: Vec<Object<Recursor>>,
-    #[serde(flatten)]
-    _extra: IgnoredAny,
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct InductiveType {
+    is_unsafe: bool,
+    is_rec: bool,
+    is_impredicative: bool,
+    is_k: bool,
+    has_eta: bool,
+    has_projections: bool,
     #[serde(flatten)]
     decl: DeclRefs,
     all: Vec<u32>,
@@ -248,8 +260,9 @@ struct InductiveType {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Constructor {
+    is_unsafe: bool,
     #[serde(flatten)]
     decl: DeclRefs,
     induct: u32,
@@ -259,8 +272,10 @@ struct Constructor {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Recursor {
+    is_unsafe: bool,
+    k: bool,
     #[serde(flatten)]
     decl: DeclRefs,
     all: Vec<u32>,
@@ -272,12 +287,11 @@ struct Recursor {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RecursorRule {
     ctor: u32,
     nfields: u32,
     rhs: u32,
-    #[serde(flatten)]
-    _extra: IgnoredAny,
 }
 
 #[derive(Deserialize)]
@@ -308,7 +322,7 @@ enum Field {
     Literal(serde_json::Value),
     Def(Object<Definition>),
     Opaque(Object<Opaque>),
-    Quot(Object<DeclRefs>),
+    Quot(Object<Quot>),
     Inductive(Object<Inductive>),
 }
 
@@ -331,7 +345,7 @@ enum Line {
     OtherExpr { ie: u32, expr: OtherExpr },
     Definition { def: Object<Definition> },
     Opaque { opaque: Object<Opaque> },
-    Quot { quot: Object<DeclRefs> },
+    Quot { quot: Object<Quot> },
     Inductive { inductive: Object<Inductive> },
 }
 
@@ -484,6 +498,7 @@ pub enum Record {
     Expr(ExprId),
     Theorem(Theorem),
     Definition(Theorem),
+    Indexed([crate::term::Signature; 3]),
 }
 
 pub struct Decoder<R> {
@@ -755,14 +770,14 @@ impl<R: BufRead> Decoder<R> {
                 return Err(Unsupported("declaration"));
             }
             Line::Quot { quot: Object(quot) } => {
-                self.decl_refs(arena, quot)?;
+                self.decl_refs(arena, quot.decl)?;
                 return Err(Unsupported("declaration"));
             }
             Line::Inductive {
                 inductive: Object(group),
             } => {
                 group.check_structure(self, arena)?;
-                return Err(Unsupported("inductive semantics"));
+                Record::Indexed(group.check_indexed(self, arena)?)
             }
         };
         Ok(Some(record))
