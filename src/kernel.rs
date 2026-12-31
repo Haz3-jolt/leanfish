@@ -1,3 +1,6 @@
+#[cfg(any(test, kani))]
+mod proof_irrelevance;
+
 use crate::CheckError::{self, Invalid, Unsupported};
 use crate::context::{BinderType, LocalContext, apply, lookup};
 use crate::level::{LevelId, Scope};
@@ -388,8 +391,8 @@ mod tests {
     }
 
     #[derive(Default)]
-    struct Terms {
-        arena: Arena,
+    pub(super) struct Terms {
+        pub(super) arena: Arena,
         next: u32,
     }
 
@@ -398,7 +401,7 @@ mod tests {
             [Expr::Sort(LevelId::ZERO), Expr::BVar(0), Expr::BVar(1)].map(|expr| self.add(expr))
         }
 
-        fn add(&mut self, expr: Expr) -> ExprId {
+        pub(super) fn add(&mut self, expr: Expr) -> ExprId {
             let id = self.arena.push(self.next, expr).unwrap();
             self.next += 1;
             id

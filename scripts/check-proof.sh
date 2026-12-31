@@ -14,3 +14,6 @@ timeout -k 10s 120s kani src/level/atom.rs --target-dir target/proof --harness g
 for harness in prefix_reuse_matches_validation borrowed_tail_checks_both_variables; do
     timeout -k 10s 120s cargo kani --lib --target-dir target/proof --harness "kernel::$harness" --exact --output-format terse
 done
+for harness in conversion_premises lifted_proof_variables; do
+    timeout -k 10s 120s cargo kani --lib --target-dir target/proof --harness "kernel::proof_irrelevance::proofs::$harness" --exact --output-format terse
+done
