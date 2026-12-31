@@ -41,9 +41,9 @@ pub(super) fn check(
     if owner.is_unsafe || owner.is_rec || ctor.is_unsafe || rec.is_unsafe {
         return Err(Unsupported("unsafe or recursive singleton"));
     }
-    let family = decoder.signature(arena, &owner.decl)?;
-    let constructor = decoder.signature(arena, &ctor.decl)?;
-    let recursor = decoder.signature(arena, &rec.decl)?;
+    let family = owner.decl.signature(decoder, arena)?;
+    let constructor = ctor.decl.signature(decoder, arena)?;
+    let recursor = rec.decl.signature(decoder, arena)?;
     let level = match *arena.get(family.ty) {
         Expr::Sort(level) => level,
         Expr::Const { .. } | Expr::App { .. } => {

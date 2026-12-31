@@ -55,6 +55,9 @@ impl Inductive {
         let [Object(ctor)] = &*self.ctors else {
             return Err(Unsupported("group size"));
         };
+        if owner.num_params == 2 && owner.num_indices == 1 {
+            return owner.check_indexed(ctor, rec, decoder, arena);
+        }
         if owner.num_params == 0 && owner.num_indices == 0 && ctor.num_fields == 0 {
             return singleton::check(owner, ctor, rec, decoder, arena);
         }
@@ -75,9 +78,9 @@ impl Inductive {
         let [Object(rule)] = &*rec.rules else {
             return Err(Unsupported("rule count"));
         };
-        let family = decoder.signature(arena, &owner.decl)?;
-        let constructor = decoder.signature(arena, &ctor.decl)?;
-        let mut recursor = decoder.signature(arena, &rec.decl)?;
+        let family = owner.decl.signature(decoder, arena)?;
+        let constructor = ctor.decl.signature(decoder, arena)?;
+        let mut recursor = rec.decl.signature(decoder, arena)?;
         let universe = match family.params.as_slice() {
             [] => None,
             [level] => Some(*level),
