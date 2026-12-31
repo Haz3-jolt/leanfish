@@ -55,7 +55,7 @@ expect "$probe" "$work/Sprout.ndjson" 2 'unsupported: indexed or nested inductiv
 expect "$probe" "$work/negative.ndjson" 1 'invalid: negative recursive occurrence'
 cargo test --locked --test recursive_occurrence
 for input in Branch Sprout Grove negative; do
-    expect "$release/leanfish" "$work/$input.ndjson" 2 'unsupported: expression'
+    expect "$release/leanfish" "$work/$input.ndjson" 2 'unsupported: group size'
 done
 
 tar -tzf "$archive" >"$work/members"
@@ -77,7 +77,13 @@ for binary in "$release/leanfish" "${@:2}"; do
 done
 while read -r member; do
     printf 'cb9adefe expected %s: ' "${member%%/*}"
-    expect "$release/leanfish" "$work/$member" 2 'unsupported: expression'
+    case "$member" in
+        */tutorial/11[67]_*|*/tutorial/12[01]_*) blocker='group size' ;;
+        */tutorial/11[89]_*) blocker='structure elimination mode' ;;
+        */tutorial/122_*) blocker='structure shape' ;;
+        *) echo "No verified first blocker for $member" >&2; exit 1 ;;
+    esac
+    expect "$release/leanfish" "$work/$member" 2 "unsupported: $blocker"
 done <"$work/targets"
 if [[ -n $pair_bin ]]; then
     python3 scripts/check-arena.py "$archive" "$pair_bin" "$release/leanfish"

@@ -70,8 +70,9 @@ fields and earlier hypotheses. For nonindexed groups the rule instead
 abstracts those locals over `rec params motive minors (f xs)`. Supplied
 minor types, rule annotations and RHSs must match exactly. General indexed
 typing (LEAN-47), shared rule validation (LEAN-46), checked constants and
-registration are separate prerequisites. Production `src/export.rs` still
-declines inductive semantics after structural checks.
+registration are separate prerequisites. Production `src/export.rs` checks
+supported structures (including `tests/fixtures/structures.ndjson`) but
+does not use the standalone occurrence result to register recursive families.
 
 ## Implementation proof boundary
 
@@ -112,21 +113,24 @@ negative Lean source and runs the focused Rust tests and release binaries.
 Lean rejects the negative declaration, so its stdin case is **synthetic**:
 replace `A → Branch A` with `Branch A → A` in the constructor only.
 
-R-557 local locked-release replay, **not** the published draft comparison:
+R-709 local locked-release replay of the published pair, before the replay
+and documentation correction. The correction changes no production code.
 
-* Base: `3357e9e31cf776a44a87d69b80680e2bfba63657` (`origin/main`).
-* Candidate: `72d6c16c62df1ad8bd5182ecc36a7551ac259c58` (provider merge,
-  with the base as its second parent). The probe is candidate-only.
+* Base: `f95da56cb891e13eedb0128c895e811a95b1e4a8` (`origin/main`).
+* Candidate: `276388c02c2835952e3de46223a5a09aeafdcfdc` (C-43).
+  The probe is candidate-only.
 
 | Input | Lean 4.38.0-rc1 `leanchecker --from-export` | Release probe | Production stdin, both |
 |---|---|---|---|
-| Branch | 0 | 0 prerequisite | 2 unsupported: expression |
-| Grove (direct and mixed branches) | 0 | 0 prerequisite | 2 unsupported: expression |
-| Sprout | 0 | 2 indexed group; field and IH tested separately | 2 unsupported: expression |
-| Negative mutation | 1 non positive occurrence | 1 negative recursive occurrence | 2 unsupported: expression |
-| tutorial/116 | 1 non positive occurrence | placeholder recursor is not rule evidence | 2 unsupported: expression |
-| tutorial/117 | 1 non valid occurrence | placeholder recursor is not rule evidence | 2 unsupported: expression |
-| tutorial/118, 119, 120, 121, 122 | 0 | not used as rule evidence | 2 unsupported: expression |
+| Branch | 0 | 0 prerequisite | 2 unsupported: group size |
+| Grove (direct and mixed branches) | 0 | 0 prerequisite | 2 unsupported: group size |
+| Sprout | 0 | 2 indexed group; field and IH tested separately | 2 unsupported: group size |
+| Negative mutation | 1 non positive occurrence | 1 negative recursive occurrence | 2 unsupported: group size |
+| tutorial/116 | 1 non positive occurrence | placeholder recursor is not rule evidence | 2 unsupported: group size |
+| tutorial/117 | 1 non valid occurrence | placeholder recursor is not rule evidence | 2 unsupported: group size |
+| tutorial/118, 119 | 0 | not used as rule evidence | 2 unsupported: structure elimination mode |
+| tutorial/120, 121 | 0 | not used as rule evidence | 2 unsupported: group size |
+| tutorial/122 | 0 | not used as rule evidence | 2 unsupported: structure shape |
 
 The pinned archive lacks `corner-cases/positivity-whnf` (P-813). No
 substitute is counted. Nine large valid cases outside the 493 public inputs
@@ -134,18 +138,17 @@ are also unmeasured.
 
 | cb9adefe public suite | Base | Candidate |
 |---|---|---|
-| 258 good | 30 accepted, 228 declined | 30 accepted, 228 declined |
-| 235 bad | 16 invalid, 4 malformed, 215 declined | 16 invalid, 4 malformed, 215 declined |
+| 258 good | 32 accepted, 226 declined | 32 accepted, 226 declined |
+| 235 bad | 21 invalid, 21 malformed, 193 declined | 21 invalid, 21 malformed, 193 declined |
 
 All 493 transitions were unchanged: zero false accepts, false rejects, lost
 decisions, crashes, timeouts or other errors. The independently built local
 production binaries were byte-identical: **0 newly fully checked declarations,
 0 complete decision gains**. The function-field and IH checks are standalone
-progress only. Of 443 declines on each side, 441 stopped at expression
-decoding, one at an axiom and one at product conversion. Both
-`bad/bugs/pi-closure-context` and `bad/bugs/closure-level-subst` now stop at
-expression decoding on both sides. The format declines on the older head in
-P-2722 predate the export 3.1 merge. Full Mathlib was not available locally.
+progress only. Of 419 declines on each side, 238 stopped at structure shape,
+146 at group size and eight at structure elimination mode. Independent
+report P-4247 confirms the public outcomes and reports full Mathlib
+unsupported on both revisions. It does not cover the next published head.
 
 ### Integrated evidence gate (LEAN-35 AC-15/16)
 
@@ -157,12 +160,8 @@ many universe parameters`. Both local binaries now accept it and
 `bad/bugs/open-term-cache-context` (exit 1, `invalid: product type mismatch`),
 matching Lean's decisions. These are retained decisions, not gains.
 
-P-3092 retained all 50 decisions and both sides declined full Mathlib at
-expression decoding. The measured head `3652c08400c0640fd114cc01079c9056a032a1eb`
-and the base above had merge base `de714fd3c34b`. The head lacked the Kani
-lock, so P-3092 is historical only. The provider merge retains the base's
-setup and concurrency tests and adds only the two occurrence harnesses to
-its proof script. Check the provider checkout before publication:
+Check ancestry and retention of the base's Kani lock, setup and concurrency
+tests in the provider checkout before publication:
 
 ```bash
 set -euo pipefail
