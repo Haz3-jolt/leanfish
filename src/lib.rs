@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::io::BufRead;
 
 mod context;
@@ -21,26 +21,27 @@ pub fn check_export<R: BufRead>(input: R) -> Result<(), CheckError> {
 fn check_stream<R: BufRead>(input: R, cache: &mut kernel::PrefixCache) -> Result<(), CheckError> {
     let mut decoder = export::Decoder::new(input);
     let mut arena = term::Arena::default();
-    let mut declarations = HashSet::new();
+    let mut declarations = HashMap::new();
     while let Some(record) = decoder.next_record(&mut arena)? {
-        let declaration = match &record {
+        let (declaration, judgment) = match record {
             export::Record::Metadata
             | export::Record::Name(_)
             | export::Record::Expr(_)
             | export::Record::Level(_) => continue,
-            export::Record::Theorem(decl) | export::Record::Definition(decl) => decl,
+            export::Record::Theorem(decl) => (decl, kernel::Judgment::Theorem(cache)),
+            export::Record::Definition(decl) => (decl, kernel::Judgment::Definition),
         };
-        if declarations.contains(&declaration.name) {
+        if declarations.contains_key(&declaration.name) {
             return Err(CheckError::Invalid("duplicate declaration name"));
         }
-        let definition = matches!(record, export::Record::Definition(_));
-        match (definition, decoder.allows_scoped_products(declaration)) {
-            (true, true) => kernel::check_definition(&arena, declaration),
-            (true, false) => kernel::check_simple_definition(&arena, declaration),
-            (false, true) => kernel::check_theorem(&arena, declaration, cache),
-            (false, false) => kernel::check_simple(&arena, declaration, cache),
-        }?;
-        declarations.insert(declaration.name);
+        kernel::check_declaration(
+            &arena,
+            &declaration,
+            &declarations,
+            judgment,
+            decoder.allows_scoped_products(&declaration),
+        )?;
+        declarations.insert(declaration.name, declaration);
     }
     if declarations.is_empty() {
         return Err(CheckError::Malformed("no checked declaration"));

@@ -107,12 +107,12 @@ fn symbolic_order_scope() {
     let guarded = push(&mut levels, IMax(FIRST, SECOND));
     let erased = push(&mut levels, IMax(FIRST, ZERO));
     let mut outer = Scope::new(&levels, &PARAMS).unwrap();
-    outer.normalize(SECOND).unwrap();
-    outer.normalize(next).unwrap();
-    let arguments = [outer.memo[&SECOND].clone(), outer.memo[&next].clone()];
-    let mut inner = Scope::instantiate(&levels, &PARAMS, arguments.into_iter()).unwrap();
-    assert_eq!(inner.leq(FIRST, guarded), Ok(true));
-    assert_eq!(inner.leq(FIRST, SECOND), Ok(false));
+    assert_eq!(outer.leq(FIRST, guarded), Ok(false));
+    let substituted = outer.with_arguments(&PARAMS, &[SECOND, next], |inner| {
+        Ok((inner.leq(FIRST, guarded)?, inner.leq(FIRST, SECOND)?))
+    });
+    assert_eq!(substituted, Ok((true, false)));
+    assert_eq!(outer.leq(FIRST, guarded), Ok(false));
     let mut closed = Scope::new(&levels, &[]).unwrap();
     assert_eq!(
         closed.leq(ZERO, erased),

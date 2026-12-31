@@ -76,15 +76,11 @@ fn wide_universe_domains() {
     }
 
     let mut arguments: Vec<_> = (1..=100).collect();
-    for lean_exit in [0, 1] {
+    for (category, lean_exit) in [("", 0), ("invalid", 1)] {
         let mut instance = theorem(2, 9, 11);
         instance["thm"]["levelParams"] = json!((4..104).collect::<Vec<_>>());
         let reference = json!({"ie":11,"const":{"name":1,"us":arguments}});
-        compare(
-            &append(&valid, &[reference, instance]),
-            "unsupported",
-            lean_exit,
-        );
+        compare(&append(&valid, &[reference, instance]), category, lean_exit);
         arguments.swap(64, 65);
     }
 }

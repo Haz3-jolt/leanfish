@@ -114,15 +114,28 @@ The six rows above reproduced unchanged, and Lean and both releases accepted
 16 invalid, 4 malformed and 443 declined. **Zero newly checked exports**,
 losses, wrong decisions or errors. Full Mathlib was not available locally.
 
-For independent replay after publication, use the fixed parent from P-3235,
-not moving `main`. P-3088's head `ad86c34df04e` integrated `de714fd3c34b`,
-so it fails this preflight. In a checkout with full history, locate the
+R-637 compared the pinned LEAN-12 base `7a013c839447` with its merge into
+`9c47e4e212d7`. The isolated fixture and mutation still give 0 and 1 in
+Lean and both locked releases. Lean's four frozen results are unchanged.
+Both releases now pass the first `const` and decline at the first `inductive`
+record (`unsupported: inductive semantics`, exit 2): line 39 for 116, 38 for
+122, 40 for 125 and 69 for `level-imax-leq`. LEAN-15 must validate the
+inductive declaration before using the scoped field comparison.
+
+All 493 local outcomes match that base: 31 accepted, 21 invalid, 21 malformed
+and 420 declined. The stale first parent declined 23 of those decisions at
+`expression` (one acceptance, five invalid and seventeen malformed). These
+are restored base decisions, **not** gains from symbolic ordering. No losses,
+wrong decisions or errors against the pinned base.
+
+For independent replay after publication, use the fixed parent from P-3702
+and P-3721, not moving `main`. In a checkout with full history, locate the
 integration merge even if the provider added a snapshot commit on top. Stop
 and report any mismatch before measuring either workload.
 
 ```bash
 set -euo pipefail
-base=3357e9e31cf776a44a87d69b80680e2bfba63657
+base=7a013c839447beb596f80df88437d1ad099d280f
 published() { factory change status C-30 --output json | jq -er .head_sha; }
 head=$(published)
 merge=$(git rev-list --first-parent --merges -1 "$head")
