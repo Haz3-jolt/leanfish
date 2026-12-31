@@ -6,7 +6,8 @@ axioms. Only the [bounded export profile checks](export31.md), the bounded
 lookup, application, parameter pairing, level and prefix lemmas below,
 the [definition lemmas](definitions.md), [scoped product steps](products.md),
 the [inductive telescope lemma](inductives.md), selected [structure](structures.md)
-and [enumeration rules](enumerations.md), plus [bounded indexed schema checks](indexed.md)
+and [enumeration rules](enumerations.md), [singleton elimination and motive
+universe checks](singletons.md) and [bounded indexed schema checks](indexed.md)
 are machine-checked.
 Separate bounded proofs cover [recursive fields and operands](recursive.md)
 in production and [function eta](eta.md) in the test/Kani-only module.
@@ -56,8 +57,9 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    a theorem or definition signature to the shared environment **only after**
    `check_declaration` succeeds. A 3.2.0 inductive must independently pass
    structural validation and one of the [one-field](structures.md),
-   [enumeration](enumerations.md), [indexed](indexed.md) or
-   [direct recursion](recursive.md) schemas. `CheckedGroup::publish` preflights
+   [closed singleton](singletons.md), [enumeration](enumerations.md),
+   [indexed](indexed.md) or [direct recursion](recursive.md) schemas.
+   `CheckedGroup::publish` preflights
    the family, all constructors and the recursor. The shared checker requires
    a sort for each signature in order, with only preceding members in a
    group-local overlay. Only the complete group becomes visible globally. Metadata,
@@ -119,8 +121,9 @@ Only checked safe definitions have stored bodies. Theorem proofs do not
 unfold. Checked recursor descriptors authorize only
 [structure elimination](structures.md#publication-and-downstream-use) in a definition,
 [restricted enumeration use](enumerations.md#downstream-use) or
-[reflexivity computation](indexed.md) in a definition. The direct recursion
-marker does not authorize reduction. Typing a reference to the recursor's
+[reflexivity computation](indexed.md) in a definition. Closed singleton
+recursors carry no descriptor. The direct recursion marker does not authorize
+reduction. Typing a reference to the recursor's
 checked signature is distinct from executing its rules.
 
 `Scope::with_arguments` checks exact arity and normalizes every actual in
@@ -336,7 +339,9 @@ The four [enumeration harnesses](enumerations.md) have eleven covers.
 The two eta harnesses have seven covers and the two recursive-field
 harnesses have three. The operand harness has three more.
 The two [export profile harnesses](export31.md) have five.
-The three [indexed harnesses](indexed.md) have seven covers.
+The three [indexed harnesses](indexed.md) have eight covers.
+The [singleton elimination and motive universe harnesses](singletons.md) have
+four and three covers respectively.
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
@@ -436,11 +441,12 @@ sufficient memory. No consistency, resource bound or full Lean result follows.
 Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
 mutual groups, axioms, unsafe or partial definitions, opaque declarations,
-quotients, unsupported inductive schemas, recursive reduction, general unfolding,
-`nondep: true` lets, unchecked projections, literals and expression metadata.
-Outside the scoped product fragment the
-checker also declines applications in types, general products as theorem terms and
-computed types as `Sort` arguments. Before declining a recognized 3.2.0 record,
+quotients, inductives outside the [supported schemas](inductives.md),
+recursive reduction, general unfolding, `nondep: true` lets, unchecked
+projections, literals and expression metadata. Shared inference does not
+extend the inductive schemas: for example, a closed singleton whose family
+sort is hidden by a let declines rather than failing the literal sort check.
+Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the
 tables so far, including nested inductive declarations and recursor rules.
 See [inductive structure and its bounded telescope proof](inductives.md) for
@@ -448,8 +454,8 @@ the common checks that precede the separate semantic judgment.
 `bad_references` mutates these fields independently. A decline does not imply
 that non-reference fields, group semantics or typing were validated. Unknown
 record shapes in 3.2.0 are malformed; out-of-profile 3.1.0 tags decline.
-There is no support yet for general term substitution, reduction or general
-definitional equality.
+The [scoped substitution rules](products.md) do not provide general reduction
+or full definitional equality.
 The [typed function eta step](eta.md) is a tested prerequisite, not a
 release conversion path.
 

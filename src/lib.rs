@@ -46,6 +46,10 @@ fn check_records<R: BufRead>(
             | export::Record::Level(_) => continue,
             export::Record::Structure(group) => {
                 group.publish(&arena, declarations)?;
+                #[cfg(test)]
+                {
+                    decoder.published_groups += 1;
+                }
                 continue;
             }
             export::Record::Theorem(decl) => (decl, kernel::Judgment::Theorem(cache)),

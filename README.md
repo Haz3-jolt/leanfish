@@ -19,7 +19,8 @@ In 3.2.0 both inference paths can reference earlier checked theorems and safe de
 at exactly their declared universe arity. It also checks [one-field structures](docs/structures.md),
 [empty types and enumerations](docs/enumerations.md) and
 [indexed reflexivity families](docs/indexed.md), with restricted recursor use.
-For a bounded fragment of [directly recursive families](docs/recursive.md),
+For [closed zero-field singletons](docs/singletons.md) and a bounded fragment
+of [directly recursive families](docs/recursive.md),
 it checks recursor signatures and computation rules without executing them.
 Other indexed families, nested and mutual groups, general unfolding and
 full Mathlib remain unsupported. The shared comparison currently handles
@@ -48,8 +49,8 @@ See [fixture provenance](tests/fixtures/README.md) for optional regeneration.
 The machine-checked results cover **bounded context lookup, lifting, argument
 type comparison, codomain substitution, universe argument pairing, guarded
 level operations, definition signature comparison, product formation steps,
-product universe folding, selected structure and enumeration rules, and
-indexed reflexivity schema steps**.
+product universe folding, selected structure and enumeration rules, singleton
+elimination flags, motive universe selection and indexed reflexivity schema steps**.
 For the separate proof check,
 with rustup, `flock`, GNU `timeout` and Cargo's bin directory on `PATH`:
 
