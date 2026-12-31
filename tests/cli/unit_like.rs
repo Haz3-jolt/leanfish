@@ -59,12 +59,9 @@ fn change_conclusion(control: &str) -> String {
 
 #[test]
 fn unit_like_release_boundary() {
-    let decline = |input: &str| {
-        assert_eq!(verdict(input, "unsupported"), "unsupported: expression\n");
-    };
     let header = super::IDENTITY.split_inclusive('\n').next().unwrap();
     for name in ["U", "FreshName"] {
-        decline(&append(
+        let prefix = append(
             header,
             &[
                 json!({"in":1,"str":{"pre":0,"str":name}}),
@@ -73,18 +70,28 @@ fn unit_like_release_boundary() {
                 json!({"in":2,"str":{"pre":1,"str":"star"}}),
                 json!({"ie":1,"const":{"name":1,"us":[]}}),
             ],
-        ));
+        );
+        assert_eq!(
+            verdict(&prefix, "malformed"),
+            "malformed: no checked declaration\n"
+        );
     }
     if let Some(dir) = regenerated() {
-        for name in [
-            "emptyFields",
-            "dependent",
-            "nested",
-            "flagControl",
-            "resultControl",
-            "indexControl",
-            "noEtaControl",
+        for (name, reason) in [
+            ("emptyFields", "structure shape"),
+            ("dependent", "group size"),
+            ("nested", "structure shape"),
+            ("flagControl", "group size"),
+            ("resultControl", "structure shape"),
+            ("indexControl", "group size"),
+            ("noEtaControl", "structure shape"),
         ] {
+            let decline = |input: &str| {
+                assert_eq!(
+                    verdict(input, "unsupported"),
+                    format!("unsupported: {reason}\n")
+                );
+            };
             let stream = std::fs::read_to_string(dir.join(format!("{name}.ndjson"))).unwrap();
             decline(&stream);
             let renamed = stream.replace(name, "anotherTheorem");

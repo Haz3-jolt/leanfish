@@ -1,8 +1,9 @@
-# Inductive groups: decline path only
+# Inductive groups: structural validation
 
 `Inductive::check_structure` in `src/export/inductive.rs` borrows the decoder
-and expression arena. It cannot install a declaration. Even success returns
-`unsupported: inductive semantics` from the decoder, not a checked record.
+and expression arena. It cannot install a declaration. Success allows a
+separate [semantic check for one-field structures](structures.md); no other
+inductive groups can be published.
 
 - AC-1: Check nonempty, non-nested groups, including mutual groups, by canonical
   name, not raw index. Test: `cargo test --locked --test cli inductives`
@@ -20,7 +21,7 @@ nonanonymous; the types and constructors agree on their ordered list and
 parameter count. A recursor may prepend a fresh universe parameter. Leading
 `forallE` counts must match parameters plus indices (types), parameters plus
 fields (constructors), or parameters, motives, minor premises, indices and
-the major premise (recursors). A short prefix ending in an application can
+the major premise (recursors). A short prefix ending in an application or constant can
 require reduction; decline rather than rule that out.
 
 Each listed constructor consumes one declaration with the specified owner

@@ -28,23 +28,25 @@ checker.
 
 Provider errors propagate. Missing evidence and exhaustion of the 128-node
 per-query budget (including cycles) are unsupported, not mismatches.
-Activation requires checked constants, installed declarations and scoped
-instantiation (LEAN-12/15/19), and typed conversion with LEAN-30. On base
-`e795b0b76a86e5c01349cb16c65ff8b1dc1d6fcd`, `Decoder::next_record` declines
-`const` and inductive semantics; `BinderType` represents only sorts and
-variables. The theorem and definition signature checks cannot authorize
-`P x ≡ P y`. The manager confirmed this boundary on LEAN-31 (P-1156).
+Base `f95da56cb891e13eedb0128c895e811a95b1e4a8` decodes 3.2 constants and
+publishes [checked one-field structures](structures.md). But the group check
+requires exactly one constructor, one parameter, one field and no indices.
+It cannot supply the empty-field or enumeration prerequisites below. Activation
+still requires verified eta eligibility, instantiated fields under binders
+(LEAN-15/19) and typed comparison at a common type (LEAN-30). A declaration
+signature alone cannot authorize `P x ≡ P y` (LEAN-31 P-4195).
 
 ## unit_like_baseline
 
 Use the [pinned toolchain](../tests/fixtures/README.md) with `lean`,
 `leanexport` and `leanchecker` on PATH (Lean 4.38.0-rc1, `4b0b4e96`).
-Save the baseline binary before changing the checker; keep outputs in `target`.
+Build the pinned baseline separately; keep outputs in `target`.
 
 ```sh
-mkdir -p target
-cargo build --release --locked
-cp "${CARGO_TARGET_DIR:-target}/release/leanfish" target/unit-base
+mkdir -p target/base
+git archive f95da56cb891e13eedb0128c895e811a95b1e4a8 | tar -x -C target/base
+cargo build --release --locked --manifest-path target/base/Cargo.toml --target-dir target/base-build
+cp target/base-build/release/leanfish target/unit-base
 export LEAN_PATH=target
 lean -R tests/fixtures -o target/UnitLike.olean tests/fixtures/UnitLike.lean > target/kernel.txt
 lean tests/fixtures/BadUnitLike.lean  # expected exit 1: four P x vs P y mismatches
@@ -63,8 +65,11 @@ as `P y` for arbitrary `x y : U`; Lean accepts (0). Lean rejects `badFlag`
 (1, declaration type mismatch). Its **synthetic** stream changes the valid
 `flagControl` conclusion from `P x` to `P y` (argument `bvar 2` → `bvar 1`
 under `h`, not a change to `h`'s type). Lean accepts the control (0).
-Base and candidate return **2, `unsupported: expression`** for all three,
-first `const` at line 6 for `U`, line 7 for both `Flag` streams.
+The original `e795b0b` baseline declined all three with **2, `unsupported:
+expression`** at `const` (line 6 for `U`, 7 for both `Flag` streams). The
+refreshed base and candidate return **2, `unsupported: structure shape`** at
+`U` (line 25) and **2, `unsupported: group size`** at `Bool` (line 35) for
+both `Flag` streams.
 
 ```sh
 cargo build --release --locked
@@ -96,8 +101,9 @@ passed to the checker.
 
 Lean's export replay accepted all seven genuine exports, including the
 reflexive controls, and rejected all four mutated controls. Both release
-binaries declined all eleven at `const`. Those declines are not evidence for
-either side of the comparison.
+binaries declined all eleven at inductive checks. Even the nested example,
+which passes `Cell` at line 41, stops at `U` at line 55. These declines are
+not evidence for either side of the comparison.
 
 ## Bounded proofs
 
@@ -124,35 +130,37 @@ python3 scripts/check-arena.py "$archive" target/unit-base "$head_bin"
 tar tf "$archive" | grep -E '/(tutorial/1(0[789]|10)|renovation/1(2[89]|3[0-5]))_' |
 while read -r name; do
   tar xOf "$archive" "$name" > target/case.ndjson
-  echo "$name"; grep -nm1 '"const"' target/case.ndjson
+  echo "$name"
   leanchecker --from-export target/case.ndjson; echo "Lean $?"
   for bin in target/unit-base "$head_bin"; do
     "$bin" < target/case.ndjson; echo "$bin $?"
+    bash scripts/check-structures.sh --frontier target/case.ndjson "$bin"
   done
 done
 ```
 
-Exit codes; every 2 has first diagnostic `unsupported: expression` at the
-listed `const` line. Lean rejects the four negative theorems, not the
-declaration alone in 134.
+Exit codes and first unsupported `inductive` record for both binaries.
+`PUnit` and `True` give `unsupported: structure shape`; `Bool` gives
+`unsupported: group size`. Lean rejects the four negative theorems, not
+the declaration alone in 134.
 
-| Frozen case | Lean | Base | Candidate | First const |
-|---|---:|---:|---:|---:|
-| tutorial/107_unitEta1 | 0 | 2 | 2 | 7 |
-| tutorial/108_unitEta2 | 0 | 2 | 2 | 7 |
-| tutorial/109_unitEta3 | 0 | 2 | 2 | 7 |
-| tutorial/110_indexedUnitEta | 1 | 2 | 2 | 7 |
-| renovation/128_unitLikePi | 0 | 2 | 2 | 7 |
-| renovation/129_unitLikeStruct | 0 | 2 | 2 | 7 |
-| renovation/130_unitLikeProofField | 0 | 2 | 2 | 5 |
-| renovation/131_unitLikeNested | 0 | 2 | 2 | 7 |
-| renovation/132_notUnitLikeStruct | 1 | 2 | 2 | 7 |
-| renovation/133_notUnitLikePi | 1 | 2 | 2 | 7 |
-| renovation/134_UnitFieldNoEta | 0 | 2 | 2 | 7 |
-| renovation/135_notUnitLikeNoEta | 1 | 2 | 2 | 7 |
+| Frozen case | Lean | Base | Candidate | First decline (line) |
+|---|---:|---:|---:|---|
+| tutorial/107_unitEta1 | 0 | 2 | 2 | PUnit (26) |
+| tutorial/108_unitEta2 | 0 | 2 | 2 | PUnit (26) |
+| tutorial/109_unitEta3 | 0 | 2 | 2 | PUnit (26) |
+| tutorial/110_indexedUnitEta | 1 | 2 | 2 | Bool (35) |
+| renovation/128_unitLikePi | 0 | 2 | 2 | PUnit (26) |
+| renovation/129_unitLikeStruct | 0 | 2 | 2 | PUnit (26) |
+| renovation/130_unitLikeProofField | 0 | 2 | 2 | True (24) |
+| renovation/131_unitLikeNested | 0 | 2 | 2 | PUnit (26) |
+| renovation/132_notUnitLikeStruct | 1 | 2 | 2 | Bool (35) |
+| renovation/133_notUnitLikePi | 1 | 2 | 2 | Bool (35) |
+| renovation/134_UnitFieldNoEta | 0 | 2 | 2 | PUnit (26) |
+| renovation/135_notUnitLikeNoEta | 1 | 2 | 2 | PUnit (26) |
 
-Local author replay against the R-283 working tree: all 493 outcomes
-unchanged (28 accepted, 15 invalid, 4 malformed, 446 unsupported), zero
+Local author replay against `f95da56cb891`: all 493 outcomes
+unchanged (32 accepted, 21 invalid, 21 malformed, 419 unsupported), zero
 wrong or lost decisions or execution errors. This is **not** independent
 revision-pinned validation. Neither P-1518 nor P-1739 covers the corrected
 draft. Per P-1815, the independent report on C-32 must pin the published
