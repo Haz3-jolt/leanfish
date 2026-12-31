@@ -114,10 +114,10 @@ pub struct Scope<'a> {
 
 impl<'a> Scope<'a> {
     pub fn new(levels: &'a Levels, params: &[NameId]) -> Result<Self, CheckError> {
-        if params.len() > u64::BITS as usize {
+        if params.len() > Atom::PARAMETERS {
             return Err(Unsupported("too many universe parameters"));
         }
-        let arguments = (0..params.len()).map(|slot| Normal(vec![Atom::parameter(1 << slot)]));
+        let arguments = (0..params.len()).map(|slot| Normal(vec![Atom::parameter(slot)]));
         Self::instantiate(levels, params, arguments)
     }
 
