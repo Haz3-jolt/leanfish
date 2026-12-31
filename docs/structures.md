@@ -1,6 +1,6 @@
 # One-field structures: test-only integration
 
-**Release authorization is disabled.** P-3082 and P-3319 keep T-209 prerequisite-only.
+**Release authorization is disabled.** P-3414 and P-3558 keep T-222 prerequisite-only.
 Provider merge `b0cdd7504996` includes `3357e9e31cf7` but not landed LEAN-12
 constants or scoped substitution. The wire checks run in the default decoder;
 structure semantics and publication remain test-only. There is no CLI flag,
@@ -103,7 +103,8 @@ Lean exit code or diagnostics.
 returns a distinct type in a different universe. Mutations of universe slots,
 motive, branch, payload, constructor, recursor and declaration type must not
 publish the affected definition. `bash scripts/check-structures.sh --fixtures`
-alone runs only the optimized Rust tests, not the Lean differential.
+runs optimized Rust tests and the release prefix regressions, not the Lean
+differential.
 
 `nbox.ndjson` and `magma.ndjson` are unedited prefixes of the frozen archive:
 `good/renovation/101_NBTree.ndjson` through 41 and
@@ -166,9 +167,17 @@ tar xzf "$archive" -C target/frozen
 find target/frozen -name '*.ndjson' -type f | cargo test --locked --lib structures::frozen_progress -- --ignored --exact --nocapture
 ```
 
-**Full Mathlib was not mounted in R-554.** P-3075 reported an expression
-decline for the previous pair, not a record number or variant. The following
-measurements are only for the regenerated Lean export `zero-add-eq.ndjson`:
+P-3412 independently compared the same base with published prerequisite head
+`cc4d649832188848d66d0b5edaf639c6a07e1cba`. R-602 reproduced the results with
+locked release builds of those revisions: 30 valid accepts, 20 invalid rejects,
+443 declines and zero gains, losses, wrong answers or errors across 493 cases.
+The separate local `frozen_progress` test reproduced the two counter rows
+above. These are not counters reported by either release executable.
+
+**Full Mathlib was not mounted in R-602.** P-3412 reported an expression
+decline for both revisions, not a record number, variant, parsed count or
+verified count. The following R-554 measurements are only for the regenerated
+Lean export `zero-add-eq.ndjson`:
 
 | Mode | Parsed records | Verified declarations | First unsupported record and variant |
 | --- | ---: | ---: | --- |
@@ -181,12 +190,31 @@ declaration through record 11 and declines the expression at 12.
 members at 43 (Zero), six at 81 (Add), then checks that the indexed group
 leaves all six signatures unchanged. No benchmark names enter the checker.
 
-P-3082 requires a provider refresh against the landed LEAN-12 SHA, then
-production wiring to the shared checked environment. After publication the
-operator must independently replay both exact revisions on cb9adefe and full
-Mathlib, reporting parsed records, verified declarations, first unsupported
-record and variant, and all four decision deltas. The diagnostic command is
-`bash scripts/check-structures.sh --frontier "$mathlib"`; the test-only row
-cannot establish release progress. Nine other large valid inputs remain
-unmeasured. Keep authorization off pending integration, independent review,
-paired evidence, proofs, Lean differentials and CI.
+## Operator replay after integration
+
+Wait for LEAN-12 to land and the provider to refresh #19. After production
+integration, record the exact published base and head SHAs and use their
+separate release executables for the independent paired replay:
+
+```sh
+python3 scripts/check-arena.py "$archive" "$base" "$head"
+bash scripts/check-structures.sh --frontier "$mathlib" "$base"
+bash scripts/check-structures.sh --frontier "$mathlib" "$head"
+```
+
+`--frontier` runs only the supplied executable on successive physical prefixes
+of the export. It continues past silent success and the EOF-only `malformed:
+no checked declaration` response. It reports accepted inductive prefix
+positions and the first unsupported record (one-based), variant and reason.
+Rejections, unexpected exits and timeouts fail the probe. Use this for early
+stops, not timing: each prefix is checked from scratch. On the regenerated
+fixture both R-602 binaries stopped at 12 `const`. The separate 3.1 regression
+stops at 13 `inductive` even though the typed decoder parsed only 12 records.
+
+The CLI exposes neither typed decode counts nor the declaration table, so
+the probe prints `parsed=unavailable verified=unavailable`. Do not substitute
+prefix lengths or group sizes for these counts. The integrated replay still
+needs production counters, actual Zero/Add progress on full Mathlib and all
+four decision deltas. Nine other large valid inputs remain unmeasured. Keep
+authorization off pending integration, independent review, paired evidence,
+proofs, Lean differentials and CI.

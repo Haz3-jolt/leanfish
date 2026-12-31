@@ -90,9 +90,8 @@ fn frozen_progress() {
 
 #[test]
 fn semantic_frontier() {
-    let path = std::env::var_os("STRUCTURE_INPUT")
-        .unwrap_or_else(|| "tests/fixtures/zero-add-eq.ndjson".into());
-    let mut reader = std::io::BufReader::new(std::fs::File::open(&path).unwrap());
+    let fixture = include_bytes!("../tests/fixtures/zero-add-eq.ndjson");
+    let mut reader = &fixture[..];
     let mut prefix = String::new();
     let mut published = Declarations::new();
     for record in 1..=81 {
@@ -110,8 +109,7 @@ fn semantic_frontier() {
         }
     }
     for structures in [false, true] {
-        let reader = std::io::BufReader::new(std::fs::File::open(&path).unwrap());
-        let (result, decoder, declarations) = measure(reader, structures);
+        let (result, decoder, declarations) = measure(&fixture[..], structures);
         let decoded = decoder.decoded;
         let Err(Unsupported(reason)) = result else {
             panic!("expected decline after {decoded} records: {result:?}");

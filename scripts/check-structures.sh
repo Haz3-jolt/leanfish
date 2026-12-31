@@ -1,10 +1,24 @@
 set -euo pipefail
-cd "$(dirname "$0")/.."
 if [[ ${1:-} == --frontier ]]; then
-    export STRUCTURE_INPUT=${2:?expected an export path}
-    exec cargo test --locked --lib structures::semantic_frontier -- --exact --nocapture
+    exec python3 "$(dirname "$0")/structure-frontier.py" "${@:2}"
 fi
+cd "$(dirname "$0")/.."
 if [[ ${1:-} == --fixtures ]]; then
+    cargo build --release --locked --bin leanfish
+    binary=${CARGO_TARGET_DIR:-target}/release/leanfish
+    probe() {
+        bash scripts/check-structures.sh --frontier "$1" "$binary"
+    }
+    probe tests/fixtures/zero-add-eq.ndjson | grep -F 'parsed=unavailable verified=unavailable first_unsupported=12 variant=const reason=expression'
+    {
+        cat tests/fixtures/identity31.ndjson
+        echo '{"inductive":{"types":[],"ctors":[],"recs":[]}}'
+    } | probe /dev/stdin | grep -F 'parsed=unavailable verified=unavailable first_unsupported=13 variant=inductive reason=3.1.0 record'
+    probe tests/fixtures/identity.ndjson | grep -F 'first_unsupported=none verdict=accepted'
+    if bash scripts/check-structures.sh --frontier tests/fixtures/identity.ndjson /bin/false; then
+        echo 'unexpected checker exit treated as a frontier' >&2
+        exit 1
+    fi
     exec cargo test --release --locked --lib structures::
 fi
 [[ $# == 0 ]]
