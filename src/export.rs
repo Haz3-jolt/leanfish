@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::io::BufRead;
 
 mod inductive;
+mod string;
 
 struct Object<T>(T);
 
@@ -255,7 +256,9 @@ enum Field {
     LetE(Object<Let>),
     Proj(Object<Projection>),
     Mdata(Object<MetadataExpr>),
-    #[serde(rename = "natVal", alias = "strVal", alias = "byteArrayVal")]
+    StrVal(String),
+    ByteArrayVal(String),
+    #[serde(rename = "natVal")]
     Literal(serde_json::Value),
     #[serde(alias = "opaque")]
     Def(Object<Definition>),
@@ -278,6 +281,7 @@ enum Line {
     Max { il: u32, max: [u32; 2] },
     Imax { il: u32, imax: [u32; 2] },
     Param { il: u32, param: u32 },
+    StringLiteral { ie: u32, value: string::Literal },
     OtherExpr { ie: u32, expr: OtherExpr },
     Definition { def: Object<Definition> },
     Quot { quot: Object<DeclRefs> },
@@ -402,6 +406,14 @@ impl Line {
             (Field::Il(il), Field::Max(max)) => Self::Max { il, max },
             (Field::Il(il), Field::Imax(imax)) => Self::Imax { il, imax },
             (Field::Il(il), Field::Param(param)) => Self::Param { il, param },
+            (Field::Ie(ie), Field::StrVal(text)) => Self::StringLiteral {
+                ie,
+                value: string::Literal::Text(text),
+            },
+            (Field::Ie(ie), Field::ByteArrayVal(hex)) => Self::StringLiteral {
+                ie,
+                value: string::Literal::from_hex(hex.as_bytes())?,
+            },
             (Field::Ie(ie), field) => Self::OtherExpr {
                 ie,
                 expr: match field {
@@ -645,6 +657,11 @@ impl<R: BufRead> Decoder<R> {
             }
             Line::Param { il, param } => {
                 Record::Level(arena.levels.push(il, Level::Param(self.name(param)?))?)
+            }
+            Line::StringLiteral { ie, value } => {
+                arena.check_next(ie)?;
+                value.infer(None)?;
+                return Err(Unsupported("string literal integration"));
             }
             Line::OtherExpr { ie, expr } => {
                 arena.check_next(ie)?;

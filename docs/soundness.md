@@ -307,7 +307,9 @@ Exit 2 declines other format versions, universe resource limits,
 mutual groups, product domains, axioms, definitions, opaque declarations,
 quotients, inductives, recursors, applications in types, products as terms,
 computed types as `Sort` arguments, constants, lets, projections,
-literals and expression metadata. Before declining a recognized 3.2.0 record,
+literals and expression metadata. [String and byte literals](strings.md)
+have separate payload checks but no authorized prelude in this fragment.
+Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the
 tables so far, including nested inductive declarations and recursor rules.
 See [inductive structure and its bounded telescope proof](inductives.md) for
