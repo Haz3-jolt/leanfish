@@ -1,9 +1,10 @@
 # Empty types and enumerations: isolated prerequisite
 
-**No release authorization.** On `a27137e`, `const` declines before even the
-first inductive in these examples. The test-only checker in
-`src/export/inductive/enumeration.rs` returns `Result<(), CheckError>`, not
-an environment entry, a stream verdict or permission to reduce.
+**No release authorization.** On the `ac488a4` refresh of `e795b0b`, `const`
+still declines before the first inductive in these examples. After validating
+the last rule, `src/export/inductive/enumeration.rs` returns borrowed declaration
+records in family, constructor-tag, recursor order. These are test-only inputs
+for a future builder, not checked environment entries or permission to reduce.
 
 - AC-1: Validate canonical empty and multi-constructor groups, recursor types
   and each computation rule. Test: `cargo test --locked --lib enumeration`
@@ -59,15 +60,41 @@ decoder discards. To reserve expression IDs on this base, the fixture reader
 uses an out-of-scope variable for each constant and a separate ID-to-name
 lookup for bare constants only. Parameter lookup uses decoded `param` records.
 No variable alone can supply a constant. The reader stops at a definition or
-theorem and is not a stream checker. An ignored build probe using LEAN-12
-`ae636c89`'s arena and actual `Expr::Const` nodes gave the same tutorial results.
+theorem and is not a stream checker. `handoff_only_after_the_final_rule` tests
+the two- and four-member batches, reversed storage order, and that a forged
+last branch gives the consumer nothing. It does not test namespace publication.
+
+## Differential protocol
 
 `bash scripts/check-enumerations.sh` requires the [pinned Lean toolchain](../tests/fixtures/README.md).
-It checks four inductives, source-level computation and five invalid uses,
-then checks the generated groups in isolation and the locked release decline.
-Lean generates recursors; the forged wire records are Rust mutations, not
-Lean inputs. **Fresh Lean differential pending:** the toolchain is absent
-and provisioning was denied. The checked-in exports do not replace that run.
+Lean checks the positive module, including the empty and binary signatures
+and the computation equations. The negative module must produce exactly one
+type mismatch per named case, identifying the expected signature and recursor
+or the false equation. A parser error on the same line is not evidence.
+
+Lean generates recursors rather than importing forged ones. For each signature
+ascription, export the **candidate type** as the value of a definition. Move
+the generated group after its expression dependencies, replace the recursor
+type with that value and derive the minor count from the candidate telescope
+(subtract motive and major). Drop the helper definition. For the false equation,
+assign the `off` rule's RHS to the `on` rule, keeping the same motive and minors.
+Run the isolated Rust check and the locked release on each resulting stream.
+
+| Source check | Expected Lean result | Required isolated result |
+| --- | --- | --- |
+| `EmptySignature`, `SwitchSignature`, generated groups and true selections | success | complete batch |
+| `MissingBranch` | `Switch.rec` type mismatch | inconsistent recursor parameters |
+| `SwappedTags`, `WrongMotive` | `Switch.rec` type mismatch | incorrect motive or minor |
+| `LargeChoice` | `ChoiceProof.rec` type mismatch | incorrect motive or minor |
+| `selectedOn` used to claim `off` | equation type mismatch | incorrect branch |
+
+**Pinned differential pending.** R-205 has neither `lean` nor `leanexport`;
+P-771 prohibits reprovisioning. `bash scripts/check-enumerations.sh --fixtures`
+passed locally on `Hollow`, `Truce`, the synthetic `Switch` and the five
+analogous mutations. All eight release probes declined with exit 2 and
+`unsupported: expression`, **not** a matching semantic decision. CI runs
+the strict differential when both tools are present, otherwise only this
+explicit fixture replay. The replay cannot establish Lean's outcomes.
 
 ## Public replay
 
@@ -91,25 +118,33 @@ done
 | 038, 064 | `const` (7) | same, then `TwoBool` has fields and declines |
 | 073 | `const` (9) | empty proposition passes, LEAN-11 rejects the next recursor counts |
 
-All seven raw exports exit 2 with **zero verified declarations**. As extra
-isolated checks, dependency-renumbered groups at `good/perf/grind-field-kernel-cancel`
-line 1619 (`Ordering`, three constructors) and `good/perf/magma-string-n4`
-line 11011 (`FirstByte`, five) passed. Replacing each last RHS with the first
-failed the selector. These are not decisions on the containing exports.
+All seven raw exports exit 2 with **zero verified declarations**.
 
-Local paired locked releases against `a27137e` on cb9adefe: 258 good declines,
-227 bad declines, eight bad rejections (five invalid, three malformed) on
-both sides. **Zero gains, losses, wrong decisions or errors.** No full
-Mathlib data was mounted. Independent integrated results remain outstanding.
+Local locked release pair, `e795b0b76a86` versus R-205 on `ac488a4bd19b`,
+cb9adefe (493 public streams, nine large valid cases omitted):
+
+- Both accept 28/258 valid and reject 19/235 invalid (15 invalid, four
+  malformed). Both decline 446. No gains, losses, wrong decisions or errors.
+  This restores the 39 decisions missing from the stale `91beddff` comparison
+  in P-739; it does not add any checked enumeration decisions.
+- First declines: 433 `const`, three `letE`, six product binder domains,
+  two format versions, one axiom and one universe-parameter limit.
+- Replaying each preceding definition/theorem prefix through its own EOF on
+  both binaries verified 58 declaration occurrences on each: 28 in accepted
+  streams, 29 before expression declines and one before a duplicate-name
+  rejection. These are not counts of parsed records or additional verdicts.
+- No full Mathlib input was mounted. Neither independent integrated results
+  nor CI or review on the eventual provider-integrated head are claimed.
 
 ## Integration gate
 
-The LEAN-15 draft `3e86fde176ba` is absent from this checkout. On provider
-refresh, replace the fixture lookups with the shared arena, retain the flags
-in production and feed only a successful group to LEAN-15's `CheckedGroup`
-builder. Its original three-signature contract needs `n+2` signatures (type,
-constructors in tag order, recursor). Preflight all names before one atomic
-publication. Do not add another environment or enable application reduction
+The refresh includes main but not LEAN-12's `Expr::Const` or LEAN-15's
+builder. The visible `3e86fde176ba` provider uses `[Signature; 3]`, not the
+`n+2` signatures required here. P-771 defers provider changes to that owner.
+Replace fixture lookups with the shared arena, retain flags in production,
+and feed only a successful batch to the shared `CheckedGroup` builder.
+Preflight all names before one atomic publication, including a collision on
+the last name. Do not add a second environment or enable application reduction
 without a checked major and the corresponding kernel proof.
 
 Have the independent runner set `base` and `head` to the paired locked binaries,

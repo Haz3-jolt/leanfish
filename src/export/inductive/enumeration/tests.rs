@@ -6,6 +6,10 @@ const SWITCH: &str = include_str!("../../../../tests/fixtures/enumeration.ndjson
 const INDUCTIVES: &str = include_str!("../../../../tests/fixtures/inductives.ndjson");
 
 fn groups(input: &str) -> Vec<Result<(), CheckError>> {
+    visit_groups(input, |_| {})
+}
+
+fn visit_groups(input: &str, mut receive: impl FnMut(&[&DeclRefs])) -> Vec<Result<(), CheckError>> {
     let mut decoder = Decoder::new(&[][..]);
     let mut arena = Arena::default();
     let mut constants = Vec::new();
@@ -17,7 +21,7 @@ fn groups(input: &str) -> Vec<Result<(), CheckError>> {
             Line::Inductive {
                 inductive: Object(group),
             } => {
-                results.push(check(
+                let checked = check(
                     &group,
                     &decoder,
                     &arena,
@@ -31,7 +35,8 @@ fn groups(input: &str) -> Vec<Result<(), CheckError>> {
                             .iter()
                             .find_map(|&(key, name)| (id == key).then_some(name))
                     },
-                ));
+                );
+                results.push(checked.map(|members| receive(&members)));
             }
             Line::OtherExpr {
                 ie,
@@ -93,6 +98,30 @@ fn change(path: &str, value: Value) -> String {
             *group.pointer_mut(path).unwrap() = value.clone();
         }
     })
+}
+
+#[test]
+fn handoff_only_after_the_final_rule() {
+    let mut batches = Vec::new();
+    let mut receive = |members: &[&DeclRefs]| {
+        batches.push(members.iter().map(|decl| decl.name).collect::<Vec<_>>());
+    };
+    visit_groups(INDUCTIVES, &mut receive);
+    let reversed = edit(|record| {
+        if let Some(group) = record.get_mut("inductive") {
+            group["ctors"].as_array_mut().unwrap().reverse();
+        }
+    });
+    assert_eq!(visit_groups(&reversed, &mut receive), [Ok(())]);
+    let forged = change("/recs/0/rules/1/rhs", json!(18));
+    assert_eq!(
+        visit_groups(&forged, receive),
+        [Err(Invalid("incorrect enumeration branch"))]
+    );
+    assert_eq!(
+        batches,
+        [vec![1, 2], vec![17, 18, 19, 20], vec![1, 2, 3, 4]]
+    );
 }
 
 #[test]

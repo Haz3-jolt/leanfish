@@ -1,11 +1,9 @@
 import Enumerations
 
-example : Switch.rec (motive := fun _ => Switch) Switch.on Switch.off Switch.on = Switch.on := rfl
+universe u
 
-example : Switch → Switch := Switch.rec (motive := fun _ => Switch) Switch.off
-
-example : Switch := Switch.rec (motive := fun _ : VoidToken => Switch) Switch.on Switch.off Switch.on
-
-example : Switch := Switch.rec (motive := fun _ => Switch) Switch.on Signal.stop Switch.off
-
-example (proof : ChoiceProof) : Switch := ChoiceProof.rec (motive := fun _ => Switch) Switch.off Switch.on proof
+example : MissingBranch.{u} := @Switch.rec.{u}
+example : SwappedTags.{u} := @Switch.rec.{u}
+example : WrongMotive.{u} := @Switch.rec.{u}
+example : LargeChoice := @ChoiceProof.rec
+example : Switch.rec (motive := fun _ => Switch) Switch.off Switch.on Switch.on = Switch.off := selectedOn

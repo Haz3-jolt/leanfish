@@ -17,6 +17,13 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked
       - run: cargo build --release --locked
+      - name: Check enumeration decisions and release boundary
+        run: |
+          if command -v lean && command -v leanexport; then
+            bash scripts/check-enumerations.sh
+          else
+            bash scripts/check-enumerations.sh --fixtures
+          fi
       - run: bash scripts/check-release.sh target/release/leanfish
       - run: bash scripts/test-release-paths.sh
       - run: cargo install kani-verifier --version 0.69.0 --locked

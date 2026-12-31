@@ -6,13 +6,13 @@ use rules::Domain;
 mod rules;
 mod tests;
 
-pub(super) fn check<R: BufRead>(
-    group: &Inductive,
+pub(super) fn check<'group, R: BufRead>(
+    group: &'group Inductive,
     decoder: &Decoder<R>,
     arena: &Arena,
     constant: impl Fn(ExprId) -> Option<NameId>,
     parameter: impl Fn(LevelId) -> Option<NameId>,
-) -> Result<(), CheckError> {
+) -> Result<Vec<&'group DeclRefs>, CheckError> {
     group.check_structure(decoder, arena)?;
     let ([Object(ty)], [Object(rec)]) = (&group.types[..], &group.recs[..]) else {
         return Err(Unsupported("mutual enumeration"));
@@ -142,5 +142,10 @@ pub(super) fn check<R: BufRead>(
             return Err(Invalid("incorrect enumeration branch"));
         }
     }
-    Ok(())
+    let mut members = vec![&ty.decl; count + 1];
+    for Object(ctor) in &group.ctors {
+        members[1 + ctor.cidx as usize] = &ctor.decl;
+    }
+    members.push(&rec.decl);
+    Ok(members)
 }
