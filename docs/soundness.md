@@ -82,7 +82,7 @@ in its guard. Thus activation and positive value coincide.
   one; a variable must be covered as it grows arbitrarily above the others.
 - Intern equal forms as one sort identifier within this declaration; zero is
   reserved for `Prop`. This identifier is **not** a numeric universe height.
-  More than 64 formal parameters, checked offset overflow or exhaustion of
+  More than 128 formal parameters, checked offset overflow or exhaustion of
   4,000,000 work units (one plus current atom count per insertion attempt
   or memoized result) declines rather than guessing equality.
 
@@ -91,6 +91,8 @@ two parameters with direct evaluation on 25 assignments, including equality
 classes. `simultaneous_universe_substitution` checks non-recursive replacement,
 zero and arity. `deep_shared_levels_and_limits` exercises a 50,000-node DAG.
 The [Lean comparison](../tests/fixtures/README.md) checks a real export.
+See [wide scopes](wide-levels.md) for the mask choice, substitution tests
+and differential results across the 64-bit boundary.
 
 ## Checked constant references (LEAN-12)
 
@@ -128,9 +130,9 @@ exercise mixed declarations, non-propositional signatures and type positions.
 AC-1: Check differential and adversarial cases, complete streams and bounded
 implementation obligations. Test: `cargo test --locked --workspace && bash scripts/check-proof.sh`
 
-AC-2: Replay all public cases against `2181d3ce907755be703bd73575eca2a02f6b0d29`
+AC-2: Replay all public cases against `74fd6f0b068da805deb7e387ddc551c0035cd406`
 as `BASE` and the release candidate as `HEAD` (executables as in the paired
-replay section). This baseline includes scoped products, safe definitions and inductive
+replay section). This baseline includes wide universes, scoped products, safe definitions and inductive
 structural validation, including the rejections of tutorials 047–049. Require a valid
 acceptance gain without wrong or lost verdicts or errors. Test: `set -o pipefail; python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD" | grep -E 'good: unsupported: .* -> accepted$'`
 
@@ -293,17 +295,19 @@ LEAN-50 AC-1: With a read-only default rustup home, setup and proofs use
 `target/rustup` while workspace checks keep the provisioned toolchain.
 Test: `bash scripts/test-kani-setup.sh`
 
-`scripts/check-proof.sh` checks the Kani version and runs the harnesses sequentially
-on `src/export/inductive/arity.rs`, `src/context.rs`, `src/level/atom.rs`,
-`src/level/substitution.rs`, `examples/recursive/field.rs` and the library via `cargo kani`
-(4 GiB virtual memory per process, GNU `timeout` at 120 s
-per harness). The recursive-field example and the [gated eta step](eta.md)
-are not release acceptance paths. Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
-failed checks and two satisfied covers for inductive arity, four for lookup,
-five for application, three each for levels, bindings and `complete_signature`,
-four for each prefix harness and two for `product_universes`.
-The five additional
-[scoped product harnesses](products.md) have fifteen covers in total.
+`scripts/check-proof.sh` checks the Kani version and runs harnesses sequentially with
+`kani` on inductive arity, context, level atoms, universe bindings and the recursive-field
+example, and with `cargo kani` on the library (4 GiB virtual memory per
+process, GNU `timeout` at 120 s per harness).
+The [eta harnesses](eta.md) exercise a test/Kani-only module; the recursive
+field checks (`only_uniform_direct_fields`, `recursive_calls_in_field_order`)
+exercise `examples/recursive/field.rs`, not release dispatch.
+Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
+failed checks and four satisfied covers for lookup and each prefix harness,
+five for application, three each for `guarded_level_rules`,
+`exact_simultaneous_bindings` and `complete_signature`, and two each
+for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
+The five [scoped product harnesses](products.md) have fifteen covers in total.
 The two eta harnesses have seven covers and the two recursive-field
 harnesses have three.
 A failed assertion fails the script.
@@ -348,6 +352,17 @@ payloads, the production `bindings` iterator exists exactly for equal lengths
 and emits each original pair in position order and nothing more. Covers
 include both arity errors and a swap. This checks positional pairing, not
 normalization of arguments, map insertion, environment lookup or restoration.
+
+### `wide_parameter_rules`
+
+For any two slots and any probe position in 0–127, Kani checks that
+`Atom::parameter` has exactly its own bit in its variable and guard and
+offset zero. One parameter dominates another exactly when their slots agree.
+`when_positive` keeps the first variable, has offset zero and contains
+exactly the union of the two bits. The original dominates that guarded atom;
+the converse holds exactly for equal slots. Two covers cross the word boundary
+and reach slot 127. This assumes the range check in `Scope::new`; it does not
+verify the name map or traversal.
 
 ### `guarded_level_rules`
 

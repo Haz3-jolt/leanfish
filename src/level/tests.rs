@@ -131,7 +131,47 @@ fn deep_shared_levels_and_limits() {
     let mut limited = Scope::new(&levels, &[]).unwrap();
     limited.budget = 3;
     assert_eq!(limited.sort(LevelId(2)), Err(LIMIT));
-    let params: Vec<_> = (1..=65).map(NameId).collect();
-    assert!(Scope::new(&levels, &params[..64]).is_ok());
+    let params: Vec<_> = (1..=129).map(NameId).collect();
+    assert!(Scope::new(&levels, &params[..128]).is_ok());
     assert!(matches!(Scope::new(&levels, &params), Err(Unsupported(_))));
+}
+
+#[test]
+fn wide_simultaneous_substitution() {
+    let params: Vec<_> = (1..=128).map(NameId).collect();
+    let mut levels = Levels(params.iter().copied().map(Param).collect());
+    let slot = |index: u32| LevelId(index + 1);
+    levels.0.extend([
+        Max(slot(63), slot(65)),
+        IMax(LevelId(129), slot(64)),
+        IMax(LevelId(129), slot(99)),
+        Max(LevelId(130), LevelId(131)),
+        Max(slot(64), slot(99)),
+        IMax(LevelId(129), LevelId(133)),
+        Max(slot(63), slot(64)),
+        Max(slot(65), slot(99)),
+        IMax(LevelId(135), LevelId(136)),
+    ]);
+    let mut caller = Scope::new(&levels, &params).unwrap();
+    let mut sorts = std::collections::HashSet::from([0]);
+    for index in 0..128 {
+        assert!(sorts.insert(caller.sort(slot(index)).unwrap()));
+    }
+    let mut args: Vec<_> = (0..128).map(slot).collect();
+    let mut instantiate = |arguments: &[LevelId], root| {
+        caller
+            .with_arguments(&params, arguments, |scope| scope.sort(root))
+            .unwrap()
+    };
+    let original = instantiate(&args, LevelId(132));
+    assert_eq!(original, instantiate(&args, LevelId(134)));
+    let swapped = instantiate(&args, LevelId(137));
+    assert_ne!(original, swapped);
+    args.swap(64, 65);
+    assert_eq!(swapped, instantiate(&args, LevelId(132)));
+    args[64] = LevelId::ZERO;
+    args[99] = LevelId::ZERO;
+    assert_eq!(instantiate(&args, LevelId(132)), 0);
+    caller.budget = 4;
+    assert_eq!(caller.sort(LevelId(134)), Err(LIMIT));
 }
