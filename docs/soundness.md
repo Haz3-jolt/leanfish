@@ -222,15 +222,18 @@ On x86-64 Linux with rustup, Rust 1.100.0, Cargo's bin directory on `PATH`,
 and network access for installation, run from the root:
 
 ```sh
-cargo install kani-verifier --version 0.69.0 --locked
-kani setup
+bash scripts/setup-kani.sh
 bash scripts/check-proof.sh
 cargo test --locked lookup_lifts_dependent_binder
 ```
 
-The script checks the Kani version and runs standalone harnesses for inductive
-arity, context, level atoms and recursive fields, and library harnesses
-via `cargo kani`, including the export profile and gated function eta checks.
+LEAN-50 AC-1: With a read-only default rustup home, setup and proofs use
+`target/rustup` while workspace checks keep the provisioned toolchain.
+Test: `bash scripts/test-kani-setup.sh`
+
+`scripts/check-proof.sh` checks the Kani version and runs standalone harnesses
+for inductive arity, context, level atoms and recursive fields, and library
+harnesses via `cargo kani`, including the export profile and gated function eta checks.
 Runs are sequential (4 GiB virtual memory per process, GNU `timeout` at 120 s
 per harness). Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
 failed checks and four satisfied covers per context and prefix harness,
