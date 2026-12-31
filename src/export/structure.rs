@@ -1,14 +1,16 @@
 use super::{Arena, DeclRefs, Decoder, Expr, ExprId, Inductive, Level, LevelId, NameId, Object};
 use crate::CheckError::{self, Invalid, Unsupported};
 use crate::Declarations;
-use crate::term::{Recursor, Signature};
+use crate::term::{Recursor, Signature, StructureRecursor};
+use std::collections::HashSet;
 use std::io::BufRead;
+use std::iter::once;
 
 mod schema;
 use schema::{Node, Schema};
 
 #[derive(Debug, Eq, PartialEq)]
-pub struct CheckedGroup([Signature; 3]);
+pub struct CheckedGroup(Vec<Signature>);
 
 fn project(arena: &Arena, id: ExprId) -> Option<Node<NameId, ExprId>> {
     let param = |level| match arena.levels.get(level)? {
@@ -104,25 +106,89 @@ impl Inductive {
         schema
             .elimination(&read, field_arity, recursor.ty, arena.resolve(rule.rhs)?)
             .ok_or(Invalid("structure eliminator or rule"))?;
-        recursor.recursor = Some(Recursor {
+        recursor.recursor = Some(Recursor::Structure(StructureRecursor {
             family: family.name,
             constructor: constructor.name,
             field_arity,
-        });
-        Ok(CheckedGroup([family, constructor, recursor]))
+        }));
+        Ok(CheckedGroup::new(family, [constructor], recursor))
     }
 }
 
 impl CheckedGroup {
+    pub(super) fn new(
+        family: Signature,
+        constructors: impl IntoIterator<Item = Signature>,
+        recursor: Signature,
+    ) -> Self {
+        let members = once(family).chain(constructors).chain(once(recursor));
+        Self(members.collect())
+    }
+
     pub fn publish(self, declarations: &mut Declarations) -> Result<(), CheckError> {
-        if self
-            .0
-            .iter()
-            .any(|member| declarations.contains_key(&member.name))
-        {
-            return Err(Invalid("duplicate declaration name"));
+        let mut names = HashSet::with_capacity(self.0.len());
+        for member in &self.0 {
+            if !names.insert(member.name) || declarations.contains_key(&member.name) {
+                return Err(Invalid("duplicate declaration name"));
+            }
         }
-        declarations.extend(self.0.map(|member| (member.name, member)));
+        declarations.extend(self.0.into_iter().map(|member| (member.name, member)));
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn signature(name: u32) -> Signature {
+        Signature {
+            name: NameId(name),
+            params: Vec::new(),
+            ty: Arena::default().push(0, Expr::Sort(LevelId::ZERO)).unwrap(),
+            recursor: None,
+        }
+    }
+
+    #[test]
+    fn publishes_empty_unary_and_binary_families() {
+        for count in 0..=2 {
+            let constructors = (2..2 + count).map(signature);
+            let group = CheckedGroup::new(signature(1), constructors, signature(2 + count));
+            let expected: Vec<_> = (1..=2 + count).map(signature).collect();
+            assert_eq!(group.0, expected);
+
+            let mut declarations = Declarations::new();
+            group.publish(&mut declarations).unwrap();
+            assert_eq!(declarations.len(), expected.len());
+            for member in expected {
+                assert_eq!(declarations.get(&member.name), Some(&member));
+            }
+        }
+    }
+
+    #[test]
+    fn duplicate_constructors_publish_nothing() {
+        let group = CheckedGroup::new(signature(1), [signature(2), signature(2)], signature(3));
+        let mut declarations = Declarations::new();
+        assert_eq!(
+            group.publish(&mut declarations),
+            Err(Invalid("duplicate declaration name"))
+        );
+        assert!(declarations.is_empty());
+    }
+
+    #[test]
+    fn recursor_collision_preserves_environment() {
+        let group = CheckedGroup::new(signature(1), [signature(2), signature(3)], signature(4));
+        let mut existing = signature(4);
+        existing.params.push(NameId(5));
+        let mut declarations = Declarations::from([(existing.name, existing)]);
+        assert_eq!(
+            group.publish(&mut declarations),
+            Err(Invalid("duplicate declaration name"))
+        );
+        assert_eq!(declarations.len(), 1);
+        assert_eq!(declarations[&NameId(4)].params, [NameId(5)]);
     }
 }

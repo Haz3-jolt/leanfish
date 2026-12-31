@@ -16,7 +16,7 @@ pub(super) fn eliminate(
     context: &[BinderType],
     scope: &mut crate::level::Scope,
     simple: &mut super::Simple,
-    recursor: &crate::term::Recursor,
+    recursor: &crate::term::StructureRecursor,
     levels: &[crate::level::LevelId],
     [parameter, motive, minor, major]: [crate::term::ExprId; 4],
 ) -> Result<BinderType, crate::CheckError> {

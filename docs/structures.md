@@ -55,17 +55,21 @@ then discarded. It cannot install arbitrary reduction code.
 The decoder retains safety, recursion and elimination flags. The 3.2 decoder
 resolves constant names and universe arguments into the arena. `check_structure`
 validates group relationships before `check_semantics` derives the rule.
-Only then does the decoder return a `CheckedGroup`. Its `publish` preflights
-all three canonical names against the same `Declarations` used by definitions
-and theorems in `check_records`, then extends it once. A failed check or
-collision cannot leave a member behind. This assumes ordinary infallible
-map insertion after preflight, not recovery from allocation failure. Member
-types are arena references, not invented theorem proofs. Ordinary declarations
-publish only their checked signature. A reference to a family before its group
-is rejected at use; the same definition after the group can check.
+Only then does the decoder return a `CheckedGroup`. After validating a
+family, a validator passes its checked family signature, constructors in
+tag order and recursor to `CheckedGroup::new`. This gives a group with
+two more signatures than constructors. Before inserting anything, `publish`
+checks for duplicate canonical names within the group and collisions with
+the single `Declarations` map. A collision on the last member leaves the
+whole map unchanged. The structure validator still requires one constructor.
+The shared batch representation grants no additional semantic acceptance.
 
-Only a checked recursor signature carries the family, constructor and field
-arity. The definition path in `kernel::infer` consumes exactly four
+The definition path in `kernel::infer` dispatches on the checked recursor
+descriptor before taking arguments. An enumeration descriptor stores its
+constructors in tag order, including an empty sequence for an empty family.
+Enumeration elimination returns unsupported without consuming frames.
+Only the structure path, with one constructor and a checked field arity,
+consumes exactly four
 arguments for the following restricted application, with `A` and `B` local
 type variables, `A : Type u`, `B : Sort v`, and a **direct** field (`n = 0`):
 

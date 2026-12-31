@@ -154,14 +154,10 @@ fn checked_members_and_downstream_definition() {
     assert_eq!(entries[&NameId(20)].params, [NameId(2)]);
     assert_eq!(entries[&NameId(30)].params, [NameId(2), NameId(31)]);
     for (name, arity) in [(6, 0), (19, 2)] {
-        assert_eq!(
-            entries[&NameId(name)]
-                .recursor
-                .as_ref()
-                .unwrap()
-                .field_arity,
-            arity
-        );
+        let Some(term::Recursor::Structure(descriptor)) = &entries[&NameId(name)].recursor else {
+            panic!("expected structure recursor for {name}");
+        };
+        assert_eq!(descriptor.field_arity, arity);
     }
     let renamed = STRUCTURES
         .replace("Parcel", "Container")

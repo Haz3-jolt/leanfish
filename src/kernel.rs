@@ -2,7 +2,7 @@ use crate::CheckError::{self, Invalid, Unsupported};
 use crate::Declarations;
 use crate::context::{BinderType, LocalContext, apply, lookup};
 use crate::level::{LevelId, Scope};
-use crate::term::{Arena, Expr, ExprId, NameId, Theorem};
+use crate::term::{Arena, Expr, ExprId, NameId, Recursor, Theorem};
 
 mod definition;
 #[cfg(any(test, kani))]
@@ -478,32 +478,39 @@ fn infer<const DEFINITION: bool>(
                     .declarations
                     .get(&name)
                     .ok_or(Invalid("unknown constant"))?;
-                if let Some(recursor) = &decl.recursor {
-                    if !DEFINITION {
-                        return Err(Unsupported("structure recursor outside definition body"));
+                match &decl.recursor {
+                    Some(Recursor::Structure(recursor)) => {
+                        if !DEFINITION {
+                            return Err(Unsupported("structure recursor outside definition body"));
+                        }
+                        if levels.len() != decl.params.len() {
+                            return Err(Invalid("universe arity mismatch"));
+                        }
+                        let mut next = || match pending.pop() {
+                            Some(Frame::Function(argument)) => Ok(argument),
+                            _ => Err(Unsupported("partial structure recursor")),
+                        };
+                        vec![structure::eliminate(
+                            arena,
+                            &context,
+                            scope,
+                            simple,
+                            recursor,
+                            levels,
+                            [next()?, next()?, next()?, next()?],
+                        )?]
                     }
-                    if levels.len() != decl.params.len() {
-                        return Err(Invalid("universe arity mismatch"));
+                    Some(Recursor::Enumeration(_)) => {
+                        return Err(Unsupported("enumeration recursor"));
                     }
-                    let mut next = || match pending.pop() {
-                        Some(Frame::Function(argument)) => Ok(argument),
-                        _ => Err(Unsupported("partial structure recursor")),
-                    };
-                    vec![structure::eliminate(
-                        arena,
-                        &context,
-                        scope,
-                        simple,
-                        recursor,
-                        levels,
-                        [next()?, next()?, next()?, next()?],
-                    )?]
-                } else {
-                    let mut signature = scope.with_arguments(&decl.params, levels, |instance| {
-                        definition::signature(arena, decl.ty, instance, simple)
-                    })?;
-                    signature.reverse();
-                    signature
+                    None => {
+                        let mut signature =
+                            scope.with_arguments(&decl.params, levels, |instance| {
+                                definition::signature(arena, decl.ty, instance, simple)
+                            })?;
+                        signature.reverse();
+                        signature
+                    }
                 }
             }
             Expr::Pi { .. } if DEFINITION => {
@@ -570,6 +577,53 @@ fn infer<const DEFINITION: bool>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recursor_dispatch_precedes_argument_collection() {
+        use crate::term::{EnumerationRecursor, Signature, StructureRecursor};
+
+        let mut terms = Terms::default();
+        let name = NameId(1);
+        let family = NameId(2);
+        let ty = terms.add(Expr::Sort(LevelId::ZERO));
+        let value = terms.add(Expr::Const {
+            name,
+            levels: Box::new([]),
+        });
+        let check = |recursor| {
+            let declaration = Signature {
+                name,
+                params: vec![],
+                ty,
+                recursor: Some(recursor),
+            };
+            let declarations = Declarations::from([(name, declaration)]);
+            let mut scope = Scope::new(&terms.arena.levels, &[]).unwrap();
+            infer::<true>(
+                &terms.arena,
+                value,
+                LocalContext::new(),
+                &mut scope,
+                &mut Simple::new(&declarations, true),
+            )
+        };
+        let structure = Recursor::Structure(StructureRecursor {
+            family,
+            constructor: NameId(3),
+            field_arity: 1,
+        });
+        assert_eq!(
+            check(structure),
+            Err(Unsupported("partial structure recursor"))
+        );
+        for constructors in [vec![], vec![NameId(4), NameId(3)]] {
+            let enumeration = Recursor::Enumeration(EnumerationRecursor {
+                family,
+                constructors: constructors.into_boxed_slice(),
+            });
+            assert_eq!(check(enumeration), Err(Unsupported("enumeration recursor")));
+        }
+    }
 
     fn check_theorem(
         arena: &Arena,
