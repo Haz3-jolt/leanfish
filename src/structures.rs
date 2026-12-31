@@ -7,7 +7,10 @@ const BOX: &str = include_str!("../tests/fixtures/nbox.ndjson");
 const MAGMA: &str = include_str!("../tests/fixtures/magma.ndjson");
 const STRUCTURES: &str = include_str!("../tests/fixtures/structures.ndjson");
 
-fn measure(input: impl BufRead, structures: bool) -> (Result<(), CheckError>, usize, Declarations) {
+fn measure<R: BufRead>(
+    input: R,
+    structures: bool,
+) -> (Result<(), CheckError>, export::Decoder<R>, Declarations) {
     let mut decoder = export::Decoder::new(input);
     decoder.structures = structures;
     let mut declarations = Declarations::new();
@@ -16,24 +19,35 @@ fn measure(input: impl BufRead, structures: bool) -> (Result<(), CheckError>, us
         &mut kernel::PrefixCache::default(),
         &mut declarations,
     );
-    (result, decoder.decoded, declarations)
+    (result, decoder, declarations)
 }
 
 fn run(input: &str) -> (Result<(), CheckError>, usize, Declarations) {
-    measure(input.as_bytes(), true)
+    let (result, decoder, declarations) = measure(input.as_bytes(), true);
+    (result, decoder.decoded, declarations)
 }
 
-fn stop_record(path: impl AsRef<std::path::Path>, decoded: usize) -> (String, Value) {
-    let line = std::io::BufReader::new(std::fs::File::open(path).unwrap())
-        .lines()
-        .nth(decoded - 1)
-        .unwrap()
-        .unwrap();
-    let record: serde_json::Map<String, Value> = serde_json::from_str(&line).unwrap();
-    record
+fn stop_record<R: BufRead>(decoder: &export::Decoder<R>) -> (usize, String, Value) {
+    let (position, line) = decoder.current_record();
+    let record: serde_json::Map<String, Value> = serde_json::from_str(line).unwrap();
+    let (tag, payload) = record
         .into_iter()
         .find(|(key, _)| !matches!(key.as_str(), "ie" | "in" | "il"))
-        .unwrap()
+        .unwrap();
+    (position, tag, payload)
+}
+
+#[test]
+fn v31_decline_before_decode() {
+    let identity = include_str!("../tests/fixtures/identity31.ndjson");
+    let input = format!(r#"{identity}{{"inductive":{{"types":[],"ctors":[],"recs":[]}}}}"#);
+    for structures in [false, true] {
+        let (result, decoder, declarations) = measure(input.as_bytes(), structures);
+        assert_eq!(result, Err(Unsupported("3.1.0 record")));
+        assert_eq!((decoder.decoded, declarations.len()), (12, 1));
+        let (position, tag, _) = stop_record(&decoder);
+        assert_eq!((position, tag.as_str()), (13, "inductive"));
+    }
 }
 
 #[test]
@@ -51,18 +65,18 @@ fn frozen_progress() {
         let mut stops = std::collections::BTreeMap::new();
         for path in &paths {
             let reader = std::io::BufReader::new(std::fs::File::open(path).unwrap());
-            let (result, decoded, declarations) = measure(reader, structures);
-            parsed += decoded;
+            let (result, decoder, declarations) = measure(reader, structures);
+            parsed += decoder.decoded;
             verified += declarations.len();
             groups += declarations
                 .values()
                 .filter(|sig| sig.recursor.is_some())
                 .count();
             if let Err(Unsupported(reason)) = result {
-                let (tag, _) = stop_record(path, decoded);
+                let (position, tag, _) = stop_record(&decoder);
                 *stops.entry(tag.clone()).or_insert(0) += 1;
                 println!(
-                    "structures={structures} {path}: first unsupported {decoded} {tag}: {reason}"
+                    "structures={structures} {path}: first unsupported {position} {tag}: {reason}"
                 );
             } else {
                 println!("structures={structures} {path}: {result:?}");
@@ -97,17 +111,18 @@ fn semantic_frontier() {
     }
     for structures in [false, true] {
         let reader = std::io::BufReader::new(std::fs::File::open(&path).unwrap());
-        let (result, decoded, declarations) = measure(reader, structures);
+        let (result, decoder, declarations) = measure(reader, structures);
+        let decoded = decoder.decoded;
         let Err(Unsupported(reason)) = result else {
             panic!("expected decline after {decoded} records: {result:?}");
         };
-        let (tag, payload) = stop_record(&path, decoded);
+        let (position, tag, payload) = stop_record(&decoder);
         println!(
-            "structures={structures} parsed={decoded} verified={} first_unsupported={decoded} variant={tag} reason={reason}",
+            "structures={structures} parsed={decoded} verified={} first_unsupported={position} variant={tag} reason={reason}",
             declarations.len()
         );
         if structures {
-            assert_eq!(decoded, 122);
+            assert_eq!((decoded, position), (122, 122));
             assert_eq!(tag, "inductive");
             assert_eq!(payload["types"][0]["numIndices"], 1);
             assert_eq!(reason, "structure shape");

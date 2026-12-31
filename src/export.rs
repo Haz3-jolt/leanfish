@@ -513,6 +513,8 @@ pub struct Decoder<R> {
     pub structures: bool,
     #[cfg(test)]
     pub decoded: usize,
+    #[cfg(test)]
+    position: usize,
     input: R,
     line: String,
     version: Option<Version>,
@@ -521,6 +523,11 @@ pub struct Decoder<R> {
 }
 
 impl<R: BufRead> Decoder<R> {
+    #[cfg(test)]
+    pub(super) fn current_record(&self) -> (usize, &str) {
+        (self.position, &self.line)
+    }
+
     pub(super) fn allows_scoped_products(&self, declaration: &Theorem) -> bool {
         self.version
             .is_some_and(|version| version.allows_scoped_products(declaration.params.len()))
@@ -532,6 +539,8 @@ impl<R: BufRead> Decoder<R> {
             structures: false,
             #[cfg(test)]
             decoded: 0,
+            #[cfg(test)]
+            position: 0,
             input,
             line: String::new(),
             version: None,
@@ -653,6 +662,10 @@ impl<R: BufRead> Decoder<R> {
             == 0
         {
             return Ok(None);
+        }
+        #[cfg(test)]
+        {
+            self.position += 1;
         }
         let line = match self.version {
             Some(Version::V31) => v31::decode(&self.line, arena)?,

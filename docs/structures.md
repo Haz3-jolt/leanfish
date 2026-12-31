@@ -1,7 +1,7 @@
 # One-field structures: test-only integration
 
-**Release authorization is disabled.** P-2354 keeps T-158 prerequisite-only.
-Provider merge `f3590d7de0ee` includes `74fd6f0b068d` but not landed LEAN-12
+**Release authorization is disabled.** P-3082 and P-3319 keep T-209 prerequisite-only.
+Provider merge `b0cdd7504996` includes `3357e9e31cf7` but not landed LEAN-12
 constants or scoped substitution. The wire checks run in the default decoder;
 structure semantics and publication remain test-only. There is no CLI flag,
 input metadata or runtime environment setting to authorize a structure.
@@ -85,8 +85,8 @@ projection, recursive or indexed groups, or unrestricted constant references.
 
 ## Evidence and limits
 
-R-445 ran `bash scripts/check-structures.sh` on `f3590d7de0ee` and again
-with the CI pin check. Both runs passed with Lean v4.38.0-rc1 (`4b0b4e96`,
+R-554 ran `bash scripts/check-structures.sh` on the refreshed checkout.
+It passed with Lean v4.38.0-rc1 (`4b0b4e96`,
 lean4export 3.2.0). The CI `check` job installs this toolchain with elan
 and runs the no-argument script in addition to the optimized fixture tests.
 The script checks the full Lean commit, uses `leanexport` from the same
@@ -121,34 +121,37 @@ arbitrary graph shapes or consistency. All earlier proof gates remain required.
 
 ## Frozen comparison and hold
 
-P-2283 reported a lost `good/perf/level-max-imax` decision when comparing
-the LEAN-29 base against the older `a7bfce0223c5`. R-445 compared locked
-release builds of `74fd6f0b068da805deb7e387ddc551c0035cd406` and its
-provider refresh `f3590d7de0ee7adc262eb74b0a201af36f2572f7`. Both accepted
-that case. These are **local prerequisite results**, not independent
-measurements of an integrated LEAN-12 base or the next published SHA.
+R-554 compared separate locked release builds of base
+`3357e9e31cf776a44a87d69b80680e2bfba63657` and the working tree on provider
+merge `b0cdd7504996bd1200ede4a091f343ae53cbbdc7` with the test-only counter
+fix. The merge includes that base, unlike the earlier P-3075 comparison.
+These are **local prerequisite results**, not independent measurements of
+an integrated LEAN-12 base or the next published SHA.
 
 | cb9adefe, 493 inputs | Valid accepted / 258 | Invalid rejected / 235 | Declines | Gained / lost / wrong / errors |
 | --- | ---: | ---: | ---: | ---: |
-| Base `74fd6f0b068d` | 30 | 20 | 443 | — |
-| Release `f3590d7de0ee` | 30 | 20 | 443 | 0 / 0 / 0 / 0 |
-| Test-only vs release `f3590d7de0ee` | 31 | 39 | 423 | 20 / 0 / 0 / 0 |
+| Base `3357e9e31cf7` | 30 | 20 | 443 | — |
+| R-554 release vs base | 30 | 20 | 443 | 0 / 0 / 0 / 0 |
+| R-554 test-only vs release | 31 | 39 | 423 | 20 / 0 / 0 / 0 |
 
 All release outcome categories matched. Test-only gains include one
 valid structure and 19 rejections by existing group validation now reachable
 past constants. They are **not** additional release decisions.
 
-`frozen_progress` counts successfully parsed typed lines (including a parsed
-line that stops checking) separately from entries actually published. A
-group contributes three declarations, not one. Each input starts empty.
+`frozen_progress` counts successfully decoded typed lines separately from
+entries actually published. A group contributes three declarations, not one.
+Each input starts empty. The one-based physical position advances on read,
+even when the version decoder declines before producing a typed line.
+`v31_decline_before_decode` checks that a 3.1 inductive after the identity
+theorem stops at record 13 with 12 parsed records and one verified declaration.
 
 | Mode | Parsed lines | Verified declarations | Of which structure members | First unsupported record tags |
 | --- | ---: | ---: | ---: | --- |
-| Default | 7,136 | 63 | 0 | 436 const, 3 letE, 1 def, 2 meta, 1 axiom |
-| Test-only | 21,172 | 75 | 12 | 398 inductive, 12 def, 4 thm, 3 letE, 2 meta, 2 axiom, 1 natVal, 1 proj |
+| Base and R-554 release (each) | 7,170 | 65 | 0 | 438 const, 3 letE, 1 def, 1 axiom |
+| R-554 test-only | 21,222 | 79 | 12 | 398 inductive, 14 def, 4 thm, 3 letE, 2 axiom, 1 natVal, 1 proj |
 
-First unsupported positions range from 1 to 115 by default and 1 to 204
-in test-only mode. To cross-check the default counts, R-445 also replayed
+First unsupported positions range from 5 to 115 by default and 5 to 204
+in test-only mode. To cross-check the default counts, R-554 also replayed
 successive prefixes against each release binary until its first error other
 than `no checked declaration`. Count only accepted `def` and `thm` prefixes
 as verified, and exclude unreadable or unparseable lines from parsed counts.
@@ -163,8 +166,9 @@ tar xzf "$archive" -C target/frozen
 find target/frozen -name '*.ndjson' -type f | cargo test --locked --lib structures::frozen_progress -- --ignored --exact --nocapture
 ```
 
-**Full Mathlib was not mounted in R-445.** The following measurements are
-only for the regenerated Lean export `zero-add-eq.ndjson`:
+**Full Mathlib was not mounted in R-554.** P-3075 reported an expression
+decline for the previous pair, not a record number or variant. The following
+measurements are only for the regenerated Lean export `zero-add-eq.ndjson`:
 
 | Mode | Parsed records | Verified declarations | First unsupported record and variant |
 | --- | ---: | ---: | --- |
@@ -177,7 +181,7 @@ declaration through record 11 and declines the expression at 12.
 members at 43 (Zero), six at 81 (Add), then checks that the indexed group
 leaves all six signatures unchanged. No benchmark names enter the checker.
 
-P-2354 requires a provider refresh against the landed LEAN-12 SHA, then
+P-3082 requires a provider refresh against the landed LEAN-12 SHA, then
 production wiring to the shared checked environment. After publication the
 operator must independently replay both exact revisions on cb9adefe and full
 Mathlib, reporting parsed records, verified declarations, first unsupported
