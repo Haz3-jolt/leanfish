@@ -1,9 +1,9 @@
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[cfg_attr(kani, derive(kani::Arbitrary))]
-pub enum Head {
+pub enum Head<Id = usize> {
     Family,
     Variable(usize),
-    Application(usize, usize),
+    Application(Id, Id),
     Other,
 }
 
@@ -32,11 +32,11 @@ pub fn de_bruijn(slot: usize, depth: usize) -> Option<usize> {
     (slot < depth).then(|| depth - 1 - slot)
 }
 
-pub fn classify(
-    mut root: usize,
+pub fn classify<Id: Copy + PartialEq>(
+    mut root: Id,
     parameters: usize,
     prior_fields: usize,
-    node: impl Fn(usize) -> Head,
+    node: impl Fn(Id) -> Head<Id>,
 ) -> Option<Field> {
     let depth = prior_fields.checked_add(parameters)?;
     if let Head::Variable(index) = node(root) {
