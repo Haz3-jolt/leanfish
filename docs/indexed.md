@@ -67,19 +67,27 @@ is needed. For a proof-only rerun after setup use `bash scripts/check-proof.sh`.
 ```bash
 set -euo pipefail
 unset CARGO_TARGET_DIR
+archive=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
+test "$(lean --githash)" = 4b0b4e960f459d46bcc702df65fcda065cba602f
 bash scripts/check-indexed.sh
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
+LEANFISH_DIAGNOSTIC_INPUT=tests/fixtures/identity.ndjson cargo test --locked --lib prefix_cache_diagnostics -- --ignored
 cargo build --release --locked
 bash scripts/check-release.sh target/release/leanfish
 bash scripts/test-release-paths.sh
-bash scripts/check-eta.sh target/release/leanfish /opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
+cargo test --locked --release --test cli
+python3 scripts/check-definitions.py target/release/leanfish
+bash scripts/check-products.sh
+bash scripts/check-eta.sh target/release/leanfish "$archive"
+bash scripts/check-wide.sh "$archive"
 bash scripts/test-kani-setup.sh 2>&1 | tee target/check-proof.log
-test "$(grep '^Checking harness ' target/check-proof.log | sort -u | wc -l)" -ge 15
+test "$(grep '^Checking harness ' target/check-proof.log | sort -u | wc -l)" -ge 21
 awk '/cover properties satisfied/ { covered += $2; total += $4 }
-     END { exit !(covered == total && total >= 43) }' target/check-proof.log
-for harness in kernel::eta::proofs::{fresh_index,typed_expansion} \
+     END { exit !(covered == total && total >= 60) }' target/check-proof.log
+for harness in kernel::product::proofs::{formation,scoped_lookup,application,binder_cutoffs,variable_edits} \
+               wide_parameter_rules kernel::eta::proofs::{fresh_index,typed_expansion} \
                only_uniform_direct_fields recursive_calls_in_field_order \
                proof::indexed_{constructor,elimination,computation}; do
   grep -Fx "Checking harness $harness..." target/check-proof.log
@@ -115,24 +123,29 @@ substitution, general inductives or kernel consistency.
 
 ## Decisions and gates
 
-The provider merged `8dbedd9c043f` (LEAN-50) into `ba362b2c7f35` to produce
-`920d62e7cd32`. The workflow, checkout-local Kani environment, setup and
-read-only regression match main. The only addition to the proof script is
-the three indexed harnesses. On this merge the pinned indexed and eta Lean
-differentials, the [recursive replay](recursive.md#reproduce), formatting,
-strict Clippy, workspace tests (75 passed, one diagnostic ignored) and
-release checks passed locally. The read-only setup regression
-verified all 15 distinct harnesses and satisfied 43/43 cover properties,
-including both eta, both recursive and all three indexed harnesses.
+Factory merged `74fd6f0b068d` (LEAN-29, including LEAN-22) into the reviewed
+`59321cbea12e` to produce `33209932665a`. The workflow, checkout-local Kani
+environment, setup and read-only regression match main. The only addition
+to the proof script relative to main is the three indexed harnesses. On this
+merge the pinned indexed, product, wide, definition and eta differentials,
+the [recursive replay](recursive.md#reproduce), formatting, strict Clippy,
+workspace tests (86 passed, one ignored diagnostic passed separately),
+locked release CLI (49 tests) and release path checks passed locally.
+The read-only rustup setup regression verified all 21 harnesses with 60/60
+covers satisfied, including all five scoped product harnesses (15 covers),
+the wide parameter harness (two) and all three indexed harnesses (seven).
 
 Replay the **local** comparison in a checkout containing both pins, with the
-frozen public archive (digest in `docs/soundness.md`):
+frozen public archive (digest in `docs/soundness.md`). For the published
+docs-only recheck, set `head` to the published SHA instead and first verify
+`git diff --exit-code 33209932665a "$head" -- . ':!docs/indexed.md'`.
 
 ```bash
 set -euo pipefail
-base=8dbedd9c043f664f938124f93e33b2882ec64991
-head=920d62e7cd324aace4b9c5015eec3672035bf517
+base=74fd6f0b068da805deb7e387ddc551c0035cd406
+head=33209932665abcc0318d6063091027ab30b6d333
 archive=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
+git merge-base --is-ancestor 2181d3ce907755be703bd73575eca2a02f6b0d29 "$base"
 git merge-base --is-ancestor "$base" "$head"
 git diff --exit-code "$base" "$head" -- .github/workflows scripts/{kani-env,setup-kani,test-kani-setup}.sh
 diff -u <(git show "$base:scripts/check-proof.sh") \
@@ -148,29 +161,29 @@ bins=("$pair/$base/target/release/leanfish" "$pair/$head/target/release/leanfish
 python3 scripts/check-arena.py "$archive" "${bins[@]}"
 ```
 
-| Measure | `8dbedd9c043f` | `920d62e7cd32` |
+| Public replay / local probes | `74fd6f0b068d` | `33209932665a` |
 | --- | ---: | ---: |
 | Indexed schemas exercised in isolation | 0 | 2 |
 | Indexed groups registered by the checker | 0 | 0 |
-| Verified public declaration occurrences | 58 | 58 |
-| Valid files accepted | 28/258 | 28/258 |
-| Invalid files rejected (typing + malformed) | 15 + 4 of 235 | 15 + 4 of 235 |
-| Completed correct decisions | 47 | 47 |
-| Declines | 446 | 446 |
+| Verified public declaration occurrences | 63 | 63 |
+| Valid files accepted | 30/258 | 30/258 |
+| Invalid files rejected (typing + malformed) | 16 + 4 of 235 | 16 + 4 of 235 |
+| Completed correct decisions | 50 | 50 |
+| Declines | 443 | 443 |
 | First public expression → declaration | `const Eq.{u_1}` → `Eq.refl` | `const Eq.{u_1}` → `Eq.refl` |
 | First local `Init` expression → declaration | `const Zero.{u}` → `Zero.mk` | `const Zero.{u}` → `Zero.mk` |
 
-No gains, losses, wrong answers or errors. First declines: 436 expressions
-(433 `const`, three `letE`), six product domains, two format versions, one
-axiom and one universe parameter limit. In archive order the first expression
-stop is `const` `Eq.{u_1}` at line 20 of
+No gains, losses, wrong answers or errors. First declines: 439 expressions,
+two format versions, one axiom and one product requiring conversion. In
+archive order the first expression stop is `const` `Eq.{u_1}` at line 20 of
 `bad/bad-prelude/forged-bool-swapped-beq-false.ndjson`, used in the result of
 `Eq.refl` in the `Eq` group at line 58. Neither checker reaches that group.
 
-The 58 occurrences are 56 definitions and two theorems. Count a declaration
+The 63 occurrences are 61 definitions and two theorems. Count a declaration
 only if the release checker accepts the entire prefix ending there, including
 in files that later fail or decline. These are not unique names or completed
-files. Run after the paired build:
+files. Run after the paired build, also checking both P-2142 regressions
+explicitly so that two identical declines cannot mask the earlier losses:
 
 ```bash
 python3 - "$archive" "${bins[@]}" <<'PY'
@@ -178,6 +191,14 @@ import collections, json, subprocess, sys, tarfile
 archive, *binaries = sys.argv[1:]
 for binary in binaries:
     counts = collections.Counter()
+    with tarfile.open(archive, 'r:gz') as cases:
+        for name, expected in [
+            ('bad/bugs/open-term-cache-context.ndjson', (1, b'invalid: product type mismatch')),
+            ('good/tutorial/029_defEqLambda.ndjson', (0, b'')),
+        ]:
+            run = subprocess.run([binary], input=cases.extractfile(name).read(),
+                                 capture_output=True, timeout=30, env={})
+            assert (run.returncode, run.stderr.strip()) == expected, (binary, name, run)
     with tarfile.open(archive, 'r|gz') as cases:
         for case in cases:
             prefix = bytearray()
@@ -195,7 +216,7 @@ for binary in binaries:
                     break
                 counts.update(kinds)
     print(counts)
-    assert counts == {'def': 56, 'thm': 2}
+    assert counts == {'def': 61, 'thm': 2}
 PY
 ```
 
@@ -260,52 +281,35 @@ expression 3), used in the result of `Zero.mk` (type expression 7).
 Neither verifies a declaration before the `Zero` group at 43; `Add` at 81
 and `Eq` at 122 are not reached either.
 
-### Independent operator evidence
+### Regression check and independent operator evidence
 
-P-1808 compared `8dbedd9c043f664f938124f93e33b2882ec64991` with the
-**pre-refresh** `ba362b2c7f35ee78e29052f35e3400dafa8e2847`. On each pin
-`cb9adefe` had 28/258 valid accepts and 19/235 invalid rejects, 47 correct
-decisions, no gains, losses, wrong answers or errors. The 446 declines were
-436 expression, six domain, two format, one axiom and one other unsupported.
-Full Mathlib separately declined on expression handling on each pin. Nine
-other large valid inputs were omitted. The specific expression, enclosing
-declaration and verified-declaration counts were unavailable for both pins.
+P-2142 measured `2181d3ce9077` against **pre-refresh** `59321cbea12e`.
+Correct decisions fell from 49 (29 valid, 20 invalid) to 47 (28 valid,
+19 invalid), with two losses and no gains, wrong answers or errors. Both
+declined full Mathlib on expression handling. The exact expression, enclosing
+declaration and verified counts were unavailable on both pins. Nine other
+large valid cases were omitted. That head lacked LEAN-22.
 
-P-1857 renewed P-1044 for the **refreshed** pair above per P-1814. The
-operator results for that run are pending, not carried over from P-1808:
+In the **public** replay `59321cbea12e` declines both cases with
+`unsupported: product as a binder domain`. In contrast, `2181d3ce9077` and
+both refreshed releases reject `openDagContextLeakFalse` at line 32 with
+`invalid: product type mismatch` and accept `defEqLambda` at line 26.
+Comparing `2181d3ce9077` to `74fd6f0b068d` also shows one valid case moving
+from `unsupported: too many universe parameters` to accepted. All three
+decisions are present on the refreshed base, not indexed validation gains.
 
-| Pin | `cb9adefe` decisions | Full Mathlib | First unsupported expression → declaration | Verified declarations |
+P-2289 requests P-1044 on the refreshed pair and a recheck on the published
+docs-only snapshot. Only the public archive is mounted here. Neither its 63
+verified occurrences nor the `Init` diagnostic is a private measurement.
+
+| Operator pin | `cb9adefe` decisions | Full Mathlib | First unsupported expression → declaration | Verified declarations |
 | --- | --- | --- | --- | --- |
-| `8dbedd9c043f` | pending | pending | unavailable | unavailable |
-| `920d62e7cd32` | pending | pending | unavailable | unavailable |
+| `74fd6f0b068d` | pending | pending | unavailable | unavailable |
+| `33209932665a` | pending | pending | unavailable | unavailable |
 
-Only the public archive is mounted here. Neither its 58 verified occurrences
-nor the `Init` prefix establishes private coverage.
-
-### Hold after main advanced (P-1982, P-2029)
-
-P-1998 measured `2181d3ce907755be703bd73575eca2a02f6b0d29` against the
-**same stale head** `ba362b2c7f35`, not `920d62e7cd32`. The newer main
-had 29 valid accepts, 20 invalid rejects and 444 declines (439 expression,
-two format, two other unsupported, one axiom). The head repeated P-1808:
-49 → 47 correct decisions, two losses, no gains, wrong answers or errors.
-Both declined full Mathlib on expression handling; the exact expression,
-enclosing declaration and verified counts were unavailable for each.
-
-The newer main was absent from this checkout. Both **local** pins decline
-the two affected public cases on a product as a binder domain:
-
-| Case | Declaration | First product domain (expression ID) |
-| --- | --- | --- |
-| `bad/bugs/open-term-cache-context` | `openDagContextLeakFalse`, line 32 | value 20 → function 18 → lambda domain 3 |
-| `good/tutorial/029_defEqLambda` | `defEqLambda`, line 26 | type 11 → product domain 2 |
-
-Replacing only that domain node with `bvar 0` in memory changed both pins'
-diagnostic to `invalid: unbound proposition variable` in each case. This
-localizes the old stops, not the cause of the cross-base losses. Recheck
-both after the provider refresh, preserving LEAN-22, the indexed harnesses
-and the Kani regression. If losses persist, compare the first divergent
-declaration and expression before changing semantics. AC-3 remains open for
-combined checks, P-1044 on the new pair including separate full Mathlib and
-per-pin diagnostics, a recheck on the published docs-only snapshot, CI and
-fresh independent review.
+AC-3 remains on hold for paired operator results (including gains, losses,
+wrong answers, errors and decline reasons), separate full Mathlib results,
+per-pin diagnostics and counts or explicit unavailability, the published
+snapshot recheck, CI and fresh independent review. If a loss persists,
+compare the first divergent declaration and expression in the affected
+stream before changing semantics.
