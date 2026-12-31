@@ -50,9 +50,12 @@ done
 [[ $status == 0 && ! -e target/kani/kani-release.tar.gz ]]
 for pid in "${pids[@]:2}"; do
     log="target/harnesses-$pid"
-    [[ $(sort -u "$log" | wc -l) -ge 32 ]]
+    [[ $(sort -u "$log" | wc -l) -ge 36 ]]
     for harness in kernel::structure::structure_application lifted_field structure_rule \
+                   enumeration_telescope enumeration_elimination \
+                   kernel::enumeration::{enumeration_application,enumeration_forwarding} \
                    proof::indexed_{constructor,elimination,computation} export::recursive::direct_call_operand \
+                   strictly_positive_function_fields occurrence::higher_order_ih_preserves_bindings \
                    uniform_prefix_at_depth no_family_in_indices; do
         grep -Fq -- "--harness $harness --exact" "$log"
     done
