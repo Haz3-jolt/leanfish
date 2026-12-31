@@ -35,11 +35,13 @@ fn check_stream<R: BufRead>(input: R, cache: &mut kernel::PrefixCache) -> Result
         if declarations.contains(&declaration.name) {
             return Err(CheckError::Invalid("duplicate declaration name"));
         }
-        if matches!(record, export::Record::Definition(_)) {
-            kernel::check_definition(&arena, declaration)?;
-        } else {
-            kernel::check_theorem(&arena, declaration, cache)?;
-        }
+        let definition = matches!(record, export::Record::Definition(_));
+        match (definition, decoder.allows_scoped_products(declaration)) {
+            (true, true) => kernel::check_definition(&arena, declaration),
+            (true, false) => kernel::check_simple_definition(&arena, declaration),
+            (false, true) => kernel::check_theorem(&arena, declaration, cache),
+            (false, false) => kernel::check_simple(&arena, declaration, cache),
+        }?;
         declarations.insert(declaration.name);
     }
     if declarations.is_empty() {
