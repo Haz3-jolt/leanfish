@@ -90,11 +90,11 @@ fn record_keys_and_order() {
         r#"{"sort":0,"ie":7}"#,
         r#"{"lam":{"type":1,"body":2,"name":3,"binderInfo":"implicit"},"ie":7}"#,
         r#"{"app":{"arg":2,"fn":6},"ie":7}"#,
+        r#"{"imax":[0,0],"il":1}"#,
     ] {
         verdict(&format!("{stream}{suffix}"), "");
     }
     for suffix in [
-        r#"{"imax":[0,0],"il":1}"#,
         r#"{"natVal":0,"ie":7}"#,
         r#"{"ie":7,"strVal":"text"}"#,
         r#"{"byteArrayVal":[],"ie":7}"#,
@@ -331,16 +331,180 @@ fn metadata_does_not_supply_a_verdict() {
 }
 
 #[test]
-fn unsupported_rules() {
+fn universe_domains() {
+    verdict(&mutated("\"levelParams\":[]", "\"levelParams\":[2]"), "");
+    let levels = append(
+        primitives(),
+        &[
+            json!({"il":1,"param":2}),
+            json!({"il":2,"param":3}),
+            json!({"il":3,"imax":[1,2]}),
+            json!({"il":4,"max":[1,2]}),
+            json!({"il":5,"succ":2}),
+            json!({"il":6,"imax":[1,5]}),
+            json!({"il":7,"max":[5,1]}),
+            json!({"il":8,"imax":[4,0]}),
+            json!({"il":9,"imax":[3,2]}),
+            json!({"il":10,"succ":4}),
+            json!({"il":11,"succ":1}),
+            json!({"il":12,"max":[11,5]}),
+            json!({"in":4,"str":{"pre":0,"str":"w"}}),
+            json!({"il":13,"param":4}),
+            json!({"il":14,"max":[2,13]}),
+            json!({"il":15,"imax":[1,14]}),
+            json!({"il":16,"imax":[1,13]}),
+            json!({"il":17,"max":[3,16]}),
+            json!({"il":18,"max":[1,14]}),
+        ],
+    );
+    let check = |domain, annotation, params: &[u32], category| {
+        let mut decl = theorem(1, 9, 10);
+        decl["thm"]["levelParams"] = json!(params);
+        verdict(
+            &append(
+                &levels,
+                &[
+                    json!({"ie":7,"sort":domain}),
+                    json!({"ie":8,"sort":annotation}),
+                    binder(9, "forallE", 7, 4),
+                    binder(10, "lam", 8, 6),
+                    decl,
+                ],
+            ),
+            category,
+        );
+    };
+    for (domain, annotation) in [(3, 9), (6, 7), (8, 0), (10, 12)] {
+        check(domain, annotation, &[2, 3], "");
+    }
+    for (domain, annotation) in [(1, 2), (3, 4), (3, 0), (10, 7), (0, 5)] {
+        check(domain, annotation, &[2, 3], "invalid");
+    }
+    check(8, 0, &[2], "invalid");
+    check(0, 8, &[3], "invalid");
+    check(1, 1, &[], "invalid");
+    check(15, 17, &[2, 3, 4], "");
+    check(18, 17, &[2, 3, 4], "invalid");
+}
+
+#[test]
+fn universe_scope_and_references() {
+    let prefix = append(
+        primitives(),
+        &[
+            json!({"in":4,"str":{"pre":0,"str":"P"}}),
+            json!({"il":1,"param":4}),
+            json!({"il":2,"imax":[1,0]}),
+            json!({"ie":7,"sort":2}),
+            binder(8, "forallE", 7, 3),
+            binder(9, "lam", 7, 5),
+        ],
+    );
+    let mut decl = theorem(1, 8, 9);
+    decl["thm"]["levelParams"] = json!([2]);
+    let valid = append(&prefix, &[decl.clone()]);
+    verdict(&valid, "");
+    verdict(&append(&valid, &[theorem(3, 8, 9)]), "invalid");
+    for params in [json!([2, 4]), json!([0]), json!([5])] {
+        decl["thm"]["levelParams"] = params;
+        verdict(&append(&prefix, &[decl.clone()]), "malformed");
+    }
+    for bad in [
+        json!({"il":3,"imax":[3,0]}),
+        json!({"il":3,"imax":[0,4]}),
+        json!({"il":3,"imax":[0]}),
+        json!({"il":3,"max":[1,0,1]}),
+        json!({"il":2,"param":2}),
+        json!({"il":3,"param":0}),
+        json!({"il":4,"succ":0}),
+        json!({"ie":10,"sort":3}),
+    ] {
+        verdict(&append(&valid, &[bad]), "malformed");
+    }
     verdict(
+        &append(primitives(), &[json!({"il":1,"succ":0})]),
+        "malformed",
+    );
+}
+
+#[test]
+fn universe_application() {
+    let levels = append(
+        primitives(),
+        &[
+            json!({"il":1,"param":2}),
+            json!({"il":2,"succ":1}),
+            json!({"il":3,"succ":0}),
+            json!({"ie":7,"sort":1}),
+            json!({"ie":8,"sort":2}),
+            json!({"ie":9,"bvar":2}),
+            json!({"ie":10,"bvar":3}),
+            binder(11, "forallE", 1, 4),
+            binder(12, "forallE", 7, 11),
+            binder(13, "lam", 1, 9),
+        ],
+    );
+    let mut decl = theorem(1, 12, 21);
+    decl["thm"]["levelParams"] = json!([2]);
+    for (level, argument, expected) in [
+        (1, 10, ""),
+        (2, 10, "invalid"),
+        (2, 0, "invalid"),
+        (3, 0, "unsupported"),
+    ] {
+        verdict(
+            &append(
+                &levels,
+                &[
+                    json!({"ie":14,"sort":level}),
+                    binder(15, "lam", 14, 13),
+                    app(16, 15, argument),
+                    app(17, 16, 9),
+                    binder(18, "lam", 1, 17),
+                    binder(19, "lam", 0, 18),
+                    binder(20, "lam", 1, 19),
+                    binder(21, "lam", 7, 20),
+                    decl.clone(),
+                ],
+            ),
+            expected,
+        );
+    }
+    decl["thm"]["type"] = json!(14);
+    decl["thm"]["value"] = json!(15);
+    verdict(
+        &append(
+            &levels,
+            &[binder(14, "forallE", 7, 3), binder(15, "lam", 7, 5), decl],
+        ),
+        "invalid",
+    );
+}
+
+#[test]
+fn polymorphic_constant_boundary() {
+    let prefix = append(
         &mutated("\"levelParams\":[]", "\"levelParams\":[2]"),
-        "unsupported",
+        &[json!({"il":1,"succ":0})],
     );
+    for (level, category) in [(1, "unsupported"), (2, "malformed")] {
+        let input = append(
+            &prefix,
+            &[
+                json!({"ie":7,"const":{"name":1,"us":[level]}}),
+                theorem(3, 4, 7),
+            ],
+        );
+        let error = verdict(&input, category);
+        if level == 1 {
+            assert!(error.contains("expression"));
+        }
+    }
+}
+
+#[test]
+fn unsupported_rules() {
     verdict(&mutated("\"all\":[1]", "\"all\":[1,2]"), "unsupported");
-    verdict(
-        &append(IDENTITY, &[json!({"il":1,"succ":0})]),
-        "unsupported",
-    );
     verdict(
         &append(
             primitives(),

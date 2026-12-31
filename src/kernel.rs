@@ -1,8 +1,10 @@
 use crate::CheckError::{self, Invalid, Unsupported};
 use crate::context::{BinderType, LocalContext, apply, lookup};
+use crate::level::Scope;
 use crate::term::{Arena, Expr, ExprId, Theorem};
 
 pub fn check_theorem(arena: &Arena, theorem: &Theorem) -> Result<(), CheckError> {
+    let mut scope = Scope::new(&arena.levels, &theorem.params)?;
     let mut context = LocalContext::new();
     let mut ty = theorem.ty;
     let mut value = theorem.value;
@@ -17,21 +19,21 @@ pub fn check_theorem(arena: &Arena, theorem: &Theorem) -> Result<(), CheckError>
         if domain != annotation {
             break;
         }
-        context.push(check_domain(&context, arena.get(domain))?);
+        context.push(check_domain(&context, arena.get(domain), &mut scope)?);
         ty = body;
         value = proof;
     }
-    let expected = check_prop(arena, ty, &mut context)?;
-    if infer(arena, value, context)? != expected {
+    let expected = check_prop(arena, ty, &mut context, &mut scope)?;
+    if infer(arena, value, context, &mut scope)? != expected {
         return Err(Invalid("proof type mismatch"));
     }
     Ok(())
 }
 
-fn check_prop_var(context: &LocalContext, index: usize) -> Result<(), CheckError> {
+fn type_universe(context: &LocalContext, index: usize) -> Result<usize, CheckError> {
     match lookup(context, index) {
-        Some(BinderType::Prop) => Ok(()),
-        Some(BinderType::Var(_)) => Err(Invalid("proof used as a proposition")),
+        Some(BinderType::Sort(universe)) => Ok(universe),
+        Some(BinderType::Var(_)) => Err(Invalid("term used as a type")),
         None => Err(Invalid("unbound proposition variable")),
     }
 }
@@ -41,13 +43,17 @@ thread_local! {
     static DOMAIN_CHECKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-fn check_domain(context: &LocalContext, expr: &Expr) -> Result<BinderType, CheckError> {
+fn check_domain(
+    context: &LocalContext,
+    expr: &Expr,
+    scope: &mut Scope,
+) -> Result<BinderType, CheckError> {
     #[cfg(test)]
     DOMAIN_CHECKS.set(DOMAIN_CHECKS.get() + 1);
     match *expr {
-        Expr::Prop => Ok(BinderType::Prop),
+        Expr::Sort(level) => Ok(BinderType::Sort(scope.sort(level)?)),
         Expr::BVar(index) => {
-            check_prop_var(context, index)?;
+            type_universe(context, index)?;
             Ok(BinderType::Var(index))
         }
         Expr::Pi { .. } => Err(Unsupported("product as a binder domain")),
@@ -60,16 +66,19 @@ fn check_prop(
     arena: &Arena,
     mut ty: ExprId,
     context: &mut LocalContext,
+    scope: &mut Scope,
 ) -> Result<Vec<BinderType>, CheckError> {
     let prefix = context.len();
     loop {
         match *arena.get(ty) {
             Expr::Pi { domain, body } => {
-                context.push(check_domain(context, arena.get(domain))?);
+                context.push(check_domain(context, arena.get(domain), scope)?);
                 ty = body;
             }
             Expr::BVar(index) => {
-                check_prop_var(context, index)?;
+                if type_universe(context, index)? != 0 {
+                    return Err(Invalid("expected a proposition"));
+                }
                 context.push(BinderType::Var(index));
                 return Ok(context.drain(prefix..).rev().collect());
             }
@@ -83,6 +92,7 @@ fn infer(
     arena: &Arena,
     mut value: ExprId,
     mut context: LocalContext,
+    scope: &mut Scope,
 ) -> Result<Vec<BinderType>, CheckError> {
     enum Frame {
         Lambda,
@@ -93,7 +103,7 @@ fn infer(
     'visit: loop {
         let mut ty = match *arena.get(value) {
             Expr::Lam { domain, body } => {
-                context.push(check_domain(&context, arena.get(domain))?);
+                context.push(check_domain(&context, arena.get(domain), scope)?);
                 pending.push(Frame::Lambda);
                 value = body;
                 continue;
@@ -105,7 +115,7 @@ fn infer(
             }
             Expr::BVar(index) => vec![lookup(&context, index).ok_or(Invalid("unbound variable"))?],
             Expr::Pi { .. } => return Err(Unsupported("product as a term")),
-            Expr::Prop => return Err(Invalid("unexpected sort")),
+            Expr::Sort(level) => vec![BinderType::Sort(scope.sort_type(level)?)],
         };
         while let Some(frame) = pending.pop() {
             match frame {
@@ -123,11 +133,11 @@ fn infer(
                     continue 'visit;
                 }
                 Frame::Argument(mut function, variable) => {
-                    if function.last() == Some(&BinderType::Prop)
-                        && ty == [BinderType::Prop]
+                    if let [domain @ BinderType::Sort(_)] = ty.as_slice()
+                        && function.last() == Some(domain)
                         && variable.is_none()
                     {
-                        return Err(Unsupported("computed proposition argument"));
+                        return Err(Unsupported("computed type argument"));
                     }
                     let length = apply(&mut function, &ty, variable)
                         .ok_or(Invalid("argument type mismatch"))?;
@@ -153,8 +163,9 @@ mod tests {
     }
 
     fn separate(arena: &Arena, theorem: &Theorem) -> Result<(), CheckError> {
-        let expected = check_prop(arena, theorem.ty, &mut LocalContext::new())?;
-        if infer(arena, theorem.value, LocalContext::new())? != expected {
+        let mut scope = Scope::new(&arena.levels, &theorem.params)?;
+        let expected = check_prop(arena, theorem.ty, &mut LocalContext::new(), &mut scope)?;
+        if infer(arena, theorem.value, LocalContext::new(), &mut scope)? != expected {
             return Err(Invalid("proof type mismatch"));
         }
         Ok(())
@@ -162,7 +173,7 @@ mod tests {
 
     #[test]
     fn paired_binders_match_separate_walks() {
-        use Expr::{App, BVar, Lam, Pi, Prop};
+        use Expr::{App, BVar, Lam, Pi, Sort};
         let mut arena = Arena::default();
         let mut next = 0;
         let mut add = |expr| {
@@ -170,7 +181,7 @@ mod tests {
             next += 1;
             id
         };
-        let prop = add(Prop);
+        let prop = add(Sort(crate::level::LevelId::ZERO));
         let newest = add(BVar(0));
         let alias = add(BVar(0));
         let outer = add(BVar(1));
@@ -208,6 +219,7 @@ mod tests {
             for &value in &proofs {
                 let theorem = Theorem {
                     name: NameId(1),
+                    params: Vec::new(),
                     ty,
                     value,
                 };
