@@ -2,14 +2,18 @@
 
 **Target, not a proved theorem:** exit 0 implies a completely decoded stream
 and a derivation for every declaration, in its actual context, with no imported
-axioms. Only the bounded lookup, application, level, prefix and let lemmas below,
+axioms. Only the [bounded export profile checks](export31.md), the bounded
+lookup, application, level, prefix and let lemmas below,
 the [definition lemmas](definitions.md), [scoped product steps](products.md)
 and the [inductive telescope lemma](inductives.md) are machine-checked.
+Separate bounded proofs cover [recursive fields](recursive.md) in the
+standalone example and [function eta](eta.md) in the test/Kani-only module.
+Neither extends release acceptance.
 The rest of this document describes the implementation and its test obligations.
 
 ## From bytes to declarations
 
-The input profile is a subset of the Lean Language Reference, §28.1, *Lean
+The main input profile is a subset of the Lean Language Reference, §28.1, *Lean
 Export Format*, NDJSON 3.2.0. The [fixture](../tests/fixtures/README.md) pins
 the exporter. Its distribution includes `LeanExport/Basic.lean`,
 `LeanExport/Scan/Writer.lean` and `LeanExport/Parse.lean` under `src/lean`.
@@ -22,7 +26,8 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    line and even EOF; `read_error_after_valid` injects an error after each kind of declaration.
 2. `Line` and `Object` require the supported object shapes, not positional
    arrays, with no duplicate, missing or extra fields. The first and only
-   `meta` header must contain `format.version` equal to `3.2.0`, string
+   `meta` header must contain `format.version` equal to `3.2.0` or
+   [exactly `3.1.0` with a narrower record set](export31.md), string
    `lean.version`, `lean.githash`, `exporter.name` and `exporter.version`.
    The provenance strings are not evidence for acceptance.
 3. Table indices and de Bruijn indices must fit `u32` (losslessly convertible
@@ -39,9 +44,9 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    `Arena::get` uses IDs from the same append-only arena. An `app` object
    requires exactly `fn` and `arg`, both earlier expression IDs. `lam` and `forallE`
    validate the binder's name and one of `default`, `implicit`, `strictImplicit`,
-   `instImplicit` before discarding both. `letE` requires a known `name`,
+   `instImplicit` before discarding both. In 3.2.0, `letE` requires a known `name`,
    earlier `type`, `value` and `body` IDs, and boolean `nondep`. Only `false`
-   is supported. `bvar` stores a relative index, not
+   is supported. The 3.1.0 profile declines `letE`. `bvar` stores a relative index, not
    a typing judgment. Even unused nodes must decode; open syntax need not be
    closed in isolation. Each use must be checked in its context, including
    the exact prefix match described below for theorems only.
@@ -49,7 +54,8 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    `levelParams` lists distinct non-anonymous names and `all` contains
    exactly the declaration's own name.
    `check_export` tracks canonical declaration names and rejects repeats.
-   It inserts a name only after `check_theorem` or `check_definition` succeeds. Metadata,
+   It inserts a name only after the declaration check succeeds. Polymorphic
+   3.1.0 declarations use only the simple checker, without product retry. Metadata,
    names and expressions never count as declarations. Success requires clean
    EOF and a nonempty declaration set. Any error propagates immediately;
    there is no second route to exit 0. Tests include multiple theorems, an
@@ -100,6 +106,8 @@ and differential results across the 64-bit boundary.
 The rules below describe `check_simple`. Only a product-domain decline from
 this walk or [simple definition typing](definitions.md) restarts the entire
 judgment under the [scoped product rules](products.md).
+For [polymorphic 3.1.0 declarations](export31.md), the simple walk's
+decline is final: the retry could introduce an incompatible implicit `imax`.
 That path does not reuse the prefix cache or a partial typing result.
 
 Contexts list binder types oldest first; `#0` is the newest variable. A
@@ -285,7 +293,7 @@ three each for `guarded_level_rules` and `complete_signature`, and two each
 for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
 The five [scoped product harnesses](products.md) have fifteen covers in total.
 The two eta harnesses have seven covers and the two recursive-field
-harnesses have three.
+harnesses have three. The two [export profile harnesses](export31.md) have five.
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
@@ -397,9 +405,9 @@ See [inductive structure and its bounded telescope proof](inductives.md) for
 additional checks on the decline path; no group is registered or accepted.
 `bad_references` mutates these fields independently. A decline does not imply
 that non-reference fields, group semantics or typing were validated. Unknown
-record shapes are malformed. There is no support
-yet for global dependencies, general term substitution, general reduction or
-definitional equality.
+record shapes in 3.2.0 are malformed; out-of-profile 3.1.0 tags decline.
+There is no support yet for global dependencies, general term substitution,
+general reduction or general definitional equality.
 The [typed function eta step](eta.md) is a tested prerequisite, not a
 release conversion path.
 
