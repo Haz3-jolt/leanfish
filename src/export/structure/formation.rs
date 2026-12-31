@@ -3,8 +3,8 @@ use crate::level::Scope;
 
 pub(super) const OUTSIDE: CheckError = Unsupported("structure formation or field");
 
-fn sort(arena: &Arena, id: ExprId) -> Result<LevelId, CheckError> {
-    match *arena.get(id) {
+fn sort(expr: &Expr) -> Result<LevelId, CheckError> {
+    match *expr {
         Expr::Sort(level) => Ok(level),
         _ => Err(OUTSIDE),
     }
@@ -17,14 +17,14 @@ fn parameter(
     id: ExprId,
 ) -> Result<usize, CheckError> {
     let Expr::App { function, argument } = *arena.get(id) else {
-        return scope.sort(sort(arena, id)?);
+        return scope.sort(sort(arena.get(id))?);
     };
     let Expr::Const { name, levels } = arena.get(function) else {
         return Err(OUTSIDE);
     };
     let checked = declarations.get(name).ok_or(OUTSIDE)?;
     let domain = checked.identity_domain.ok_or(OUTSIDE)?;
-    let level = sort(arena, argument)?;
+    let level = sort(arena.get(argument))?;
     let expected =
         scope.with_arguments(&checked.params, levels, |instance| instance.sort(domain))?;
     if expected != scope.sort_type(level)? {
@@ -79,12 +79,12 @@ impl Fields<'_> {
                         let Expr::Pi { domain, body } = *self.arena.get(ty) else {
                             return Err(OUTSIDE);
                         };
-                        if instance.sort(sort(self.arena, domain)?)? != argument {
+                        if instance.sort(sort(self.arena.get(domain))?)? != argument {
                             return Err(OUTSIDE);
                         }
                         ty = body;
                     }
-                    instance.sort(sort(self.arena, ty)?)
+                    instance.sort(sort(self.arena.get(ty))?)
                 })
             }
             Expr::Lam { .. } => Err(OUTSIDE),
@@ -99,52 +99,30 @@ pub(super) struct Telescope {
     pub result: LevelId,
 }
 
-pub(super) fn check(
-    arena: &Arena,
-    declarations: &Declarations,
-    family: &Signature,
-    constructor: &Signature,
+pub(super) fn telescope<'a>(
+    read: impl Fn(ExprId) -> &'a Expr,
+    mut ty: ExprId,
+    mut output: ExprId,
 ) -> Result<Telescope, CheckError> {
-    let mut scope = Scope::new(&arena.levels, &family.params)?;
-    let mut context = Fields {
-        arena,
-        declarations,
-        parameters: Vec::new(),
-        budget: 4096,
-    };
     let mut parameters = Vec::new();
-    let mut ty = family.ty;
-    let mut output = constructor.ty;
-    while let Expr::Pi { domain, body } = *arena.get(ty) {
+    while let Expr::Pi { domain, body } = *read(ty) {
         let Expr::Pi {
             domain: annotation,
             body: rest,
-        } = *arena.get(output)
+        } = *read(output)
         else {
             return Err(OUTSIDE);
         };
-        if arena.get(domain) != arena.get(annotation) {
+        if read(domain) != read(annotation) {
             return Err(OUTSIDE);
         }
-        context
-            .parameters
-            .push(parameter(arena, declarations, &mut scope, domain)?);
         parameters.push(domain);
         ty = body;
         output = rest;
     }
-    let result = sort(arena, ty)?;
-    let universe = scope.sort(result)?;
-    let one = scope.sort_type(LevelId::ZERO)?;
-    if scope.product_sort(&[universe], one)? != universe {
-        return Err(OUTSIDE);
-    }
+    let result = sort(read(ty))?;
     let mut fields = Vec::new();
-    while let Expr::Pi { domain, body } = *arena.get(output) {
-        let field = context.infer(&mut scope, domain, fields.len(), 0)?;
-        if scope.product_sort(&[field], universe)? != universe {
-            return Err(OUTSIDE);
-        }
+    while let Expr::Pi { domain, body } = *read(output) {
         fields.push(domain);
         output = body;
     }
@@ -154,4 +132,56 @@ pub(super) fn check(
         output,
         result,
     })
+}
+
+impl Telescope {
+    pub(super) fn check_sorts<Scope>(
+        &self,
+        scope: &mut Scope,
+        universe: usize,
+        one: usize,
+        mut infer: impl FnMut(&mut Scope, ExprId, usize) -> Result<usize, CheckError>,
+        mut product: impl FnMut(&mut Scope, &[usize], usize) -> Result<usize, CheckError>,
+    ) -> Result<(), CheckError> {
+        if product(scope, &[universe], one)? != universe {
+            return Err(OUTSIDE);
+        }
+        for (lift, &domain) in self.fields.iter().enumerate() {
+            let field = infer(scope, domain, lift)?;
+            if product(scope, &[field], universe)? != universe {
+                return Err(OUTSIDE);
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn check(
+    arena: &Arena,
+    declarations: &Declarations,
+    family: &Signature,
+    constructor: &Signature,
+) -> Result<Telescope, CheckError> {
+    let mut scope = Scope::new(&arena.levels, &family.params)?;
+    let telescope = telescope(|id| arena.get(id), family.ty, constructor.ty)?;
+    let mut context = Fields {
+        arena,
+        declarations,
+        parameters: telescope
+            .parameters
+            .iter()
+            .map(|&domain| parameter(arena, declarations, &mut scope, domain))
+            .collect::<Result<_, _>>()?,
+        budget: 4096,
+    };
+    let universe = scope.sort(telescope.result)?;
+    let one = scope.sort_type(LevelId::ZERO)?;
+    telescope.check_sorts(
+        &mut scope,
+        universe,
+        one,
+        |scope, domain, lift| context.infer(scope, domain, lift, 0),
+        Scope::product_sort,
+    )?;
+    Ok(telescope)
 }

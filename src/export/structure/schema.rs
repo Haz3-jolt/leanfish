@@ -25,6 +25,23 @@ pub struct Schema<'a, Name, Id> {
     pub fields: &'a [Id],
 }
 
+pub fn constant<Name: Eq, Id, Level: Copy>(
+    name: Name,
+    params: &[Name],
+    levels: &[Level],
+    param: impl Fn(Level) -> Result<Name, Mismatch>,
+) -> Result<Node<Name, Id>, Mismatch> {
+    if levels.len() != params.len() {
+        return Err(Invalid);
+    }
+    for (&level, expected) in levels.iter().zip(params) {
+        if &param(level)? != expected {
+            return Err(Invalid);
+        }
+    }
+    Ok(Const(name))
+}
+
 pub fn parameter_sort(parameters: &[usize], index: usize, lift: usize) -> Option<usize> {
     let offset = index.checked_sub(lift)?;
     parameters.iter().rev().nth(offset).copied()
@@ -187,81 +204,6 @@ fn lifted_field() {
     assert_eq!(result, well_scoped.then_some(arity));
     kani::cover!(result == Some(4) && lift == 2);
     kani::cover!(result.is_none() && arity == 2 && lift == 1);
-}
-
-#[cfg(kani)]
-#[kani::proof]
-#[kani::unwind(5)]
-fn structure_rule() {
-    let schema = Schema {
-        family: 1u8,
-        constructor: 2,
-        target: 4,
-        parameters: &[0],
-        fields: &[4],
-    };
-    let vars: [usize; 12] = kani::any();
-    let names: [u8; 6] = kani::any();
-    let nodes: [Node<u8, usize>; 38] = [
-        Sort(names[0]),
-        Const(names[1]),
-        Sort(names[3]),
-        Const(names[4]),
-        Var(vars[0]),
-        Var(vars[1]),
-        Var(vars[2]),
-        Var(vars[3]),
-        Var(vars[4]),
-        Var(vars[5]),
-        Var(vars[6]),
-        Var(vars[7]),
-        Var(vars[8]),
-        Var(vars[9]),
-        Var(vars[10]),
-        Var(vars[11]),
-        Pi(0, 0),
-        App(1, 5),
-        Pi(4, 17),
-        Pi(0, 18),
-        App(1, 6),
-        Pi(20, 2),
-        App(3, 8),
-        App(22, 9),
-        App(10, 23),
-        Pi(7, 24),
-        App(1, 11),
-        App(12, 13),
-        Pi(26, 27),
-        Pi(25, 28),
-        Pi(21, 29),
-        Pi(0, 30),
-        App(15, 9),
-        Lam(14, 32),
-        Lam(25, 33),
-        Lam(21, 34),
-        Lam(0, 35),
-        App(9, 15),
-    ];
-    let swapped: bool = kani::any();
-    let read = |id: usize| {
-        if (id == 1 && names[2] != 3) || (id == 3 && names[5] != 3) {
-            return Err(Mismatch::Conversion);
-        }
-        Ok(nodes[if swapped && id == 32 { 37 } else { id }])
-    };
-    let annotation = |expected, actual, lift| {
-        let domain = if expected == 0 { Sort(3) } else { Var(lift) };
-        (read(actual)? == domain).then_some(()).ok_or(Invalid)
-    };
-    let accepted = read(4) == Ok(Var(0))
-        && schema.instance(&read, 17, 1, 1).is_ok()
-        && schema.elimination(&read, annotation, 31, 36).is_ok();
-    let expected = !swapped
-        && matches!(names, [3, 1, 3, 4, 2, 3])
-        && matches!(vars, [0, 1, 0, 1, 2, 0, 1, 2, 2, 0, 2, 1]);
-    assert_eq!(accepted, expected);
-    kani::cover!(accepted);
-    kani::cover!(swapped && !accepted);
 }
 
 #[cfg(kani)]

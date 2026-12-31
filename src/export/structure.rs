@@ -7,6 +7,8 @@ use std::io::BufRead;
 use std::iter::once;
 
 mod formation;
+#[cfg(kani)]
+mod proofs;
 mod schema;
 use schema::{Mismatch, Node, Schema};
 
@@ -20,17 +22,7 @@ fn project(arena: &Arena, params: &[NameId], id: ExprId) -> Result<Node<NameId, 
     };
     Ok(match *arena.get(id) {
         Expr::Sort(level) => Node::Sort(param(level)?),
-        Expr::Const { name, ref levels } => {
-            if levels.len() != params.len() {
-                return Err(Mismatch::Invalid);
-            }
-            for (&level, &expected) in levels.iter().zip(params) {
-                if param(level)? != expected {
-                    return Err(Mismatch::Invalid);
-                }
-            }
-            Node::Const(name)
-        }
+        Expr::Const { name, ref levels } => schema::constant(name, params, levels, param)?,
         Expr::BVar(index) => Node::Var(index),
         Expr::Pi { domain, body } => Node::Pi(domain, body),
         Expr::Lam { domain, body } => Node::Lam(domain, body),
@@ -38,26 +30,22 @@ fn project(arena: &Arena, params: &[NameId], id: ExprId) -> Result<Node<NameId, 
     })
 }
 
-fn annotation(
-    arena: &Arena,
-    expected: ExprId,
-    actual: ExprId,
-    lift: usize,
-) -> Result<(), Mismatch> {
+fn annotation(arena: &Arena, expected: &Expr, actual: &Expr, lift: usize) -> Result<(), Mismatch> {
     if lift == 0 {
-        if arena.get(expected) == arena.get(actual)
-            || matches!(*arena.get(expected), Expr::App { argument, .. } if arena.get(argument) == arena.get(actual))
+        if expected == actual
+            || matches!(*expected, Expr::App { argument, .. } if arena.get(argument) == actual)
         {
             return Ok(());
         }
-        return Err(match arena.get(actual) {
+        return Err(match actual {
             Expr::Pi { .. } | Expr::Lam { .. } => Mismatch::Invalid,
             _ => Mismatch::Conversion,
         });
     }
-    let mut pending = vec![(expected, actual)];
-    while let Some((expected, actual)) = pending.pop() {
-        match (arena.get(expected), arena.get(actual)) {
+    let mut pending = Vec::new();
+    let mut pair = (expected, actual);
+    loop {
+        match pair {
             (Expr::BVar(index), Expr::BVar(observed)) => {
                 if index.checked_add(lift) != Some(*observed) {
                     return Err(Mismatch::Invalid);
@@ -81,13 +69,17 @@ fn annotation(
                 },
             ) => {
                 pending.push((*domain, *input));
-                pending.push((*body, *output));
+                pair = (arena.get(*body), arena.get(*output));
+                continue;
             }
             (left, right) if left == right => {}
             _ => return Err(Mismatch::Conversion),
         }
+        let Some((left, right)) = pending.pop() else {
+            return Ok(());
+        };
+        pair = (arena.get(left), arena.get(right));
     }
-    Ok(())
 }
 
 impl Inductive {
@@ -129,13 +121,10 @@ impl Inductive {
         let family = decoder.signature(arena, &owner.decl)?;
         let constructor = decoder.signature(arena, &ctor.decl)?;
         let mut recursor = decoder.signature(arena, &rec.decl)?;
-        let Some((&target, remaining)) = recursor.params.split_first() else {
-            return Err(Invalid("missing elimination universe"));
-        };
-        if remaining != family.params {
-            return Err(Invalid("inconsistent structure universes"));
-        }
         let telescope = formation::check(arena, declarations, &family, &constructor)?;
+        let target = decoder
+            .recursor_target(&family.params, &recursor.params, true)?
+            .ok_or(Invalid("missing elimination universe"))?;
         let schema = Schema {
             family: family.name,
             constructor: constructor.name,
@@ -153,7 +142,9 @@ impl Inductive {
         schema
             .elimination(
                 &read,
-                |expected, actual, lift| annotation(arena, expected, actual, lift),
+                |expected, actual, lift| {
+                    annotation(arena, arena.get(expected), arena.get(actual), lift)
+                },
                 recursor.ty,
                 arena.resolve(rule.rhs)?,
             )

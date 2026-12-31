@@ -18,13 +18,15 @@ timeout -k 10s 120s kani src/level/substitution.rs --target-dir target/proof --h
 for harness in kernel::prefix_reuse_matches_validation kernel::borrowed_tail_checks_both_variables \
                export::v31::proofs::exact_version export::v31::proofs::polymorphic_values \
                export::recursive::direct_call_operand \
+               export::inductive::motive_universes \
+               export::structure::proofs::{structure_formation,structure_rule} \
                kernel::eta::proofs::fresh_index kernel::eta::proofs::typed_expansion \
                kernel::definition::complete_signature level::product_universes \
                kernel::structure::structure_application \
                kernel::product::proofs::{formation,scoped_lookup,application,binder_cutoffs,variable_edits}; do
     timeout -k 10s 120s cargo kani --lib --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
-for harness in lifted_field structure_rule field_parameters telescope_arguments; do
+for harness in lifted_field field_parameters telescope_arguments; do
     timeout -k 10s 120s kani src/export/structure/schema.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
 for harness in only_uniform_direct_fields recursive_calls_in_field_order; do

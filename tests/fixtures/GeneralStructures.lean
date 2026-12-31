@@ -7,6 +7,10 @@ structure Couplet (α : Type u) (β : Type v) where
   left : α
   right : β
 
+structure Collision (α : Type u) (β : Type u_1) where
+  left : α
+  right : β
+
 structure Crate (α : Type u) where
   items : List α
 

@@ -148,14 +148,16 @@ fn general_groups() {
         (
             "Mixer",
             1,
-            &[
+            [
+                (r#""str":"u_1""#, r#""str":"freshTarget""#),
                 (r#""us":[7]"#, r#""us":[6]"#),
                 (
                     r#""body":13,"name":15,"type":13"#,
                     r#""body":13,"name":15,"type":2"#,
                 ),
                 (r#""rhs":59"#, r#""rhs":58"#),
-            ],
+            ]
+            .as_slice(),
         ),
         (
             "Couplet",
@@ -225,6 +227,21 @@ fn general_groups() {
             assert_eq!(result, Err(Unsupported("structure formation or field")));
             assert_eq!(before, entries);
         }
+    }
+}
+
+#[test]
+fn generated_structure_targets() {
+    for (input, target) in [(BOX, "u"), (STRUCTURES, "u_1")] {
+        run(input).0.unwrap();
+        let renamed = change(
+            input,
+            &format!(r#""str":"{target}""#),
+            r#""str":"freshTarget""#,
+        );
+        let (result, _, entries) = run(&renamed);
+        assert!(matches!(result, Err(Invalid(_))), "{result:?}");
+        assert!(entries.is_empty());
     }
 }
 

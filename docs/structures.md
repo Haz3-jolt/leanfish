@@ -8,7 +8,7 @@ path. No flag, input metadata or environment setting selects the rule.
 - AC-1: Accept renamed multi-universe, multi-field and checked-application
   structures, reject forged results, signatures and rules, decline unresolved
   conversion. Test: `bash scripts/check-structures.sh`
-- AC-2: Check the production lookup and argument order, retain all proof
+- AC-2: Check production formation, universes, annotations and argument order, retain all proof
   gates and verify rollback against the entire prior map. Test: `bash scripts/test-kani-setup.sh` and `structures::general_groups` in `bash scripts/check-structures.sh`
 - AC-3: Compare all frozen decisions and the separate Mathlib first stop on
   both locked releases, with diagnostic counts as described under independent
@@ -61,8 +61,13 @@ per group. Product formation uses `imax`; require `imax r 1 = r` (hence
 `r ≥ 1`) and `imax fieldSort r = r` for every field. Inconclusive level
 comparisons decline. This excludes potentially propositional families.
 
-`schema.rs` checks each family and constructor occurrence at the exact
-ordered formal universes. `v` is the fresh leading recursor level. It checks
+For large elimination, `Decoder::recursor_target` derives `v` from the
+family's universe parameters: take the first unused root string name in
+`u`, `u_1`, `u_2`, … and require the recursor list to be exactly `v`
+followed by the family list. An absent canonical name is not permission to
+skip to a later suffix. A fresh but different target is invalid even if
+both motives use it consistently. `schema.rs` checks each family and
+constructor occurrence at the exact ordered formal universes. It checks
 both copies of the motive and minor, the major and result, and the rule down
 to its final application. The constructor's field annotations must reappear
 with every parameter occurrence shifted by one under the motive and two
@@ -139,13 +144,28 @@ differential.
 signatures. The Magma prefix stops on `Exists` at 54; a separate synthetic
 test removes that record to mutate the binary field. The checker never skips it.
 
-Kani checks `field_parameters` (0–4 parameters, 0–6 intervening binders,
+R-873 ran the pinned differential and locked release on NBox (`u`), Parcel,
+Mixer and Couplet (`u_1`), and Collision (`u_2`, since the family binds both
+`u` and `u_1`). Both accepted every control and rejected all five changes of
+the root target name to `freshTarget`, leaving all references consistent.
+`generated_structure_targets` checks no publication on the first group;
+`general_groups` checks that the Mixer mutation preserves the prior definition.
+
+Kani checks `motive_universes` (two family levels, zero to three supplied
+levels, arbitrary name IDs and presence of each candidate),
+`field_parameters` (0–4 parameters, 0–6 intervening binders,
 arbitrary indices) and `telescope_arguments` (0–4 arguments at offsets 0–5),
-`lifted_field` (0–4 arrows at offsets 0–2), `structure_rule`
-(fixed shared direct-field graph, six name/level and twelve variable slots,
-optionally swapped computation) and `kernel::structure::structure_application`
+`lifted_field` (0–4 arrows at offsets 0–2), `structure_formation` (production
+telescope and sort checks for two direct fields, using ranks 0–2 and numeric
+`imax` rather than testing normalization), `structure_rule` (two fields,
+five name/level slots, sixteen variable slots, parameter mismatch and swapped
+computation) and `kernel::structure::structure_application`
 (arbitrary indices, minor signatures up to length three and payload signatures
-up to length two, exact comparison and result lowering). These are bounded
+up to length two, exact comparison and result lowering). `structure_rule`
+uses the production constant universe comparison and annotation traversal;
+its covers include isolated bad lifts on the second minor and rule binders.
+The graph supplies already resolved names and shares the motive and minor.
+These are bounded
 implementation checks, not proofs of decoding, map publication, full inference,
 arbitrary graph shapes or consistency. All earlier proof gates remain required.
 
@@ -153,7 +173,10 @@ arbitrary graph shapes or consistency. All earlier proof gates remain required.
 
 R-830 compared `cargo build --release --locked` at assigned base
 `b37515c42d91e0429aa40bd0c4c8094259c0a54d` and the unstaged implementation
-on that base. The pinned differential regenerated Mixer, Couplet, Crate,
+on that base. R-873 repeated this comparison on the corrected worktree and
+also compared against `63544268a2e4e7f2e3dacbbdf3881c4913ee335d`:
+all 493 verdicts and decline reasons were unchanged from that reviewed head.
+The pinned differential regenerated Mixer, Couplet, Crate,
 HAdd, Prod and Array. All six passed both checkers; Lean accepted Delayed
 while Rust declined the extra conversion. Both rejected five Couplet
 forgeries (eta without projections, nonuniform result parameter, duplicated
@@ -172,14 +195,41 @@ renovation 074. Nine other large valid cases were not in the archive.
 measurements, not full decisions. First inductive stops fell from 389 to
 379. Other head stops were 13 `def`, five `proj`, five `natVal`, three
 `letE`, two `axiom`, two `const` and one `thm`.
-In `good/perf/app-lam.ndjson` the release first stop moved from HAdd
-at 132 (five checked signatures) to `proj` at 139 (eight). Both builds stop
+Eight still-declined inputs advanced. The three additional expression stops
+are all `proj`: `good/perf/app-lam.ndjson` moved from HAdd at 132 (five
+checked signatures) to 139 (eight), `good/perf/proj-app-lazy-delta.ndjson`
+from 119 to 125 (five to eight), and `good/tutorial/084_Prod.snd.ndjson`
+from 64 to 70 (zero to three). Both builds stop
 at indexed Eq at 122 in the regenerated Zero/Add/Eq fixture (six checked).
 The assigned base predates indexed dispatch. Neither input is full Mathlib;
 its private stream was unavailable locally. Per P-5222, after the indexed
 checker lands, the operator must repeat the 493 pairs and both private
 Mathlib measurements on the refreshed base and published integrated head.
-These local results do not satisfy that gate.
+These local results do not satisfy that gate. Per P-5601, AC-3 remains open:
+neither the moved-base measurements nor the scratch integration identifies
+the required post-refresh pair. The provider publishes the corrected SHA
+after handoff; the private operator must lock both revisions before replay.
+
+### Moved-base hold
+
+P-5654 compared the newer indexed base
+`df458343660e55a3e19f1ae98e76c0944fe8c94f` with the stale reviewed head
+`63544268a2e4e7f2e3dacbbdf3881c4913ee335d`. Across 493 inputs this was
+80 → 83 correct (six gains, **three losses**, no wrong decisions or errors).
+Neither the assigned base nor this worktree contains `src/export/indexed.rs`.
+The release prefix probe and separate local counter runs found these same
+stops on both local trees:
+
+| Lost decision | First blocker | Parsed | Verified |
+| --- | --- | ---: | ---: |
+| `renovation/040_KEq` (accept) | 60 `inductive` KEq, structure shape | 60 | 0 |
+| `renovation/043_LEqNoK` (reject) | 60 `inductive` LEqNoK, structure shape | 60 | 0 |
+| `tutorial/043_eqType` (accept) | 60 `inductive` Eq, structure shape | 60 | 0 |
+
+All three groups have an index and no fields. P-5693 reports that indexed
+dispatch restored all three in a scratch integration. The provider refresh
+must retain indexed dispatch ahead of structures and independently verify
+these decisions; this is not evidence of zero losses against the live base.
 
 ## Historical one-field comparison and hold
 
@@ -230,17 +280,26 @@ unchanged. No benchmark names or positions enter the checker.
 
 Record both published SHAs. Use their separate locked release binaries as
 `base` and `head`, the frozen archive as `archive` and the full Mathlib
-NDJSON as `mathlib`. Run the counter diagnostics from the integrated revision.
+NDJSON as `mathlib`. Use absolute paths for the archive, binaries and
+Mathlib stream. Run the counter diagnostics in **each** corresponding
+checkout (`base_tree`, `head_tree`), not twice in the head checkout.
 
 ```sh
 python3 scripts/check-arena.py "$archive" "$base" "$head"
-bash scripts/check-structures.sh --frontier "$mathlib" "$base"
-bash scripts/check-structures.sh --frontier "$mathlib" "$head"
+for binary in "$base" "$head"; do
+    status=0
+    "$binary" < "$mathlib" || status=$?
+    printf '%s full Mathlib exit=%s\n' "$binary" "$status"
+    bash scripts/check-structures.sh --frontier "$mathlib" "$binary"
+done
 mkdir -p target/frozen
 tar xzf "$archive" -C target/frozen
-counts() { cargo test --release --locked --lib structures::frozen_progress -- --ignored --exact --nocapture; }
-find target/frozen -name '*.ndjson' -type f | counts
-printf '%s\n' "$mathlib" | counts
+counts() { cargo test --manifest-path "$1/Cargo.toml" --release --locked --lib structures::frozen_progress -- --ignored --exact --nocapture; }
+for tree in "$base_tree" "$head_tree"; do
+    git -C "$tree" rev-parse HEAD
+    find "$PWD/target/frozen" -name '*.ndjson' -type f | counts "$tree"
+    printf '%s\n' "$mathlib" | counts "$tree"
+done
 ```
 
 `--frontier` runs only the supplied executable on successive physical prefixes.
