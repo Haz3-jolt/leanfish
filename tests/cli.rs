@@ -10,6 +10,8 @@ mod inductives;
 mod products;
 #[path = "cli/structure_eta.rs"]
 mod structure_eta;
+#[path = "cli/wide.rs"]
+mod wide;
 
 const IDENTITY: &str = include_str!("fixtures/identity.ndjson");
 
