@@ -12,6 +12,7 @@ for harness in lookup_selection_and_lift application_and_substitution; do
 done
 timeout -k 10s 120s kani src/level/atom.rs --target-dir target/proof --harness guarded_level_rules --exact --output-format terse
 for harness in kernel::prefix_reuse_matches_validation kernel::borrowed_tail_checks_both_variables \
+               kernel::unit_like::proofs::unit_like_structure_rule kernel::unit_like::proofs::unit_like_product_rule \
                kernel::definition::complete_signature level::product_universes; do
     timeout -k 10s 120s cargo kani --lib --target-dir target/proof --harness "$harness" --exact --output-format terse
 done

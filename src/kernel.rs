@@ -4,6 +4,11 @@ use crate::level::{LevelId, Scope};
 use crate::term::{Arena, Expr, ExprId, Theorem};
 
 mod definition;
+#[cfg(any(test, kani))]
+pub(crate) mod unit_like;
+#[cfg(test)]
+#[path = "kernel/unit_like/tests.rs"]
+mod unit_like_tests;
 pub use definition::check_definition;
 
 const PREFIX_LIMIT: usize = 1024;

@@ -7,6 +7,9 @@ the [definition lemmas](definitions.md) and the [inductive telescope
 lemma](inductives.md) are machine-checked.
 The rest of this document describes the implementation and its test obligations.
 
+The [unit-like type proofs](unit-like.md) concern an isolated conversion
+prerequisite, not a rule enabled in the release checker.
+
 ## From bytes to declarations
 
 The input profile is a subset of the Lean Language Reference, §28.1, *Lean
