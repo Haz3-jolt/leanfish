@@ -28,11 +28,11 @@ checker.
 
 Provider errors propagate. Missing evidence and exhaustion of the 128-node
 per-query budget (including cycles) are unsupported, not mismatches.
-Base `dfda29fef86cda9d0dbb0bf8c4755e3fc09623de` decodes 3.2 constants and
-checks [direct recursive families](recursive.md) separately from
-[one-field structures](structures.md). The nonrecursive path still requires
-one constructor, one parameter, one field and no indices. It cannot supply
-the empty-field or enumeration prerequisites below. Activation
+Base `26a35317856e6a6635420729cc6333c6354a6dc6` checks [enumerations](enumerations.md)
+such as `Bool` and a restricted indexed family such as `Eq` separately from
+[one-field structures](structures.md). The structure path still requires
+one constructor, one parameter, one field and no indices. In particular,
+an empty inductive is not a structure with a nullary constructor. Activation
 still requires verified eta eligibility, instantiated fields under binders
 (LEAN-15/19) and typed comparison at a common type (LEAN-30). A declaration
 signature alone cannot authorize `P x ≡ P y` (LEAN-31 P-4195).
@@ -45,7 +45,7 @@ Build the pinned baseline separately; keep outputs in `target`.
 
 ```sh
 mkdir -p target/base
-git archive dfda29fef86cda9d0dbb0bf8c4755e3fc09623de | tar -x -C target/base
+git archive 26a35317856e6a6635420729cc6333c6354a6dc6 | tar -x -C target/base
 cargo build --release --locked --manifest-path target/base/Cargo.toml --target-dir target/base-build
 cp target/base-build/release/leanfish target/unit-base
 export LEAN_PATH=target
@@ -69,7 +69,7 @@ under `h`, not a change to `h`'s type). Lean accepts the control (0).
 The original `e795b0b` baseline declined all three with **2, `unsupported:
 expression`** at `const` (line 6 for `U`, 7 for both `Flag` streams). The
 refreshed base and candidate return **2, `unsupported: structure shape`** at
-`U` (line 25) and **2, `unsupported: group size`** at `Bool` (line 35) for
+`U` (line 25) or, after checking `Bool` (line 35), at `Flag` (line 57) for
 both `Flag` streams.
 
 ```sh
@@ -85,8 +85,8 @@ and dependent positives it submits theorem terms directly with `addDecl`:
 elaboration of bare `h` can fail even when the kernel accepts the term.
 `unit_like_differential` exercises the same Rust predicate on model inputs.
 The directory variable additionally checks live `kernel.txt` against the
-recorded results and runs `unit_like_release_boundary` on complete exports,
-renamings and four synthetic conclusion mutations. Without it CI exercises
+recorded results and runs `unit_like_release_boundary` on inductive prefixes,
+complete exports, renamings and four synthetic conclusion mutations. Without it CI exercises
 the isolated comparisons and renamed constant prefixes. No Lean result is
 passed to the checker.
 
@@ -102,8 +102,9 @@ passed to the checker.
 
 Lean's export replay accepted all seven genuine exports, including the
 reflexive controls, and rejected all four mutated controls. Both release
-binaries declined all eleven at inductive checks. Even the nested example,
-which passes `Cell` at line 41, stops at `U` at line 55. These declines are
+binaries declined all eleven at `structure shape`. After `Bool`, the dependent
+example stops at `Tag` (59) and the indexed control at `Indexed` (62). The
+nested example passes `Cell` (41) and stops at `U` (55). These declines are
 not evidence for either side of the comparison.
 
 ## Bounded proofs
@@ -140,32 +141,33 @@ while read -r name; do
 done
 ```
 
-Exit codes and first unsupported `inductive` record for both binaries.
-`PUnit` and `True` give `unsupported: structure shape`; `Bool` gives
-`unsupported: group size`. Lean rejects the four negative theorems, not
-the declaration alone in 134.
+Exit codes and first unsupported record for both binaries. All declines are
+`unsupported: structure shape` except 133, which checks `Bool` (35) and `Eq`
+(86) before `unsupported: constant in scoped product` at the theorem. Lean
+rejects the four negative theorems, not the declaration alone in 134.
 
 | Frozen case | Lean | Base | Candidate | First decline (line) |
 |---|---:|---:|---:|---|
 | tutorial/107_unitEta1 | 0 | 2 | 2 | PUnit (26) |
 | tutorial/108_unitEta2 | 0 | 2 | 2 | PUnit (26) |
 | tutorial/109_unitEta3 | 0 | 2 | 2 | PUnit (26) |
-| tutorial/110_indexedUnitEta | 1 | 2 | 2 | Bool (35) |
+| tutorial/110_indexedUnitEta | 1 | 2 | 2 | IndexedUnit (62) |
 | renovation/128_unitLikePi | 0 | 2 | 2 | PUnit (26) |
 | renovation/129_unitLikeStruct | 0 | 2 | 2 | PUnit (26) |
 | renovation/130_unitLikeProofField | 0 | 2 | 2 | True (24) |
 | renovation/131_unitLikeNested | 0 | 2 | 2 | PUnit (26) |
-| renovation/132_notUnitLikeStruct | 1 | 2 | 2 | Bool (35) |
-| renovation/133_notUnitLikePi | 1 | 2 | 2 | Bool (35) |
+| renovation/132_notUnitLikeStruct | 1 | 2 | 2 | BoolField (57) |
+| renovation/133_notUnitLikePi | 1 | 2 | 2 | notUnitLikePi (106) |
 | renovation/134_UnitFieldNoEta | 0 | 2 | 2 | PUnit (26) |
 | renovation/135_notUnitLikeNoEta | 1 | 2 | 2 | PUnit (26) |
 
-Local author replay against `dfda29fef86c`: all 493 outcomes
-unchanged (33 accepted, 21 invalid, 23 malformed, 416 unsupported), zero
-wrong or lost decisions or execution errors. Both binaries accept tutorial
-044 and reject 116 and 117 for inconsistent recursor parameters. This is
-**not** independent revision-pinned validation. P-4648 measured the previous
-head. Per P-1815, the independent report on C-32 must pin the published
+Local author replay of provider merge `6409139f9d1b09275b53a75f16625e8bbd4d15e8`
+against its second parent `26a35317856e6a6635420729cc6333c6354a6dc6`:
+all 493 outcomes unchanged (43 accepted, 29 invalid, 28 malformed, 393
+unsupported). Zero gains, losses, wrong decisions or execution errors.
+The 23 losses in P-6046 compared the older head `852ce2b2e424` with that
+newer base; they do not recur locally after refresh. This is **not** independent
+validation or a Mathlib result. The independent report on C-32 must pin the published
 head and `git merge-base origin/main HEAD` by full SHA and be repeated after
 any refresh. Record new correct decisions separately from lost correct
 decisions, wrong decisions and execution errors (each must be zero for the

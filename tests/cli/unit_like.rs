@@ -77,22 +77,33 @@ fn unit_like_release_boundary() {
         );
     }
     if let Some(dir) = regenerated() {
-        for (name, reason) in [
-            ("emptyFields", "structure shape"),
-            ("dependent", "group size"),
-            ("nested", "structure shape"),
-            ("flagControl", "group size"),
-            ("resultControl", "structure shape"),
-            ("indexControl", "group size"),
-            ("noEtaControl", "structure shape"),
+        for (name, checked_groups) in [
+            ("emptyFields", 0),
+            ("dependent", 1),
+            ("nested", 1),
+            ("flagControl", 1),
+            ("resultControl", 0),
+            ("indexControl", 1),
+            ("noEtaControl", 0),
         ] {
             let decline = |input: &str| {
                 assert_eq!(
                     verdict(input, "unsupported"),
-                    format!("unsupported: {reason}\n")
+                    "unsupported: structure shape\n",
+                    "{name}"
                 );
             };
             let stream = std::fs::read_to_string(dir.join(format!("{name}.ndjson"))).unwrap();
+            let mut end = 0;
+            let mut groups = stream.split_inclusive('\n').filter_map(|line| {
+                end += line.len();
+                let record: Value = serde_json::from_str(line).unwrap();
+                record.get("inductive").map(|_| &stream[..end])
+            });
+            for _ in 0..checked_groups {
+                verdict(groups.next().unwrap(), "");
+            }
+            decline(groups.next().unwrap());
             decline(&stream);
             let renamed = stream.replace(name, "anotherTheorem");
             assert_ne!(stream, renamed);
