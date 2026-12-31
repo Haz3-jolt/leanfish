@@ -13,6 +13,8 @@ pub(crate) mod unit_like;
 #[path = "kernel/unit_like/tests.rs"]
 mod unit_like_tests;
 
+pub(super) use definition::check_definition as check_simple_definition;
+
 const PREFIX_LIMIT: usize = 1024;
 
 enum PrefixStep {
@@ -131,7 +133,7 @@ pub fn check_theorem(
     }
 }
 
-fn check_simple(
+pub(super) fn check_simple(
     arena: &Arena,
     theorem: &Theorem,
     cache: &mut PrefixCache,
