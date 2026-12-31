@@ -86,16 +86,20 @@ The script checks 15 `rfl` examples and 15 wrong right-hand sides in both
 Lean and the isolated Rust tests. It requires an actual type mismatch per
 negative example. Without `--frozen` it still checks the release CLI boundary.
 With the archive it also passes the original bytes on stdin to both tools
-and tests release prefixes immediately before and through each blocking inductive.
+and tests release prefixes through the inductives and up to the first blocking definition.
 Before the first declaration the prefix must exit 1 with `malformed: no checked declaration`.
-Including the inductive must give the same exit 2 and diagnostic as the full export.
+The prefix immediately before the definition must pass. Including the definition
+must give the same exit 2 and diagnostic as the full export.
 
 On cb9adefe, Lean rejects `div_seven_zero` (`Nat.div 7 0 = 7`, line 5523 of
-`bad/bugs/nat-div-zero.ndjson`). The release checker stops at `False` on line 17
-with `unsupported: group size`. Lean's default kernel **accepts** the three
-`bad/bad-prelude/forged-nat-{mul,mod,gcd}-false.ndjson` exports; the release
-checker now checks indexed `Eq` at line 58 of each and accepts the prefix through
-line 83, then stops at `Bool` on line 84 with `unsupported: group size`.
+`bad/bugs/nat-div-zero.ndjson`). The release checker checks `False` at line 17
+and accepts the prefix through line 26, then stops at `Not` on line 27.
+Lean's default kernel **accepts** the three
+`bad/bad-prelude/forged-nat-{mul,mod,gcd}-false.ndjson` exports. In each, the
+release checker checks inductives `Eq`, `Bool` and `Nat` at lines 58, 84 and 122
+and definitions `False` and `True` at lines 126 and 131. It accepts the prefix
+through line 135, then stops at `True.intro`
+on line 136. The diagnostic in all four cases is `unsupported: constant in a type`.
 All four release outcomes are declines, not evidence of arithmetic or forgery detection.
 
 Independent replay P-4387 (`f95da56cb891` vs `fa7a5cfe41ca`) matched all 493

@@ -55,25 +55,27 @@ def frozen(binary, archive):
                 if (lean.returncode != 1 or b"type mismatch, 'div_seven_zero'" not in lean.stdout
                         or b"Eq (Nat.div 7 0) 7" not in lean.stdout):
                     raise SystemExit(f"unexpected Lean division outcome: {lean}")
-                record = 17
+                declarations, record = [(17, "inductive")], 27
             else:
                 if lean.returncode != 0 or b"default kernel accepts" not in lean.stdout:
                     raise SystemExit(f"changed Lean forgery outcome: {lean}")
-                record = 84
+                declarations = [(58, "inductive"), (84, "inductive"), (122, "inductive"),
+                                (126, "def"), (131, "def")]
+                record = 136
             lines = data.splitlines(keepends=True)
-            if len(lines) < record or "inductive" not in json.loads(lines[record - 1]):
-                raise SystemExit(f"{name}: expected inductive at line {record}")
-            prefix = b"".join(lines[:record - 1])
-            if name == division:
-                check_release(binary, prefix, 1, "malformed: no checked declaration")
-            else:
-                check_release(binary, b"".join(lines[:57]), 1, "malformed: no checked declaration")
-                check_release(binary, b"".join(lines[:58]), 0)
-                check_release(binary, prefix, 0)
-            diagnostic = "unsupported: group size"
+            if len(lines) < record or "def" not in json.loads(lines[record - 1]):
+                raise SystemExit(f"{name}: expected definition at line {record}")
+            check_release(binary, b"".join(lines[:declarations[0][0] - 1]), 1,
+                          "malformed: no checked declaration")
+            for line, kind in declarations:
+                if kind not in json.loads(lines[line - 1]):
+                    raise SystemExit(f"{name}: expected {kind} at line {line}")
+                check_release(binary, b"".join(lines[:line]), 0)
+            check_release(binary, b"".join(lines[:record - 1]), 0)
+            diagnostic = "unsupported: constant in a type"
             check_release(binary, b"".join(lines[:record]), 2, diagnostic)
             check_release(binary, data, 2, diagnostic)
-            print(f"{name}: Lean exit {lean.returncode}; release {diagnostic} at inductive line {record}")
+            print(f"{name}: Lean exit {lean.returncode}; release {diagnostic} at definition line {record}")
 
 
 if __name__ == "__main__":
