@@ -53,6 +53,85 @@ struct Formation<'a> {
     group: Group,
 }
 
+struct Elimination {
+    prop: bool,
+    positive: bool,
+    families: usize,
+    constructors: usize,
+    indexed: bool,
+    recursive: bool,
+    fieldless: bool,
+}
+
+impl Elimination {
+    fn check(
+        &self,
+        impredicative: bool,
+        projections: bool,
+        eta: bool,
+        is_k: bool,
+        rec_k: bool,
+        large: bool,
+    ) -> Check<()> {
+        let singleton = self.families == 1 && self.constructors == 1;
+        if impredicative && !self.prop
+            || projections && (self.constructors != 1 || self.indexed || impredicative)
+            || eta && (!singleton || self.recursive)
+            || is_k && !(singleton && self.prop && self.fieldless)
+            || rec_k != is_k
+        {
+            return Err(Invalid("inductive flags"));
+        }
+        if eta && !projections {
+            return Err(Invalid("eta requires projections"));
+        }
+        if large
+            && !permits_large(
+                self.positive,
+                impredicative,
+                self.families,
+                self.constructors,
+                is_k,
+                eta,
+            )
+        {
+            return Err(Invalid("forbidden large elimination"));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(kani)]
+#[kani::proof]
+fn singleton_elimination() {
+    let [prop, positive] = kani::any::<[bool; 2]>();
+    kani::assume(!(prop && positive));
+    let [imp, projections, eta, owner, rec, large] = kani::any::<[bool; 6]>();
+    let shape = Elimination {
+        prop,
+        positive,
+        families: 1,
+        constructors: 1,
+        indexed: false,
+        recursive: false,
+        fieldless: true,
+    };
+    let allowed = shape
+        .check(imp, projections, eta, owner, rec, large)
+        .is_ok();
+    let k_like = prop && owner && rec;
+    let ordinary = !owner && !rec && (!large || positive || eta);
+    let restricted = imp && (large || projections || !prop);
+    assert_eq!(
+        allowed,
+        !restricted && (!eta || projections) && (k_like || ordinary)
+    );
+    kani::cover!(allowed && rec && large && !eta);
+    kani::cover!(allowed && imp && rec && !large);
+    kani::cover!(allowed && large && !positive && !prop);
+    kani::cover!(!allowed && owner && rec && !positive && !prop);
+}
+
 fn permits_large(
     positive: bool,
     impredicative: bool,
@@ -182,45 +261,32 @@ impl Formation<'_> {
         let sort = checker.scope.sort(self.result)?;
         let one = checker.scope.sort_type(LevelId::ZERO)?;
         let positive = checker.scope.leq(one, sort)?;
-        let singleton = self.group.families.len() == 1 && family.branches.len() == 1;
         let recursive = self
             .group
             .families
             .iter()
             .flat_map(|owner| &owner.branches)
             .any(|branch| !branch.recursive.is_empty());
-        let projections =
-            family.branches.len() == 1 && family.indices.is_empty() && !ty.is_impredicative;
-        let eta = singleton && projections && !recursive;
-        let k =
-            singleton && sort == 0 && family.branches[0].fields.is_empty() && !ty.is_impredicative;
         if ty.is_rec != recursive {
             return Err(Unsupported("inconsistent recursion flag"));
         }
-        if ty.is_impredicative && sort != 0
-            || ty.has_projections && !projections
-            || ty.has_eta && !eta
-            || ty.is_k && !k
-            || rec.k != ty.is_k
-        {
-            return Err(Invalid("inductive flags"));
+        Elimination {
+            prop: sort == 0,
+            positive,
+            families: self.group.families.len(),
+            constructors: family.branches.len(),
+            indexed: !family.indices.is_empty(),
+            recursive,
+            fieldless: matches!(family.branches.as_slice(), [branch] if branch.fields.is_empty()),
         }
-        if ty.has_eta && !ty.has_projections {
-            return Err(Invalid("eta requires projections"));
-        }
-        if ty.has_large_elim
-            && !permits_large(
-                positive,
-                ty.is_impredicative,
-                self.group.families.len(),
-                family.branches.len(),
-                ty.is_k,
-                ty.has_eta,
-            )
-        {
-            return Err(Invalid("forbidden large elimination"));
-        }
-        Ok(())
+        .check(
+            ty.is_impredicative,
+            ty.has_projections,
+            ty.has_eta,
+            ty.is_k,
+            rec.k,
+            ty.has_large_elim,
+        )
     }
 }
 
@@ -236,8 +302,12 @@ impl Inductive {
         let first_signature = first.decl.signature(decoder, arena)?;
         let (mut parameters, end) = terms.telescope(first_signature.ty, false)?;
         parameters.truncate(first.num_params as usize);
-        let Expr::Sort(result) = *arena.get(end) else {
-            return Err(Unsupported("inductive result requires reduction"));
+        let result = match arena.get(end) {
+            Expr::Sort(level) => *level,
+            expr if super::needs_reduction(expr) => {
+                return Err(Unsupported("inductive result requires reduction"));
+            }
+            _ => return Err(Invalid("inductive result must be a sort")),
         };
         let mut group = Group {
             parameters,
@@ -376,9 +446,7 @@ impl Inductive {
                     })
                     .collect(),
             });
-            family.rec.recursor = Some(adapter(
-                arena, decoder, &family, &signature, ty, rec, &ctors,
-            ));
+            family.rec.recursor = adapter(arena, decoder, &family, &signature, ty, rec, &ctors);
             signature.inductive = Some(metadata.clone());
             family.rec.inductive = Some(metadata);
             members.push(signature);
@@ -397,33 +465,38 @@ fn adapter(
     ty: &InductiveType,
     rec: &Recursor,
     ctors: &HashMap<NameId, &Constructor>,
-) -> Adapter {
+) -> Option<Adapter> {
     if rec.num_motives != 1 || ty.is_rec {
-        return Adapter::Direct;
+        return Some(Adapter::Direct);
     }
     if ty.num_params == 0
         && ty.num_indices == 0
-        && signature.params.is_empty()
         && family
             .branches
             .iter()
             .all(|branch| branch.fields.is_empty())
     {
-        return Adapter::Enumeration(EnumerationRecursor {
+        if family.branches.len() == 1 {
+            return None;
+        }
+        if !signature.params.is_empty() {
+            return Some(Adapter::Direct);
+        }
+        return Some(Adapter::Enumeration(EnumerationRecursor {
             family: family.name,
             constructors: family
                 .branches
                 .iter()
                 .map(|branch| branch.signature.name)
                 .collect(),
-        });
+        }));
     }
     if let [branch] = family.branches.as_slice() {
         let constructor = branch.signature.name;
         if ty.is_k
             && let Ok(adapter) = ty.indexed_adapter(ctors[&constructor], rec, decoder, arena)
         {
-            return adapter;
+            return Some(adapter);
         }
         if ty.num_params == 1
             && ty.num_indices == 0
@@ -441,19 +514,19 @@ fn adapter(
             let mut arity = 0;
             while let Expr::Pi { domain, body } = *arena.get(field) {
                 if arena.get(domain) != &Expr::BVar(arity) {
-                    return Adapter::Direct;
+                    return Some(Adapter::Direct);
                 }
                 arity += 1;
                 field = body;
             }
             if arena.get(field) == &Expr::BVar(arity) {
-                return Adapter::Structure(StructureRecursor {
+                return Some(Adapter::Structure(StructureRecursor {
                     family: family.name,
                     constructor,
                     field_arity: arity,
-                });
+                }));
             }
         }
     }
-    Adapter::Direct
+    Some(Adapter::Direct)
 }

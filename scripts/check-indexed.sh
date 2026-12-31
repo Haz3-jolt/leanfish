@@ -11,6 +11,9 @@ leanexport Indexed -- compute Compass.follow HiddenAt > "$work/export.ndjson"
 cmp tests/fixtures/indexed.ndjson "$work/export.ndjson"
 lean -R tests/fixtures -o "$work/WeakIndexed.olean" tests/fixtures/WeakIndexed.lean
 leanexport WeakIndexed -- SmallAt > "$work/weak.ndjson"
+sed 's/"isImpredicative":false/"isImpredicative":true/;s/"isK":false/"isK":true/;s/"k":false/"k":true/' \
+    "$work/weak.ndjson" > "$work/small-k.ndjson"
+sed 's/"k":true/"k":false/' "$work/small-k.ndjson" > "$work/mismatched-k.ndjson"
 errors=$work/errors
 if lean tests/fixtures/BadIndexed.lean > "$errors" 2>&1; then
     echo 'Unexpected success for BadIndexed.lean' >&2
@@ -142,6 +145,8 @@ done
 compare ctor-carrier-conversion 0 2
 compare ctor-point-conversion 0 2
 compare weak 0 0
+compare small-k 0 0
+compare mismatched-k 1 1
 compare conversion 0 2
 compare seed-conversion 0 2
 compare point-conversion 0 2

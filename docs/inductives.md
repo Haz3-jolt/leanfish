@@ -55,7 +55,10 @@ shape before enforcing the ordinary recursor correspondence.
 4. Projections require one constructor and no indices. Eta additionally
    requires projections and a nonrecursive single family. K requires one
    family in Prop with a single fieldless constructor and matching recursor
-   flag. For a possibly-zero sort, large elimination requires a single empty
+   flag. Impredicative families require Prop, no projections and small
+   elimination, but may still use K. See [closed singletons](singletons.md)
+   and the indexed `SmallAt` differential in `scripts/check-indexed.sh`.
+   For a possibly-zero sort, large elimination requires a single empty
    family, checked K or checked eta. A small recursor has no computation
    rules and returns Prop. For large elimination the motive sort is the
    first available root `u`, `u_1`, ... prepended to the family universes.
@@ -78,6 +81,7 @@ shape before enforcing the ordinary recursor correspondence.
    signatures carry matching `InductiveInfo`, including constructor names,
    field counts and checked RHS IDs. The existing enumeration, structure and
    indexed computation adapters are selected only **after** all checks.
+   Closed singletons have checked metadata but no execution adapter.
    Other signatures do not grant recursive execution or projection reduction.
 
 Nested auxiliaries (including the isolated LEAN-41/44 work), noncanonical
@@ -97,7 +101,9 @@ Kani checks `motive_universes` for two family levels and three possible fresh
 names, `schema::binder_relocation` for up to four source slots, eight local
 binders and destination depth 32, and `formation::elimination_permissions`
 for arbitrary counts and Boolean premises. The last assumes independently
-validated K, eta, positivity of the sort and impredicativity. These proofs
+validated K, eta, positivity of the sort and impredicativity. For closed
+singletons, `formation::singleton_elimination` also checks the joint flag
+conditions for each of the three sort classes. These proofs
 do not establish arbitrary telescope formation, positivity scanning, complete
 schema matching or publication. Legacy standalone schema harnesses are not
 proofs of the new general cases.
@@ -138,6 +144,45 @@ not Lean verdicts for arbitrary edited JSON. In particular, changing `grow`'s
 field from `Sprout α` to `Sprout α → Sprout α` preserves the outer binder
 count. Even lying about `isRec` cannot make this pass the checker. The
 structural pass alone does **not** detect the negative occurrence.
+
+## Pinned merge replay (LEAN-59, R-1007)
+
+Locked release from `b24bf52a696dbd86dfe3b38478e1cf341b96f68b` compared
+with its merge into `f4b90f798f4648ecbe7247386682c457d2c321b3`. Binary
+SHA256 respectively `acde52422bca5d5eed54cb5584f42db79cf911b9fb41cf1b9858112ae83c001b`
+and `8ab4064bb67d376b0d6b3526efca3c25f4196a20b0da19392e8042de4b9c8680`.
+Local `scripts/check-arena.py` replay on `cb9adefe`:
+
+| Frozen 493 | Pinned base | Merge |
+|---|---:|---:|
+| Valid accepted / declined | 53 / 205 | 100 / 158 |
+| Invalid rejected / declined | 68 / 167 | 100 / 135 |
+| Wrong acceptances / wrong rejections / process errors | 0 / 0 / 0 | 0 / 0 / 0 |
+| Parsed records / published signatures / groups | 39594 / 1995 / 558 | 48651 / 3215 / 930 |
+| First blocker inductive / projection / definition / theorem | 250 / 3 / 78 / 8 | 22 / 106 / 113 / 18 |
+
+No decisions lost against either parent. The first parent's verdicts are
+unchanged. Among 293 remaining declines, `structures::frozen_progress`
+reports 170 later stops, 123 unchanged and none earlier vs the pinned base.
+The 79 new decisions relative to that base are:
+
+- `good/other`: proof-param-ok.
+- `good/renovation`: 002, 004, 006, 011, 019, 024, 028, 030, 033–035,
+  037–039, 042, 055, 057, 063, 068, 072, 076, 085, 088, 096, 116, 125, 134, 139.
+- `good/tutorial`: 038–041, 058–060, 064–071, 074, 120, 122.
+- `bad/bugs`: inductive-universe-offset, large-elim-param, nat-rec-k-lie,
+  nested-in-nonuniform, rec-k-lie.
+- `bad/other`: mutual-index-member.
+- `bad/renovation`: 003, 005, 007, 009, 010, 012, 018, 025–027, 029,
+  031, 032, 047–052, 059–061, 074, 075, 090, 122.
+
+Only the 53 common valid accepts were measured, alternating binary order
+per file. Cachegrind 3.22.0, one run per arm including startup, summed
+25,978,088 → 26,669,875 simulated instruction references (+2.66%). Native
+GNU time `%M`, three runs per arm: median of per-file medians 2664 → 2676
+KiB, maximum of medians 3496 → 3480 KiB. These are not hardware counters
+or evidence of a speedup. Full Mathlib, independent operator measurements,
+CI and review on the new merge are separate gates.
 
 ## Local VM comparison (LEAN-59, R-952)
 

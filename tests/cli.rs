@@ -14,6 +14,8 @@ mod products;
 mod projections;
 #[path = "cli/recursive.rs"]
 mod recursive;
+#[path = "cli/singleton.rs"]
+mod singleton;
 #[path = "cli/v31.rs"]
 mod v31;
 #[path = "cli/wide.rs"]

@@ -15,9 +15,10 @@ Theorem conclusions must be propositions. [Standalone definitions](docs/definiti
 can also have non-propositional types, for example `def propAtType : Type := Prop`.
 In 3.2.0 the simple checker can reference earlier checked theorems and safe definitions
 at exactly their declared universe arity. The [inductive checker](docs/inductives.md)
-validates parameterized structures, enumerations, indexed and mutual families,
-including recursive arguments under functions. Checking recursor signatures
-and rules does not enable general execution. Nested inductives, general
+validates parameterized structures, [closed singletons](docs/singletons.md),
+enumerations, indexed and mutual families, including recursive arguments under
+functions. Checking recursor signatures and rules does not enable general
+execution. Nested inductives, general
 conversion, projection execution and full Mathlib checking remain unsupported.
 
 From the repository root on x86-64 Linux, use Rust 1.100.0 with Cargo,
@@ -44,7 +45,7 @@ The machine-checked results cover **bounded context lookup, lifting, argument
 type comparison, codomain substitution, universe argument pairing, guarded
 level operations, definition signature comparison, product formation steps,
 product universe folding, motive universe selection, binder relocation,
-large elimination permissions and selected specialized schema steps**.
+large elimination permissions, singleton flags and selected specialized schema steps**.
 For the separate proof check,
 with rustup, `flock`, GNU `timeout` and Cargo's bin directory on `PATH`:
 

@@ -6,7 +6,8 @@ axioms. Only the [bounded export profile checks](export31.md), the bounded
 lookup, application, parameter pairing, level and prefix lemmas below,
 the [definition lemmas](definitions.md), [scoped product steps](products.md),
 the [inductive telescope, binder and eligibility lemmas](inductives.md), selected [structure](structures.md)
-and [enumeration rules](enumerations.md), plus [bounded indexed schema checks](indexed.md)
+and [enumeration rules](enumerations.md), [singleton elimination](singletons.md)
+and [bounded indexed schema checks](indexed.md)
 are machine-checked.
 Separate bounded proofs cover [recursive fields and operands](recursive.md)
 and [function eta](eta.md). Earlier shape-specific harnesses are not proofs
@@ -118,8 +119,9 @@ retain a checked body; the product checker recognizes the identity on a sort.
 Checked recursor descriptors authorize only
 [structure elimination](structures.md#publication-and-downstream-use) in a definition,
 [restricted enumeration use](enumerations.md#downstream-use) or
-[reflexivity computation](indexed.md) in a definition. The direct recursion
-marker does not authorize reduction. There is no general unfolding path.
+[reflexivity computation](indexed.md) in a definition. Closed singleton
+recursors have checked metadata but no execution descriptor. The direct
+recursion marker does not authorize reduction. There is no general unfolding path.
 
 `Scope::with_arguments` checks exact arity and normalizes every actual in
 the caller, including arguments for unused parameters. `bind` pairs results
@@ -337,9 +339,10 @@ The four [enumeration harnesses](enumerations.md) have eleven covers.
 The two eta harnesses have seven covers and the two recursive-field
 harnesses have three. The operand harness has three more.
 The two [export profile harnesses](export31.md) have five.
-The three [indexed harnesses](indexed.md) have seven covers.
-The three general inductive harnesses have seven covers: three for motive
-universe selection, two for binder relocation and two for large elimination.
+The three [indexed harnesses](indexed.md) have eight covers.
+The four shared inductive harnesses have eleven covers: three for motive
+universe selection, two for binder relocation, two for large elimination
+and four for [singleton elimination](singletons.md).
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
