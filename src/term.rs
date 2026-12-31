@@ -54,6 +54,7 @@ pub struct Signature {
 #[derive(Debug, Eq, PartialEq)]
 pub enum Recursor {
     Structure(StructureRecursor),
+    Direct,
     #[cfg_attr(
         not(test),
         allow(dead_code, reason = "enumeration export is not yet supported")

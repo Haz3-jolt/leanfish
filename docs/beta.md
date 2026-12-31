@@ -52,7 +52,7 @@ hypothesis. Changing both hypothesis annotations from `P` to `Q` would pass
 if substitution captured the first argument. Put the [pinned Lean
 v4.38.0-rc1](../tests/fixtures/README.md) toolchain's `bin` on `PATH`.
 The replay checks the revision of `lean` beside `leanchecker-paranoid`.
-Set `BASE` to a locked release executable from `f95da56cb891`.
+Set `BASE` to a locked release executable from `dfda29fef86c`.
 
 ```sh
 cargo build --release --locked
@@ -62,7 +62,7 @@ bash scripts/check-beta.sh "$HEAD_BIN" "$ARCHIVE"
 python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD_BIN"
 ```
 
-R-691 replayed the merge of `c723ed845392` and `f95da56cb891` against
+R-779 replayed the merge of `05c0b6332cd0` and `dfda29fef86c` against
 Lean `4b0b4e960f45`.
 Exit 0 accepts, 1 rejects and 2 declines.
 
@@ -88,11 +88,15 @@ agree on arrow capture and unused neutral proof arguments (0/1 each). A
 constant applied in a goal requires unfolding (Lean 0, merge 2); both reject
 its ill-typed operand mutation.
 
-The local cb9adefe pair had 32/258 valid accepts, 42/235 invalid rejections
-(21 malformed, 21 invalid) and 419 declines on each build. All 493 outcomes
+The local cb9adefe pair had 33/258 valid accepts, 44/235 invalid rejections
+(23 malformed, 21 invalid) and 416 declines on each build. All 493 outcomes
 matched: zero gains, losses, wrong decisions or errors. Both builds and Lean
-accept `renovation/066_PBox`. This sample excludes nine large valid cases and full
-Mathlib. Per P-4168, retain HOLD for independent paired cb9adefe and full
+accept `renovation/066_PBox` and `tutorial/044_natDef` and reject tutorials
+116 and 117. The original head declined 044, 116 and 117 at group size.
+The [direct recursion checks](recursive.md) from the base recover all three;
+116 and 117 fail on inconsistent recursor parameters, not beta reduction.
+This sample excludes nine large valid cases and full Mathlib.
+Per P-4690, retain HOLD for independent paired cb9adefe and full
 Mathlib measurements, CI and independent review on the published revision.
 
 AC-1: Check capture, typed unused operands, scope, computed annotations,
