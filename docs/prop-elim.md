@@ -53,10 +53,10 @@ other flags, full recursor typing or computation rules follow from this check.
 LEAN-15 provides `CheckedGroup` and atomic publication, but its structure
 validator requires a `Type` family, not `Prop`. Outside LEAN-21's closed
 enumerations, integration needs checked family facts and validation of the
-rest of the recursor from the group and indexed validators (LEAN-15/16)
-before publication.
+rest of the recursor before publication. LEAN-59 owns the general validator
+and publication boundary, building on the LEAN-15/16/21 checks.
 
-## Differential (R-920)
+## Differential (R-956)
 
 Use Rust 1.100.0, Python 3 and the bundled `lean`, `leanexport` and `leanchecker`
 from Lean 4.38.0-rc1 (`4b0b4e960f459d46bcc702df65fcda065cba602f`) on PATH:
@@ -128,9 +128,9 @@ including unwinding assertions:
 These are bounded implementation checks, not proofs of the adapter, decoder,
 universe normalization, unknown-input handling, arbitrary sizes or consistency.
 
-## Paired replay (R-920)
+## Paired replay (R-956)
 
-The pinned second parent is `69dfb2566ac55bd140d53bfcf5806e053701fe56`.
+The pinned second parent is `26a35317856e6a6635420729cc6333c6354a6dc6`.
 The local locked release comparison
 (`python3 -B scripts/check-arena.py "$ARCHIVE" "$BASE_BIN" "$HEAD_BIN"`)
 used that base and the merged tree. All 493 public cb9adefe outcomes and
@@ -149,13 +149,16 @@ Of 393 declines, 290 first stopped on `inductive`, including 189 on
 verified declarations respectively. **Zero new fully checked declarations
 or complete decisions relative to the pinned base.** Full Mathlib was not mounted.
 
-P-5842 compared the same base against stale head
-`4d237ecf8f61997d4edc08568ef71d53f67ce349`. All 23 lost decisions match the
-base again: 10 accepts, 8 invalid and 5 malformed. The stale head declined
-20 at `group size` and 3 at `structure shape`.
+Replaying the two stale heads against the merged tree confirms both loss
+sets are restored. They overlap and are not new decisions against the pin:
 
-**AC-14 remains open.** Per P-5846, pin the published C-41 `head_sha` after
-T-345 and the integrated base above, not a floating main. On another
+- P-6037: `d72cb23b0ab66af66fa88e183b251040211692ba` declined 20 at
+  `group size`: 8 accepts, 7 invalid and 5 malformed on the merged tree.
+- P-5842: `4d237ecf8f61997d4edc08568ef71d53f67ce349` also declined 3 at
+  `structure shape`: 2 more accepts and 1 more invalid.
+
+**AC-14 remains open.** Per P-6208, pin the published C-41 `head_sha` after
+T-365 and the integrated base above, not a floating main. On another
 refresh, recompute the merge base and repeat.
 Record both full revisions, transitions, first blockers and execution errors
 for independent cb9adefe and full Mathlib runs on the item board. Require

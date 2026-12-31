@@ -10,6 +10,8 @@ mod indexed;
 mod inductives;
 #[path = "cli/products.rs"]
 mod products;
+#[path = "cli/projections.rs"]
+mod projections;
 #[path = "cli/prop_elim.rs"]
 mod prop_elim;
 #[path = "cli/recursive.rs"]
