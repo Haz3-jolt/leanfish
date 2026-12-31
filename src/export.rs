@@ -104,6 +104,7 @@ struct Axiom {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct App {
     r#fn: u32,
     arg: u32,
@@ -138,7 +139,6 @@ struct MetadataExpr {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 enum OtherExpr {
-    App(Object<App>),
     Const(Object<Constant>),
     LetE(Object<Let>),
     Proj(Object<Projection>),
@@ -228,6 +228,10 @@ enum Line {
     Lam {
         ie: u32,
         lam: Object<Binder>,
+    },
+    App {
+        ie: u32,
+        app: Object<App>,
     },
     Theorem {
         thm: Object<Thm>,
@@ -336,10 +340,6 @@ impl<R: BufRead> Decoder<R> {
 
     fn expr_refs(&self, arena: &Arena, expr: OtherExpr) -> Result<(), CheckError> {
         match expr {
-            OtherExpr::App(Object(app)) => {
-                arena.resolve(app.r#fn)?;
-                arena.resolve(app.arg)?;
-            }
             OtherExpr::Const(Object(constant)) => {
                 self.name(constant.name)?;
                 for level in constant.us {
@@ -450,6 +450,14 @@ impl<R: BufRead> Decoder<R> {
             } => {
                 let (domain, body) = self.binder(arena, binder)?;
                 Record::Expr(arena.push(ie, Expr::Lam { domain, body })?)
+            }
+            Line::App {
+                ie,
+                app: Object(app),
+            } => {
+                let function = arena.resolve(app.r#fn)?;
+                let argument = arena.resolve(app.arg)?;
+                Record::Expr(arena.push(ie, Expr::App { function, argument })?)
             }
             Line::Theorem { thm: Object(thm) } => {
                 let name = self.name(thm.name)?;

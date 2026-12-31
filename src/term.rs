@@ -23,6 +23,7 @@ pub enum Expr {
     BVar(usize),
     Pi { domain: ExprId, body: ExprId },
     Lam { domain: ExprId, body: ExprId },
+    App { function: ExprId, argument: ExprId },
 }
 
 #[derive(Debug, Eq, PartialEq)]
