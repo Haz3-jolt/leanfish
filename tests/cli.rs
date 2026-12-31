@@ -332,6 +332,9 @@ fn metadata_does_not_supply_a_verdict() {
 
 #[test]
 fn unsupported_rules() {
+    let mut polymorphic = theorem(2, 4, 6);
+    polymorphic["thm"]["levelParams"] = json!([2]);
+    verdict(&append(IDENTITY, &[polymorphic]), "unsupported");
     verdict(
         &mutated("\"levelParams\":[]", "\"levelParams\":[2]"),
         "unsupported",

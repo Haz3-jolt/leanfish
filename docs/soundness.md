@@ -2,7 +2,7 @@
 
 **Target, not a proved theorem:** exit 0 implies a completely decoded stream
 and a derivation for every declaration, in its actual context, with no imported
-axioms. Only the bounded lookup and application lemmas below are machine-checked.
+axioms. Only the bounded lookup, application and prefix-step lemmas below are machine-checked.
 The rest of this document describes the implementation and its test obligations.
 
 ## From bytes to declarations
@@ -36,7 +36,8 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    validate the binder's name and one of `default`, `implicit`, `strictImplicit`,
    `instImplicit` before discarding both. `bvar` stores a relative index, not
    a typing judgment. Even unused nodes must decode; open syntax need not be
-   closed in isolation. Every use in a declaration is checked anew.
+   closed in isolation. A domain check can be reused only in the identical
+   validated prefix described below.
 5. For `thm`, the name is non-anonymous, `type` and `value` already exist,
    `levelParams` is empty and `all` contains exactly the theorem's own name.
    `check_export` tracks canonical declaration names and rejects repeats.
@@ -85,7 +86,7 @@ or an overflowing index. A failed substitution discards the whole inference.
 `check_theorem` requires structural equality of the two complete vectors,
 independent of names or `ExprId`. Both traversals are iterative; `infer`
 uses frames to return from lambda bodies and to visit both operands of an
-application in order. There is no judgment cache,
+application in order. There is no proof or declaration verdict cache,
 conversion oracle, reduction or implicit axiom. For example expression 1 in
 the fixture denotes `P` in the inner annotation but `h` in the body. The type
 of `h` was stored as `Var(0)` and becomes `Var(1)` in the body.
@@ -93,8 +94,8 @@ of `h` was stored as `Var(0)` and becomes `Var(1)` in the body.
 ### Paired binders (LEAN-5)
 
 The two walks would start empty. While the next product and lambda have
-the same domain ID, `check_theorem` checks that domain once before extending
-their common context. Inductively, both separate walks would see the same
+the same domain ID, `check_theorem` uses one domain validation for both
+before extending their common context. Inductively, both walks would see the same
 arena node in exactly this context and push the same entry. A failure here
 is the type walk's own error. No proof-only check moves ahead of formation.
 
@@ -103,7 +104,7 @@ type, returning only the reversed suffix and restoring the shared context.
 `infer` checks the remaining proof there, including any applications. The
 full vectors would append the same reversed prefix to both results, so
 comparing the residual vectors is equivalent. Different IDs can still give
-equal types. No context survives the theorem.
+equal types. No mutable residual context survives the theorem.
 
 `paired_binders_match_separate_walks` compares exact results against starting
 both walks separately on 4,096 combinations of domains and tails, including
@@ -112,6 +113,48 @@ This is a differential test, not a formal proof of the traversal.
 
 AC-1: Check shared domains once and preserve formation, inference, diagnostics
 and stream validation. Test: `cargo test --locked --workspace`
+
+### Validated prefix chain (LEAN-6)
+
+`check_export` owns one `PrefixCache`. Arena entries never change and the
+fragment has no global dependencies. Each theorem starts at prefix ID 0.
+The cache holds **one append-only chain**, not a table of judgments keyed
+by expression ID or depth alone. ID `p` denotes exactly `rows[..p]` in
+this chain. Only the paired walk advances an ID, one checked step at a time.
+
+The direct slot for `(p, domain)` is `p`, so all domains of a given parent
+collide. `PrefixKey::matches` checks the exact entry there: `Prop` represents
+only sort zero, and `Var(j)` only the domain `#j`, not an arbitrary variable
+of the same type. The decoder excludes universe parameters and other levels.
+Binder names and `binderInfo` discarded by the decoder do not affect typing.
+Use in the remaining type or proof is **not** predicted by this key: both
+tails are always checked. An extension to the language that changes these
+dependencies must revisit the key.
+
+Inductively, at the end of the chain only a successful `check_domain` can
+publish the next entry. At an occupied slot an exact match therefore yields
+the same entry that fresh checking would push. No slot is replaced. On a
+collision, ineligible shape or full chain, `check_theorem` copies only the
+matched prefix and checks this and all subsequent domains normally, never
+resuming reuse at a coincidentally equal depth. Otherwise it copies the
+prefix once at the end of the paired walk. The local context can then change
+without affecting any cached fact. A later error still fails the export.
+
+The cache reserves 1,024 `BinderType` entries and never grows (16,384 row
+bytes on the tested x86-64 target, plus the vector header and limit). This
+does not bound ordinary checking memory. `prefix_cache_statistics` exercises
+the test-only counters. For a separate unscored run on a valid export:
+
+```sh
+LEANFISH_DIAGNOSTIC_INPUT=tests/fixtures/identity.ndjson \
+  cargo test --locked --lib prefix_cache_diagnostics -- --ignored --nocapture
+```
+
+This reports disabled then enabled checks. Each attempted step counts once;
+misses include failed validation and fallback. A fallback counts the switch
+to local checking, not subsequent binders. Peak bytes include the test struct
+and reserved rows, not allocator overhead or the local context. Neither
+diagnostics nor a cache toggle are available to the release CLI.
 
 ## Machine-checked obligations
 
@@ -125,10 +168,11 @@ bash scripts/check-proof.sh
 cargo test --locked lookup_lifts_dependent_binder
 ```
 
-The script checks the Kani version and runs the two harnesses sequentially
-on `src/context.rs` (4 GiB virtual memory per process, GNU `timeout` at 120 s
-per harness). Only the harnesses and arbitrary input generator need `cfg(kani)`;
-they call the production `lookup` and `apply` bodies. Kani 0.69.0 uses CBMC
+The script checks the Kani version and runs two standalone harnesses on
+`src/context.rs` and one library harness via `cargo kani` (4 GiB virtual
+memory per process, GNU `timeout` at 120 s per harness). Only the harnesses
+and arbitrary input generator need `cfg(kani)`; they call the production
+`lookup`, `apply`, `PrefixCache::step` and `check_domain` bodies. Kani 0.69.0 uses CBMC
 6.11.0 here. Check for zero failed checks and four satisfied cover properties
 **per harness**. A failed assertion fails the script.
 
@@ -161,7 +205,21 @@ checks positions from the result outward, computing depth from position
 and checking the lifted sum in `u128`. It uses unwind bound 6. Covers
 witness mismatch, overflow, simultaneous lifting under at least two binders
 with lowering and preservation, and lowering for a non-variable proof.
-Neither harness's length bounds are imposed by the executable.
+### `prefix_reuse_matches_validation`
+
+For arbitrary rows of length `1..=8`, any occupied parent slot `p` and two
+independently chosen `Prop` or `BVar(usize)` domains, check the production
+step first on `rows[..p]` with space to append. Failed validation must return
+an error; success must request appending exactly the fresh entry. With this
+entry in slot `p` and arbitrary later rows, the second step must return a hit
+if and only if fresh validation under `rows[..p]` gives that same entry.
+Otherwise it must request fallback. Unwind bound 9; covers witness failed
+insertion, fallback, a `Prop` hit and a `#6` hit at parent 7.
+
+This is a single-step result. It assumes the caller selects the correct
+parent and publishes the returned entry. Vector mutation, copying, capacity
+fallback, traversal and export isolation are tested, not machine-proved.
+None of the harness length bounds restrict input to the executable.
 
 ## Limits and trust
 
