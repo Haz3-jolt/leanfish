@@ -20,12 +20,16 @@ fn prop_elim_authorization_boundary() {
                 binder(3, "forallE", 0, u32::from(large)),
                 binder(4, "forallE", 0, 2),
                 binder(5, "forallE", 3, 4),
+                binder(6, "forallE", 0, 5),
                 json!({"inductive":{
-                    "types":[{"name":1,"all":[1],"type":0,"levelParams":[],"ctors":[2],
-                        "numParams":0,"numIndices":0,"numNested":0,"hasLargeElim":large}],
-                    "ctors":[{"name":2,"type":2,"levelParams":[],"induct":1,"cidx":0,
-                        "numParams":0,"numFields":1}],
-                    "recs":[{"name":3,"type":5,"all":[1],"levelParams":levels,"numParams":0,
+                    "types":[{"name":1,"all":[1],"type":2,"levelParams":[],"ctors":[2],
+                        "isUnsafe":false,"isRec":false,"isImpredicative":true,"isK":false,
+                        "hasEta":false,"hasProjections":false,
+                        "numParams":1,"numIndices":0,"numNested":0,"hasLargeElim":large}],
+                    "ctors":[{"name":2,"type":4,"levelParams":[],"induct":1,"cidx":0,
+                        "isUnsafe":false,"numParams":1,"numFields":1}],
+                    "recs":[{"name":3,"type":6,"all":[1],"levelParams":levels,"numParams":1,
+                        "isUnsafe":false,"k":false,
                         "numIndices":0,"numMotives":1,"numMinors":1,
                         "rules":[{"ctor":2,"nfields":1,"rhs":0}]}]
                 }}),
@@ -33,7 +37,7 @@ fn prop_elim_authorization_boundary() {
         );
         assert_eq!(
             verdict(&input, "unsupported"),
-            "unsupported: inductive semantics\n"
+            "unsupported: structure elimination mode\n"
         );
     }
 }

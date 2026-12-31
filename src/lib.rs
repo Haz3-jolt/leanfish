@@ -7,6 +7,11 @@ mod kernel;
 mod level;
 mod term;
 
+#[cfg(test)]
+mod structures;
+
+type Declarations = HashMap<term::NameId, term::Signature>;
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum CheckError {
     Malformed(&'static str),
@@ -19,15 +24,29 @@ pub fn check_export<R: BufRead>(input: R) -> Result<(), CheckError> {
 }
 
 fn check_stream<R: BufRead>(input: R, cache: &mut kernel::PrefixCache) -> Result<(), CheckError> {
-    let mut decoder = export::Decoder::new(input);
+    check_records(
+        &mut export::Decoder::new(input),
+        cache,
+        &mut Declarations::new(),
+    )
+}
+
+fn check_records<R: BufRead>(
+    decoder: &mut export::Decoder<R>,
+    cache: &mut kernel::PrefixCache,
+    declarations: &mut Declarations,
+) -> Result<(), CheckError> {
     let mut arena = term::Arena::default();
-    let mut declarations = HashMap::new();
     while let Some(record) = decoder.next_record(&mut arena)? {
         let (declaration, judgment) = match record {
             export::Record::Metadata
             | export::Record::Name(_)
             | export::Record::Expr(_)
             | export::Record::Level(_) => continue,
+            export::Record::Structure(group) => {
+                group.publish(declarations)?;
+                continue;
+            }
             export::Record::Theorem(decl) => (decl, kernel::Judgment::Theorem(cache)),
             export::Record::Definition(decl) => (decl, kernel::Judgment::Definition),
         };
@@ -37,11 +56,19 @@ fn check_stream<R: BufRead>(input: R, cache: &mut kernel::PrefixCache) -> Result
         kernel::check_declaration(
             &arena,
             &declaration,
-            &declarations,
+            declarations,
             judgment,
             decoder.allows_scoped_products(&declaration),
         )?;
-        declarations.insert(declaration.name, declaration);
+        declarations.insert(
+            declaration.name,
+            term::Signature {
+                name: declaration.name,
+                params: declaration.params,
+                ty: declaration.ty,
+                recursor: None,
+            },
+        );
     }
     if declarations.is_empty() {
         return Err(CheckError::Malformed("no checked declaration"));
@@ -72,7 +99,8 @@ fn read_error_after_valid() {
     }
     let theorem = include_str!("../tests/fixtures/identity.ndjson");
     let definition = theorem.replace(r#""thm":{"#, r#""def":{"safety":"safe","hints":"opaque","#);
-    for valid in [theorem, &definition] {
+    let structure = include_str!("../tests/fixtures/nbox.ndjson");
+    for valid in [theorem, &definition, structure] {
         check_export(valid.as_bytes()).unwrap();
         let input = io::BufReader::new(valid.as_bytes().chain(Failed));
         assert_eq!(

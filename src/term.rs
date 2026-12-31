@@ -43,6 +43,37 @@ pub struct Theorem {
     pub value: ExprId,
 }
 
+#[derive(Debug, Eq, PartialEq)]
+pub struct Signature {
+    pub name: NameId,
+    pub params: Vec<NameId>,
+    pub ty: ExprId,
+    pub recursor: Option<Recursor>,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub enum Recursor {
+    Structure(StructureRecursor),
+    #[cfg_attr(
+        not(test),
+        allow(dead_code, reason = "enumeration export is not yet supported")
+    )]
+    Enumeration(EnumerationRecursor),
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub struct StructureRecursor {
+    pub family: NameId,
+    pub constructor: NameId,
+    pub field_arity: usize,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub struct EnumerationRecursor {
+    pub family: NameId,
+    pub constructors: Box<[NameId]>,
+}
+
 #[derive(Default)]
 pub struct Arena {
     expressions: Vec<Expr>,
