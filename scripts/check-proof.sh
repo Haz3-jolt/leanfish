@@ -18,3 +18,6 @@ done
 for harness in only_uniform_direct_fields recursive_calls_in_field_order; do
     timeout -k 10s 120s kani examples/recursive/field.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
+for harness in family_agreement constructor_result instantiated_index complete_batch; do
+    timeout -k 10s 120s kani src/kernel/mutual/rules.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
+done
