@@ -105,6 +105,13 @@ fn edit(input: &str, changes: &[(usize, &str, usize)]) -> String {
     output
 }
 
+fn reject_release(input: &str) {
+    assert_eq!(
+        leanfish::check_export(input.as_bytes()),
+        Err(Invalid("recursor computation rule"))
+    );
+}
+
 fn reject(input: &str, result: Result<(), CheckError>) {
     assert_eq!(result, Err(MISMATCH));
     if let Some(leanchecker) = std::env::var_os("LEANFISH_RULE_LEANCHECKER") {
@@ -181,6 +188,7 @@ fn ill_founded_call() {
         json!({"ie":15,"app":{"fn":14,"arg":4}}),
         json!({"ie":16,"app":{"fn":15,"arg":5}}),
     ]);
+    reject_release(&input);
     reject(&input, single(&input));
 }
 
@@ -192,10 +200,7 @@ fn wrong_field_argument() {
 
 fn rejects(changes: &[(usize, &str, usize)]) {
     let input = edit(FORK, changes);
-    assert_eq!(
-        leanfish::check_export(input.as_bytes()),
-        Err(Invalid("recursive computation rule"))
-    );
+    reject_release(&input);
     reject(&input, recursive::validate(input.as_bytes()).map(|_| ()));
 }
 
@@ -324,12 +329,10 @@ fn unresolved_prerequisites() {
 #[test]
 fn authorization_boundary() {
     assert_eq!(leanfish::check_export(FORK.as_bytes()), Ok(()));
-    for (input, reason) in [
-        (TOKEN, "structure shape"),
-        (FLAG, "structure shape"),
-        (WEST, "group size"),
-        (&edit(TOKEN, &[(12, "/lam/body", 5)]), "structure shape"),
-    ] {
+    assert_eq!(leanfish::check_export(TOKEN.as_bytes()), Ok(()));
+    let forged = edit(TOKEN, &[(12, "/lam/body", 5)]);
+    reject_release(&forged);
+    for (input, reason) in [(FLAG, "structure shape"), (WEST, "group size")] {
         assert_eq!(
             leanfish::check_export(input.as_bytes()),
             Err(Unsupported(reason))

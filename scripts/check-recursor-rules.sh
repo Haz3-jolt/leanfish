@@ -31,8 +31,8 @@ for name in Token Flag Fork West; do
     cmp "tests/fixtures/rule-$name.ndjson" "$input"
     "$tools/leanchecker" --from-export "$input"
     case $name in
-        Token|Flag) check_release "$input" 2 'unsupported: structure shape' ;;
-        Fork) check_release "$input" 0 '' ;;
+        Token|Fork) check_release "$input" 0 '' ;;
+        Flag) check_release "$input" 2 'unsupported: structure shape' ;;
         West) check_release "$input" 2 'unsupported: group size' ;;
     esac
 done
@@ -47,7 +47,11 @@ for name in unit-rec-rule rec-rule-wrong-arg rec-rule-ill-founded nested-rec-rul
     [[ $status == 1 ]]
     grep '^Lean default kernel rejects the solution: while replaying declaration' "$work/reference"
     case $name in
-        unit-rec-rule) stop=26; reason='structure shape' ;;
+        unit-rec-rule)
+            head -n 26 "$input" >"$work/PUnit.ndjson"
+            check_release "$work/PUnit.ndjson" 1 'invalid: recursor computation rule'
+            check_release "$input" 1 'invalid: recursor computation rule'
+            continue ;;
         rec-rule-wrong-arg) stop=120; reason='constant in scoped product' ;;
         rec-rule-ill-founded) stop=137; reason='group size' ;;
         nested-rec-rule-nfields) stop=139; reason='structure formation or field' ;;

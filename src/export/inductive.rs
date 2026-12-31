@@ -10,6 +10,87 @@ pub(super) mod enumeration;
 #[cfg(kani)]
 mod equation;
 
+fn motive_target(
+    family: &[NameId],
+    levels: &[NameId],
+    large: bool,
+    root: impl Fn(usize) -> Option<NameId>,
+) -> Result<Option<NameId>, CheckError> {
+    let invalid = Invalid("recursor universes");
+    if !large {
+        return (levels == family).then_some(None).ok_or(invalid);
+    }
+    let [target, inherited @ ..] = levels else {
+        return Err(invalid);
+    };
+    if inherited != family {
+        return Err(invalid);
+    }
+    for suffix in 0..=family.len() {
+        let Some(candidate) = root(suffix) else {
+            break;
+        };
+        if !family.contains(&candidate) {
+            return (*target == candidate)
+                .then_some(Some(candidate))
+                .ok_or(invalid);
+        }
+    }
+    Err(invalid)
+}
+
+impl<R: BufRead> Decoder<R> {
+    pub(super) fn recursor_target(
+        &self,
+        family: &[NameId],
+        levels: &[NameId],
+        large: bool,
+    ) -> Result<Option<NameId>, CheckError> {
+        motive_target(family, levels, large, |suffix| {
+            let name = if suffix == 0 {
+                "u".into()
+            } else {
+                format!("u_{suffix}")
+            };
+            self.canonical
+                .get(&(NameId(0), Component::Str(name)))
+                .copied()
+        })
+    }
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(5)]
+fn motive_universes() {
+    let family = kani::any::<[u32; 2]>().map(NameId);
+    let levels = kani::any::<[u32; 3]>().map(NameId);
+    let count: usize = kani::any();
+    kani::assume(count <= 3);
+    let large = kani::any();
+    let present = kani::any::<[bool; 3]>();
+    let result = motive_target(&family, &levels[..count], large, |index| {
+        present[index].then_some(NameId(index as u32 + 1))
+    });
+    let small = !large && count == 2 && levels[0] == family[0] && levels[1] == family[1];
+    let uses = |name| family[0] == NameId(name) || family[1] == NameId(name);
+    let target = if !uses(1) {
+        1
+    } else if !uses(2) {
+        2
+    } else {
+        3
+    };
+    let known = present[0] && (target < 2 || present[1]) && (target < 3 || present[2]);
+    let lifted = large && count == 3 && known && levels == [NameId(target), family[0], family[1]];
+    assert_eq!(result == Ok(None), small);
+    assert_eq!(result == Ok(Some(NameId(target))), lifted);
+    assert_eq!(result.is_ok(), small || lifted);
+    kani::cover!(small);
+    kani::cover!(lifted && target == 3);
+    kani::cover!(large && count == 3 && !known && result.is_err());
+}
+
 fn check_arity(arena: &Arena, ty: u32, expected: u64) -> Result<(), CheckError> {
     let (actual, end) = arity::telescope(arena.resolve(ty)?, |id| match arena.get(id) {
         Expr::Pi { body, .. } => Some(*body),

@@ -8,12 +8,14 @@ mod field;
 mod schema;
 
 use field::{Field, Head, classify, de_bruijn};
-use schema::{Constructor, Family, Term};
+pub(super) use schema::Family;
+use schema::{Constructor, Term};
 
 type Name = NameId;
 
 #[derive(Clone, Copy)]
-enum Universe {
+pub(super) enum Universe {
+    Prop,
     Type(Option<NameId>),
     Param(NameId),
 }
@@ -21,6 +23,7 @@ enum Universe {
 impl Universe {
     fn matches(self, arena: &Arena, id: LevelId) -> bool {
         match (self, arena.levels.get(id)) {
+            (Self::Prop, _) => id == LevelId::ZERO,
             (Self::Param(name), Some(Level::Param(actual))) => name == actual,
             (Self::Type(None), Some(Level::Succ(base))) => base == LevelId::ZERO,
             (Self::Type(Some(name)), Some(Level::Succ(base))) => {
@@ -83,6 +86,17 @@ impl Family {
         (ty, rules)
     }
 
+    pub(super) fn new(family: &Signature, rec: NameId, parameters: Vec<Term>) -> Self {
+        Self {
+            name: family.name,
+            rec,
+            universes: family.params.clone(),
+            levels: family.params.iter().copied().map(Universe::Param).collect(),
+            parameters,
+            constructors: Vec::new(),
+        }
+    }
+
     fn unsupported_field(&self, arena: &Arena, mut id: ExprId) -> CheckError {
         if matches!(arena.get(id), Expr::BVar(_)) {
             return Invalid("nonuniform field");
@@ -102,7 +116,11 @@ impl Family {
         }
     }
 
-    fn constructor(&self, arena: &Arena, ctor: &Signature) -> Result<Constructor, CheckError> {
+    pub(super) fn add_constructor(
+        &mut self,
+        arena: &Arena,
+        ctor: &Signature,
+    ) -> Result<(), CheckError> {
         let mut root = ctor.ty;
         for parameter in &self.parameters {
             let Expr::Pi { domain, body } = *arena.get(root) else {
@@ -143,10 +161,11 @@ impl Family {
         if classify(root, self.parameters.len(), fields.len(), head) != Some(Field::Recursive) {
             return Err(Invalid("constructor result"));
         }
-        Ok(Constructor {
+        self.constructors.push(Constructor {
             name: ctor.name,
             fields,
-        })
+        });
+        Ok(())
     }
 }
 
@@ -183,14 +202,7 @@ impl Inductive {
         if !sort.pi(&parameters).matches(arena, family.ty, 0) {
             return Err(Unsupported("inductive semantics"));
         }
-        let mut schema = Family {
-            name: family.name,
-            rec: recursor.name,
-            universes: family.params.clone(),
-            levels: family.params.iter().copied().map(Universe::Param).collect(),
-            parameters,
-            constructors: Vec::new(),
-        };
+        let mut schema = Family::new(&family, recursor.name, parameters);
         self.ctors.sort_unstable_by_key(|Object(ctor)| ctor.cidx);
         let mut constructors = Vec::new();
         for Object(ctor) in &self.ctors {
@@ -198,9 +210,7 @@ impl Inductive {
                 return Err(Unsupported("unsafe constructor"));
             }
             let member = ctor.decl.signature(decoder, arena)?;
-            schema
-                .constructors
-                .push(schema.constructor(arena, &member)?);
+            schema.add_constructor(arena, &member)?;
             constructors.push(member);
         }
         if !schema
@@ -210,28 +220,39 @@ impl Inductive {
         {
             return Err(Unsupported("not a direct recursive family"));
         }
-        let Some((&target, rest)) = recursor.params.split_first() else {
-            return Err(Invalid("missing elimination universe"));
-        };
-        if rest != schema.universes || schema.universes.contains(&target) {
-            return Err(Invalid("recursor universes"));
-        }
-        let (ty, rules) = schema.eliminator(Universe::Param(target));
+        schema.check_eliminator(decoder, arena, rec, &recursor, true)?;
+        recursor.recursor = Some(Recursor::Direct);
+        Ok(CheckedGroup::new(family, constructors, recursor))
+    }
+}
+
+impl Family {
+    pub(super) fn check_eliminator(
+        &self,
+        decoder: &Decoder<impl BufRead>,
+        arena: &Arena,
+        rec: &super::Recursor,
+        recursor: &Signature,
+        large: bool,
+    ) -> Result<(), CheckError> {
+        let target = decoder
+            .recursor_target(&self.universes, &recursor.params, large)?
+            .map_or(Universe::Prop, Universe::Param);
+        let (ty, rules) = self.eliminator(target);
+        let rules = if large { rules.as_slice() } else { &[] };
         if !ty.matches(arena, recursor.ty, 0) || rules.len() != rec.rules.len() {
-            return Err(Invalid("recursive eliminator type or rule count"));
+            return Err(Invalid("eliminator type or rule count"));
         }
-        for ((ctor, expected), Object(rule)) in
-            schema.constructors.iter().zip(rules).zip(&rec.rules)
+        for ((ctor, expected), Object(rule)) in self.constructors.iter().zip(rules).zip(&rec.rules)
         {
             if decoder.name(rule.ctor)? != ctor.name
                 || rule.nfields as usize != ctor.fields.len()
                 || !expected.matches(arena, arena.resolve(rule.rhs)?, 0)
             {
-                return Err(Invalid("recursive computation rule"));
+                return Err(Invalid("recursor computation rule"));
             }
         }
-        recursor.recursor = Some(Recursor::Direct);
-        Ok(CheckedGroup::new(family, constructors, recursor))
+        Ok(())
     }
 }
 
