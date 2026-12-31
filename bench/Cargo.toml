@@ -1,0 +1,9 @@
+[package]
+name = "leanfish-bench-tests"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "checker_double"
+path = "checker_double.rs"
