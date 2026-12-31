@@ -85,8 +85,8 @@ fn frozen_progress() {
 
 #[test]
 fn semantic_frontier() {
-    let fixture = include_bytes!("../tests/fixtures/zero-add-eq.ndjson");
-    let mut reader = &fixture[..];
+    let fixture = include_str!("../tests/fixtures/zero-add-eq.ndjson");
+    let mut reader = fixture.as_bytes();
     let mut prefix = String::new();
     let mut published = Declarations::new();
     for record in 1..=81 {
@@ -100,20 +100,17 @@ fn semantic_frontier() {
             published = declarations;
         }
     }
-    let (result, decoder, declarations) = measure(&fixture[..]);
-    let decoded = decoder.decoded;
-    let Err(Unsupported(reason)) = result else {
-        panic!("expected decline after {decoded} records: {result:?}");
-    };
-    let (position, tag, payload) = stop_record(&decoder);
-    println!(
-        "parsed={decoded} verified={} first_unsupported={position} variant={tag} reason={reason}",
-        declarations.len()
-    );
-    assert_eq!((decoded, position), (122, 122));
-    assert_eq!(tag, "inductive");
-    assert_eq!(payload["types"][0]["numIndices"], 1);
-    assert_eq!(reason, "structure shape");
+    let (result, decoded, declarations) = run(fixture);
+    result.unwrap();
+    assert_eq!((decoded, declarations.len()), (122, 9));
+    assert!(matches!(
+        declarations[&NameId(22)].recursor,
+        Some(term::Recursor::Indexed(_))
+    ));
+    let forged = change(fixture, r#""rhs":91"#, r#""rhs":90"#);
+    let (result, decoded, declarations) = run(&forged);
+    assert!(matches!(result, Err(Invalid(_))));
+    assert_eq!(decoded, 122);
     assert_eq!(declarations, published);
 }
 
