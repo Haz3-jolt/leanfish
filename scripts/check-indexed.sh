@@ -142,9 +142,9 @@ done
 compare ctor-carrier-conversion 0 2
 compare ctor-point-conversion 0 2
 compare weak 0 2
-compare conversion 0 2
-compare seed-conversion 0 2
-compare point-conversion 0 2
-compare seed-carrier 0 2
+compare conversion 0 0
+compare seed-conversion 0 0
+compare point-conversion 0 0
+compare seed-carrier 0 0
 compare export 0 2
 LEANFISH_TEST_BIN="$binary" cargo test --locked --test cli indexed::

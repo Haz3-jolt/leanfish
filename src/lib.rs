@@ -54,6 +54,7 @@ fn check_records<R: BufRead>(
         if declarations.contains_key(&declaration.name) {
             return Err(CheckError::Invalid("duplicate declaration name"));
         }
+        let body = matches!(judgment, kernel::Judgment::Definition).then_some(declaration.value);
         kernel::check_declaration(
             &arena,
             &declaration,
@@ -68,8 +69,13 @@ fn check_records<R: BufRead>(
                 params: declaration.params,
                 ty: declaration.ty,
                 recursor: None,
+                body,
+                inductive: None,
             },
         );
+    }
+    if arena.has_pending() {
+        return Err(CheckError::Unsupported("expression"));
     }
     if declarations.is_empty() {
         return Err(CheckError::Malformed("no checked declaration"));

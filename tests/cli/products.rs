@@ -60,7 +60,7 @@ fn product_fallback_checks_constant_arguments() {
         ],
     );
     for (name, levels, category, reason) in [
-        (1, json!([0]), "unsupported", "constant in scoped product"),
+        (1, json!([0]), "", ""),
         (3, json!([0]), "invalid", "unknown constant"),
         (1, json!([]), "invalid", "universe arity mismatch"),
         (1, json!([0, 0]), "invalid", "universe arity mismatch"),
@@ -186,28 +186,32 @@ fn dependent_product_imax() {
 }
 
 #[test]
-fn product_conversion_is_not_assumed() {
-    let stream = append(
-        primitives(),
-        &[
-            json!({"ie":7,"bvar":2}),
-            binder(8, "forallE", 7, 0),
-            app(9, 1, 7),
-            app(10, 2, 7),
-            binder(11, "forallE", 9, 10),
-            binder(12, "forallE", 8, 11),
-            binder(13, "forallE", 2, 12),
-            binder(14, "forallE", 1, 13),
-            binder(15, "forallE", 0, 14),
-            binder(16, "lam", 9, 1),
-            binder(17, "lam", 8, 16),
-            binder(18, "lam", 2, 17),
-            binder(19, "lam", 1, 18),
-            binder(20, "lam", 0, 19),
-            theorem(1, 15, 20),
-        ],
-    );
-    assert!(verdict(&stream, "unsupported").contains("conversion"));
+fn proof_conversion_requires_a_proposition() {
+    for (domain, category) in [(0, ""), (7, "invalid")] {
+        let stream = append(
+            primitives(),
+            &[
+                json!({"il":1,"succ":0}),
+                json!({"ie":7,"sort":1}),
+                json!({"ie":8,"bvar":2}),
+                app(9, 1, 8),
+                app(10, 2, 8),
+                binder(11, "forallE", 9, 10),
+                binder(12, "forallE", 8, 0),
+                binder(13, "forallE", 12, 11),
+                binder(14, "forallE", 2, 13),
+                binder(15, "forallE", 1, 14),
+                binder(16, "forallE", domain, 15),
+                binder(17, "lam", 9, 1),
+                binder(18, "lam", 12, 17),
+                binder(19, "lam", 2, 18),
+                binder(20, "lam", 1, 19),
+                binder(21, "lam", domain, 20),
+                theorem(1, 16, 21),
+            ],
+        );
+        verdict(&stream, category);
+    }
 }
 
 #[test]

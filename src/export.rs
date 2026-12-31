@@ -154,13 +154,14 @@ struct Constant {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Let {
     name: u32,
     r#type: u32,
     value: u32,
     body: u32,
-    #[serde(flatten)]
-    _extra: IgnoredAny,
+    #[serde(rename = "nondep")]
+    _nondep: bool,
 }
 
 #[derive(Deserialize)]
@@ -208,6 +209,8 @@ impl DeclRefs {
                 .collect::<Result<_, _>>()?,
             ty: arena.resolve(self.r#type)?,
             recursor: None,
+            body: None,
+            inductive: None,
         })
     }
 }
@@ -596,23 +599,30 @@ impl<R: BufRead> Decoder<R> {
         Ok((arena.resolve(binder.r#type)?, arena.resolve(binder.body)?))
     }
 
-    fn expr_refs(&self, arena: &Arena, expr: OtherExpr) -> Result<(), CheckError> {
+    fn other_expr(&self, arena: &Arena, expr: OtherExpr) -> Result<Expr, CheckError> {
         match expr {
             OtherExpr::LetE(Object(binding)) => {
                 self.name(binding.name)?;
-                arena.resolve(binding.r#type)?;
-                arena.resolve(binding.value)?;
-                arena.resolve(binding.body)?;
+                Ok(Expr::Let {
+                    ty: arena.resolve(binding.r#type)?,
+                    value: arena.resolve(binding.value)?,
+                    body: arena.resolve(binding.body)?,
+                })
             }
             OtherExpr::Proj(Object(projection)) => {
-                self.projection(arena, projection)?;
+                let (owner, index, receiver) = self.projection(arena, projection)?;
+                Ok(Expr::Proj {
+                    owner,
+                    index,
+                    receiver,
+                })
             }
             OtherExpr::Mdata(Object(metadata)) => {
                 arena.resolve(metadata.expr)?;
+                Err(Unsupported("expression"))
             }
-            OtherExpr::Literal => {}
+            OtherExpr::Literal => Err(Unsupported("expression")),
         }
-        Ok(())
     }
 
     fn projection(
@@ -809,8 +819,7 @@ impl<R: BufRead> Decoder<R> {
             }
             Line::OtherExpr { ie, expr } => {
                 arena.check_next(ie)?;
-                self.expr_refs(arena, expr)?;
-                return Err(Unsupported("expression"));
+                Record::Expr(arena.push_pending(ie, self.other_expr(arena, expr)?)?)
             }
             Line::Opaque {
                 opaque: Object(opaque),

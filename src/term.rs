@@ -1,6 +1,7 @@
 use crate::CheckError;
 use crate::level::{LevelId, Levels};
 
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct NameId(pub u32);
 
@@ -39,6 +40,16 @@ pub enum Expr {
         function: ExprId,
         argument: ExprId,
     },
+    Let {
+        ty: ExprId,
+        value: ExprId,
+        body: ExprId,
+    },
+    Proj {
+        owner: NameId,
+        index: usize,
+        receiver: ExprId,
+    },
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -55,6 +66,28 @@ pub struct Signature {
     pub params: Vec<NameId>,
     pub ty: ExprId,
     pub recursor: Option<Recursor>,
+    pub body: Option<ExprId>,
+    pub inductive: Option<Box<InductiveInfo>>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InductiveInfo {
+    pub family: NameId,
+    pub num_params: usize,
+    pub num_indices: usize,
+    pub num_motives: usize,
+    pub num_minors: usize,
+    pub has_projections: bool,
+    pub has_eta: bool,
+    pub k: bool,
+    pub constructors: Vec<ConstructorInfo>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ConstructorInfo {
+    pub name: NameId,
+    pub num_fields: usize,
+    pub rhs: Option<ExprId>,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -81,6 +114,7 @@ pub struct EnumerationRecursor {
 #[derive(Default)]
 pub struct Arena {
     expressions: Vec<Expr>,
+    pending: Vec<(u32, std::cell::Cell<bool>)>,
     pub levels: Levels,
 }
 
@@ -89,7 +123,7 @@ impl Arena {
     pub(crate) fn model(expressions: Vec<Expr>) -> Self {
         Self {
             expressions,
-            levels: Levels::default(),
+            ..Self::default()
         }
     }
 
@@ -104,6 +138,22 @@ impl Arena {
         self.check_next(index)?;
         self.expressions.push(expr);
         Ok(ExprId(index))
+    }
+
+    pub fn push_pending(&mut self, index: u32, expr: Expr) -> Result<ExprId, CheckError> {
+        let id = self.push(index, expr)?;
+        self.pending.push((index, std::cell::Cell::new(true)));
+        Ok(id)
+    }
+
+    pub fn checked(&self, id: ExprId) {
+        if let Ok(index) = self.pending.binary_search_by_key(&id.0, |entry| entry.0) {
+            self.pending[index].1.set(false);
+        }
+    }
+
+    pub fn has_pending(&self) -> bool {
+        self.pending.iter().any(|(_, pending)| pending.get())
     }
 
     pub fn resolve(&self, index: u32) -> Result<ExprId, CheckError> {

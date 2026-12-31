@@ -26,7 +26,8 @@ for harness in export::projection::parameter_selection_and_lift export::projecti
                kernel::definition::complete_signature level::product_universes \
                kernel::structure::structure_application \
                kernel::enumeration::{enumeration_application,enumeration_forwarding} \
-               kernel::product::proofs::{formation,scoped_lookup,application,binder_cutoffs,variable_edits}; do
+               kernel::product::conversion::proofs::{beta_zeta,projection_and_iota,proof_irrelevance} \
+               kernel::product::proofs::{formation,scoped_lookup,application,binder_cutoffs,variable_lift,variable_edits}; do
     timeout -k 10s 120s cargo kani --lib --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
 for harness in lifted_field structure_rule; do

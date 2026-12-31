@@ -18,10 +18,10 @@ at exactly their declared universe arity. It also checks [one-field structures](
 [empty types and enumerations](docs/enumerations.md) and
 [indexed reflexivity families](docs/indexed.md), with restricted recursor use.
 For a bounded fragment of [directly recursive families](docs/recursive.md),
-it checks recursor signatures and computation rules without executing them.
-The scoped product fallback still declines constant references. Other indexed families,
-nested and mutual groups,
-unfolding and Mathlib remain unsupported.
+it checks recursor signatures and executes validated computation rules.
+The [shared conversion engine](docs/conversion.md) handles dependent applications,
+local lets, checked definition unfolding, projections, typed eta and proof irrelevance.
+Other indexed families, nested and mutual groups and full Mathlib remain unsupported.
 
 From the repository root on x86-64 Linux, use Rust 1.100.0 with Cargo,
 rustfmt and Clippy, Bash and the default Cargo target directory:

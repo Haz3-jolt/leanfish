@@ -9,6 +9,7 @@ mod enumeration;
 #[cfg(any(test, kani))]
 mod eta;
 mod product;
+#[cfg(kani)]
 mod structure;
 
 const PREFIX_LIMIT: usize = 1024;
@@ -119,7 +120,6 @@ pub(super) enum Judgment<'a> {
 struct Simple<'a> {
     declarations: &'a Declarations,
     allows_scoped_products: bool,
-    saw_product_domain: bool,
 }
 
 impl<'a> Simple<'a> {
@@ -127,7 +127,6 @@ impl<'a> Simple<'a> {
         Self {
             declarations,
             allows_scoped_products,
-            saw_product_domain: false,
         }
     }
 
@@ -138,11 +137,8 @@ impl<'a> Simple<'a> {
         domain: ExprId,
         scope: &mut Scope,
     ) -> Result<BinderType, CheckError> {
-        if matches!(arena.get(domain), Expr::Pi { .. }) {
-            if !self.allows_scoped_products {
-                return Err(product::DOMAIN);
-            }
-            self.saw_product_domain = true;
+        if !self.allows_scoped_products && matches!(arena.get(domain), Expr::Pi { .. }) {
+            return Err(product::DOMAIN);
         }
         check_domain(arena, context, domain, scope, self.declarations)
     }
@@ -157,18 +153,11 @@ pub(super) fn check_declaration(
 ) -> Result<(), CheckError> {
     let mut simple = Simple::new(declarations, allows_scoped_products);
     let theorem = matches!(judgment, Judgment::Theorem(_));
-    if !theorem && let Some(result) = crate::indexed::computation(arena, declaration, declarations)
-    {
-        return result;
-    }
     let result = match judgment {
         Judgment::Theorem(cache) => check_simple(arena, declaration, &mut simple, cache),
         Judgment::Definition => definition::check_definition(arena, declaration, &mut simple),
     };
-    if allows_scoped_products
-        && let Err(Unsupported(_)) = result
-        && (result == Err(product::DOMAIN) || simple.saw_product_domain)
-    {
+    if allows_scoped_products && matches!(result, Err(Unsupported(_))) {
         return product::check(arena, declaration, declarations, theorem);
     }
     result
@@ -275,6 +264,7 @@ fn check_simple_domain(
         Expr::Pi { .. } => Err(product::DOMAIN),
         Expr::Const { .. } => Err(Unsupported("constant in a type")),
         Expr::App { .. } => Err(Unsupported("application in a type")),
+        Expr::Let { .. } | Expr::Proj { .. } => Err(product::DOMAIN),
         Expr::Lam { .. } => Err(Invalid("lambda used as a type")),
     }
 }
@@ -300,16 +290,9 @@ fn type_head<'a>(
     let Expr::Const { name, levels } = expr else {
         return Ok(expr);
     };
-    with_constant(
-        declarations,
-        *name,
-        levels,
-        scope,
-        |signature, _| match arena.get(signature) {
-            Expr::Sort(_) => Err(Unsupported("constant in a type")),
-            _ => Err(Invalid("constant is not a type")),
-        },
-    )
+    with_constant(declarations, *name, levels, scope, |_, _| {
+        Err(Unsupported("constant in a type"))
+    })
 }
 
 fn check_domain(
@@ -427,7 +410,9 @@ fn check_prop(
                 context.push(check_goal(context, index)?);
                 return Ok(context.drain(prefix..).rev().collect());
             }
-            Expr::App { .. } => return Err(Unsupported("application in a type")),
+            Expr::App { .. } | Expr::Let { .. } | Expr::Proj { .. } => {
+                return Err(Unsupported("computed proposition"));
+            }
             _ => return Err(Invalid("expected a proposition")),
         }
     }
@@ -461,6 +446,7 @@ fn infer<const DEFINITION: bool>(
     'visit: loop {
         let mut replacement = None;
         let mut ty = match *arena.get(value) {
+            Expr::Let { .. } | Expr::Proj { .. } => return Err(product::DOMAIN),
             Expr::Lam { domain, body } => {
                 let binder = simple.binder(arena, &mut context, domain, scope)?;
                 context.push(binder);
@@ -485,40 +471,11 @@ fn infer<const DEFINITION: bool>(
                     .get(&name)
                     .ok_or(Invalid("unknown constant"))?;
                 match &decl.recursor {
-                    Some(Recursor::Structure(recursor)) => {
-                        if !DEFINITION {
-                            return Err(Unsupported("structure recursor outside definition body"));
-                        }
-                        if levels.len() != decl.params.len() {
-                            return Err(Invalid("universe arity mismatch"));
-                        }
-                        let mut next = || match pending.pop() {
-                            Some(Frame::Function(argument)) => Ok(argument),
-                            _ => Err(Unsupported("partial structure recursor")),
-                        };
-                        vec![structure::eliminate(
-                            arena,
-                            &context,
-                            scope,
-                            simple,
-                            recursor,
-                            levels,
-                            [next()?, next()?, next()?, next()?],
-                        )?]
+                    Some(Recursor::Structure(_)) => {
+                        return Err(Unsupported("partial structure recursor"));
                     }
-                    Some(Recursor::Enumeration(recursor)) => {
-                        if levels.len() != decl.params.len() {
-                            return Err(Invalid("universe arity mismatch"));
-                        }
-                        value = enumeration::reduce(
-                            arena,
-                            &context,
-                            scope,
-                            recursor,
-                            levels,
-                            &mut pending,
-                        )?;
-                        continue;
+                    Some(Recursor::Enumeration(_)) => {
+                        return Err(Unsupported("partial enumeration recursor"));
                     }
                     Some(Recursor::Direct) => {
                         return Err(Unsupported("direct recursion elimination"));
@@ -617,6 +574,8 @@ mod tests {
                 params: vec![],
                 ty,
                 recursor: Some(recursor),
+                body: None,
+                inductive: None,
             };
             let declarations = Declarations::from([(name, declaration)]);
             let mut scope = Scope::new(&terms.arena.levels, &[]).unwrap();

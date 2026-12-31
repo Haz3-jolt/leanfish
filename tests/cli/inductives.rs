@@ -16,7 +16,7 @@ fn checked_structure_stream() {
         (
             r#""body":66,"name":21"#,
             r#""body":63,"name":21"#,
-            "unsupported",
+            "invalid",
         ),
     ] {
         verdict(&input.replacen(from, to, 1), expected);

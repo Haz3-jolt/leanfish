@@ -164,6 +164,35 @@ impl<'a> Scope<'a> {
         result
     }
 
+    fn normal(&self, sort: usize) -> Result<Normal, CheckError> {
+        if sort == 0 {
+            return Ok(Normal::default());
+        }
+        self.sorts
+            .iter()
+            .find_map(|(form, &id)| (id == sort).then(|| form.clone()))
+            .ok_or(LIMIT)
+    }
+
+    pub fn enter(
+        &mut self,
+        params: &[NameId],
+        levels: &[usize],
+    ) -> Result<impl FnOnce(&mut Self) + use<'a>, CheckError> {
+        let substitution = Self::bind(params, levels.iter().map(|&id| self.normal(id)))?;
+        let caller = std::mem::replace(&mut self.substitution, substitution);
+        let memo = std::mem::take(&mut self.memo);
+        Ok(move |scope: &mut Self| {
+            scope.memo = memo;
+            scope.substitution = caller;
+        })
+    }
+
+    pub fn successor(&mut self, sort: usize) -> Result<usize, CheckError> {
+        let result = self.normal(sort)?.successor(&mut self.budget)?;
+        Ok(self.intern(result))
+    }
+
     fn normalize(&mut self, root: LevelId) -> Result<(), CheckError> {
         let mut pending = vec![root];
         while let Some(&id) = pending.last() {

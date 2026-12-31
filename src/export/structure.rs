@@ -1,7 +1,7 @@
 use super::{Arena, Decoder, Expr, ExprId, Inductive, Level, LevelId, NameId, Object};
 use crate::CheckError::{self, Invalid, Unsupported};
 use crate::Declarations;
-use crate::term::{Recursor, Signature, StructureRecursor};
+use crate::term::{ConstructorInfo, InductiveInfo, Recursor, Signature, StructureRecursor};
 use std::collections::HashSet;
 use std::io::BufRead;
 use std::iter::once;
@@ -36,11 +36,53 @@ fn project(arena: &Arena, id: ExprId) -> Option<Node<NameId, ExprId>> {
         Expr::Pi { domain, body } => Node::Pi(domain, body),
         Expr::Lam { domain, body } => Node::Lam(domain, body),
         Expr::App { function, argument } => Node::App(function, argument),
+        Expr::Let { .. } | Expr::Proj { .. } => return None,
     })
 }
 
 impl Inductive {
     pub(super) fn check_semantics(
+        self,
+        decoder: &Decoder<impl BufRead>,
+        arena: &Arena,
+    ) -> Result<CheckedGroup, CheckError> {
+        let ([Object(owner)], [Object(rec)]) = (&*self.types, &*self.recs) else {
+            return Err(Unsupported("group size"));
+        };
+        let mut info = InductiveInfo {
+            family: decoder.name(owner.decl.name)?,
+            num_params: owner.num_params as usize,
+            num_indices: owner.num_indices as usize,
+            num_motives: rec.num_motives as usize,
+            num_minors: rec.num_minors as usize,
+            has_projections: owner.has_projections,
+            has_eta: owner.has_eta,
+            k: rec.k,
+            constructors: Vec::new(),
+        };
+        for Object(rule) in &rec.rules {
+            info.constructors.push(ConstructorInfo {
+                name: decoder.name(rule.ctor)?,
+                num_fields: rule.nfields as usize,
+                rhs: Some(arena.resolve(rule.rhs)?),
+            });
+        }
+        let mut group = self.validate(decoder, arena)?;
+        let recursor = group.0.last_mut().ok_or(Unsupported("missing recursor"))?;
+        if info.has_eta && !info.has_projections {
+            return Err(Invalid("structure eta requires projections"));
+        }
+        if (info.has_projections || info.has_eta)
+            && !matches!(recursor.recursor, Some(Recursor::Structure(_)))
+        {
+            return Err(Unsupported("unchecked structure metadata"));
+        }
+        recursor.inductive = Some(Box::new(info.clone()));
+        group.0[0].inductive = Some(Box::new(info));
+        Ok(group)
+    }
+
+    fn validate(
         self,
         decoder: &Decoder<impl BufRead>,
         arena: &Arena,
@@ -145,6 +187,8 @@ mod tests {
             params: Vec::new(),
             ty: Arena::default().push(0, Expr::Sort(LevelId::ZERO)).unwrap(),
             recursor: None,
+            body: None,
+            inductive: None,
         }
     }
 

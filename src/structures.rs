@@ -168,30 +168,14 @@ fn checked_members_and_downstream_definition() {
 
 #[test]
 fn invalid_downstream_terms_do_not_publish() {
-    for (from, to, reason) in [
-        (
-            r#""us":[1,4]"#,
-            r#""us":[4,1]"#,
-            "structure parameter universe",
-        ),
-        (
-            r#""us":[1,4]"#,
-            r#""us":[4,4]"#,
-            "structure elimination universe",
-        ),
-        (
-            r#""body":4,"name":38"#,
-            r#""body":2,"name":38"#,
-            "structure branch or payload",
-        ),
-        (
-            r#""arg":4,"fn":83"#,
-            r#""arg":2,"fn":83"#,
-            "structure branch or payload",
-        ),
+    for (from, to) in [
+        (r#""us":[1,4]"#, r#""us":[4,1]"#),
+        (r#""us":[1,4]"#, r#""us":[4,4]"#),
+        (r#""body":4,"name":38"#, r#""body":2,"name":38"#),
+        (r#""arg":4,"fn":83"#, r#""arg":2,"fn":83"#),
     ] {
         let (result, records, entries) = run(&change(STRUCTURES, from, to));
-        assert_eq!(result, Err(Invalid(reason)));
+        assert_eq!(result, Err(Invalid("product type mismatch")), "{to}");
         assert_eq!((records, entries.len()), (138, 7));
         assert!(!entries.contains_key(&NameId(30)));
     }
@@ -325,7 +309,13 @@ fn descriptive_flags_are_typed_but_do_not_authorize_rules() {
         assert!(entries.is_empty());
         for flag in [false, true] {
             let input = mutate(BOX, None, &path, json!(flag));
-            run(&input).0.unwrap();
+            if key == "hasProjections" && !flag {
+                let (result, _, entries) = run(&input);
+                assert_eq!(result, Err(Invalid("structure eta requires projections")));
+                assert!(entries.is_empty());
+            } else {
+                run(&input).0.unwrap();
+            }
             declined(&change(&input, r#""rhs":27"#, r#""rhs":26"#));
         }
     }

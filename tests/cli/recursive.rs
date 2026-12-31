@@ -39,7 +39,7 @@ fn direct_families_and_renamings() {
             .replace("empty", "end"),
         "",
     );
-    verdict(EXPORT, "unsupported");
+    verdict(EXPORT, "");
     verdict(
         &append(unary(), &[super::definitions::definition(4, 0, 1)]),
         "",

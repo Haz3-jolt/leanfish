@@ -67,6 +67,7 @@ impl Terms<'_> {
         self.0(id)
     }
 
+    #[cfg(kani)]
     pub fn recursor(self, value: u32) -> Option<u32> {
         let (_, call) = self.telescope::<4>(value, true).ok()?;
         let (Rec(name, _, _), _) = self.spine::<6>(call).ok()? else {
@@ -262,6 +263,7 @@ pub struct Eliminator {
     ctor: u32,
 }
 
+#[cfg(kani)]
 impl Eliminator {
     pub fn compute(&self, terms: Terms<'_>, probe: &Signature, value: u32) -> Check<u32> {
         let &[level, target] = probe.params.as_slice() else {

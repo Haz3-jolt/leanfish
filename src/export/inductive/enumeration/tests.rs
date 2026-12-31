@@ -328,27 +328,27 @@ fn reduction_checks_every_minor_and_substitutes_the_selected_type() {
         (
             r#""fn":30,"arg":3"#,
             r#""fn":30,"arg":2"#,
-            Invalid("argument type mismatch"),
+            Invalid("product type mismatch"),
         ),
         (
             r#""fn":28,"arg":24"#,
             r#""fn":28,"arg":5"#,
-            Invalid("enumeration minor type"),
+            Invalid("product type mismatch"),
         ),
         (
             r#""fn":30,"arg":3"#,
             r#""fn":30,"arg":1"#,
-            Unsupported("not an enumeration constructor"),
+            Invalid("product type mismatch"),
         ),
         (
             r#""fn":30,"arg":3"#,
             r#""fn":30,"arg":5"#,
-            Unsupported("neutral or computed enumeration major"),
+            Invalid("product type mismatch"),
         ),
         (
             r#""us":[1]"#,
             r#""us":[0]"#,
-            Invalid("enumeration elimination universe"),
+            Invalid("product type mismatch"),
         ),
         (
             r#""us":[1]"#,
@@ -358,7 +358,7 @@ fn reduction_checks_every_minor_and_substitutes_the_selected_type() {
         (
             r#""fn":26,"arg":31"#,
             r#""fn":26,"arg":30"#,
-            Unsupported("partial enumeration recursor"),
+            Invalid("product type mismatch"),
         ),
     ] {
         assert_eq!(run(&APPLICATION.replace(from, to)), Err(error), "{to}");

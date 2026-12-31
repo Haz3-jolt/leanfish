@@ -9,7 +9,9 @@ the [inductive telescope lemma](inductives.md), selected [structure](structures.
 and [enumeration rules](enumerations.md), plus [bounded indexed schema checks](indexed.md)
 are machine-checked.
 Separate bounded proofs cover [recursive fields and operands](recursive.md)
-in production and [function eta](eta.md) in the test/Kani-only module.
+in production and the original [function eta](eta.md) model. See
+[release conversion](conversion.md) for the new bounded steps and which
+older computation harnesses now describe models rather than the release path.
 The rest of this document describes the implementation and its test obligations.
 
 ## From bytes to declarations
@@ -113,11 +115,9 @@ at **use**: allocating syntax does not introduce a declaration. In `infer`,
 the current declaration and all later ones are absent from the environment.
 Only signatures of checked theorems, safe definitions and complete inductive
 groups are available, never an axiom, opaque declaration or a provisional member.
-The table stores no bodies. Checked recursor descriptors authorize only
-[structure elimination](structures.md#publication-and-downstream-use) in a definition,
-[restricted enumeration use](enumerations.md#downstream-use) or
-[reflexivity computation](indexed.md) in a definition. The direct recursion
-marker does not authorize reduction. There is no unfolding path.
+Only safe definitions publish a body. A checked recursor descriptor includes
+the family, spine layout and checked constructor rules. Neither a bare
+signature nor a reducibility hint licenses a computation step.
 
 `Scope::with_arguments` checks exact arity and normalizes every actual in
 the caller, including arguments for unused parameters. `bind` pairs results
@@ -128,9 +128,8 @@ identically spelled parameters cannot capture actuals, unrelated sort IDs
 cannot compare equal, and the caller's substitution and memo are restored
 before checking the next operand. No body is rechecked or assumed valid
 from its type alone. The result is reversed into inference order. At a constant
-type head, `type_head` uses the same lookup and argument checks. A closed
-signature here is either a product (not a sort) or a sort. Reject the former
-as a type and decline the latter because type aliases are not represented.
+type head, `type_head` uses the same lookup and argument checks before
+deferring to the scoped checker for formation and possible unfolding.
 
 `constant_matches_inline_proof_under_simultaneous_substitution` compares a
 reference at `(v, succ u)` with the explicit lambda on matching and mismatched
@@ -139,7 +138,7 @@ invalid suffixes. `checked_constant_proposition_argument` checks the type of
 the identity applied to `P → P` and rejects both ill-scoped endpoints.
 `callback_error_restores_caller_scope_and_memo` checks the saved memo and
 an uncached parameter after a callee fails under a nonidentity substitution.
-`checked_definition_references` and `validate_constants_before_declining_type_aliases`
+`checked_definition_references` and `validate_constants_before_unfolding_type_aliases`
 exercise mixed declarations, non-propositional signatures and type positions.
 
 AC-1: Check differential and adversarial cases, complete streams and bounded
@@ -156,18 +155,15 @@ self, arity and scope errors. Test: `bash scripts/check-release.sh target/releas
 
 ## Typing rules in `src/kernel.rs`
 
-The rules below describe `check_simple`. A product-domain decline from
+The rules below describe `check_simple`. An `Unsupported` result from
 this walk or [simple definition typing](definitions.md) restarts the entire
-judgment under the [scoped product rules](products.md). `Simple::binder`
-remembers a product domain even when the compact proposition-arrow rule
-succeeds, so a later decline also triggers the restart. Neither successful
+judgment under the [scoped product rules](products.md). Neither successful
 checks nor invalid judgments are retried.
 For [polymorphic 3.1.0 declarations](export31.md), the simple walk's
 decline is final: the retry could introduce an incompatible implicit `imax`.
 The scoped retry does not reuse the prefix cache or a partial typing result.
-It validates constant lookups and universe arguments but declines rather than
-interning a constant. A product used only as a theorem term does not by
-itself trigger this fallback.
+It checks both operands before [conversion](conversion.md), including
+unselected recursor minors and arguments discarded by beta reduction.
 
 Contexts list binder types oldest first; `#0` is the newest variable. A
 stored type is relative to the context **before** its binder. The context is
@@ -435,10 +431,8 @@ sufficient memory. No consistency, resource bound or full Lean result follows.
 Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
 mutual groups, axioms, unsafe or partial definitions, opaque declarations,
-quotients, inductives outside the three schemas, recursive reduction, type aliases, lets, projections,
-literals and expression metadata. Outside the scoped product fragment the
-checker also declines applications in types, general products as theorem terms and
-computed types as `Sort` arguments. Before declining a recognized 3.2.0 record,
+quotients, inductives outside the checked schemas, unused projections or lets,
+literals and expression metadata. Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the
 tables so far, including nested inductive declarations and recursor rules.
 See [inductive structure and its bounded telescope proof](inductives.md) for
@@ -446,10 +440,8 @@ the common checks that precede the separate semantic judgment.
 `bad_references` mutates these fields independently. A decline does not imply
 that non-reference fields, group semantics or typing were validated. Unknown
 record shapes in 3.2.0 are malformed; out-of-profile 3.1.0 tags decline.
-There is no support yet for general term substitution, reduction or general
-definitional equality.
-The [typed function eta step](eta.md) is a tested prerequisite, not a
-release conversion path.
+The release checker implements a bounded subset of [definitional equality](conversion.md),
+not a decision procedure for all Lean terms.
 
 ## Paired Arena replay (LEAN-9)
 

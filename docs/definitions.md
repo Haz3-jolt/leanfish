@@ -7,7 +7,8 @@ Only `safe` with a singleton group matching the canonical name may proceed.
 `{"regular": <u32>}` grant no typing or reduction privileges. The separate
 `opaque` declaration tag still declines. Values can [reference earlier checked
 declarations](soundness.md#checked-constant-references-lean-12), never the
-current declaration or a later one. There is no recursive rule or unfolding.
+current declaration or a later one. [Conversion](conversion.md) can unfold
+earlier checked safe definitions, never theorems or the current definition.
 
 ## Typing and completion
 

@@ -1,11 +1,12 @@
 # Projection boundary (LEAN-19)
 
-**Prerequisite only.** Release builds decode exactly `typeName`, `idx` and
+The [release converter](conversion.md) now executes projections on checked
+constructors. The original LEAN-19 isolated tests and measurements below
+are historical. Release builds decode exactly `typeName`, `idx` and
 `struct` as unsigned 32-bit indices, resolving the name and the earlier
-expression. Bad payloads are malformed. Even a well-shaped projection after
-a valid theorem still returns `Unsupported`. The semantic module is compiled
-only for tests and Kani. There is no projection registration or second
-declaration environment.
+expression. Bad payloads are malformed. An unused projection still returns
+`Unsupported` at EOF. The separate LEAN-19 semantic model is compiled only
+for tests and Kani.
 
 **AC-1.** Check the instantiated receiver, select an existing field, substitute
 the receiver's parameters, and reduce only on a matching, fully applied and

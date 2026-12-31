@@ -1,7 +1,7 @@
 # Scoped product domains (LEAN-22)
 
 When the [format profile](export31.md) permits it, `check_declaration` restarts
-both walks on `product::DOMAIN` or a later `Unsupported` after a product binder.
+both walks on `Unsupported` from the simple checker.
 `arrow_binder_then_quantified_argument` exercises a `P → P` binder followed
 by an ignored quantified argument: the argument still has to be a proposition,
 not a product ending in a proof. The retry in `src/kernel/product.rs` starts
@@ -11,8 +11,8 @@ sort IDs per declaration. Equal IDs mean identical syntax modulo binder
 names, binder info and level normalization. They **never** cache typing:
 infer both uses of an open expression in their own contexts.
 The fallback shares only the earlier verified declarations with the simple
-walk. On a constant, `with_constant` checks lookup, arity and caller scope;
-even a valid reference then declines because `Node` cannot represent it.
+walk. A constant carries its name and normalized universe instance;
+lookup, arity and caller scope are checked before instantiating its signature.
 `product_fallback_checks_constant_arguments` exercises this boundary.
 
 * Infer `Sort u : Sort (succ u)`. Look up `#i` in the prefix before its
@@ -23,16 +23,14 @@ even a valid reference then declines because `Node` cannot represent it.
   For a lambda with the same domain, infer the body type in that context
   and build the corresponding product. No proposition shortcut skips a
   domain, even when `v = 0`.
-* For `f a`, require a product type of `f` and exact equality of the
+* For `f a`, require a product type of `f` in weak head form and conversion of the
   inferred argument type and domain. Substitute **a**, not its type, in
   the codomain. At cutoff `d`, keep smaller indices, replace `#d` by
   `a` lifted by `d`, and lower larger indices by one. Lifting shifts only
   indices at or above the cutoff. Only a binder body increases the cutoff.
 * Require the declared type to inhabit a sort, specifically `Prop` for a
-  theorem. For both theorems and safe definitions, compare its whole syntax
-  with the inferred type of the value. A mismatch at an
-  application may require conversion, so decline it. There is no rule for
-  proof irrelevance, eta, beta reduction or constant unfolding here. Exceeding
+  theorem. For both theorems and safe definitions, compare the entire declared
+  type with the inferred type of the value by [conversion](conversion.md). Exceeding
   128 recursive steps per descent or 100,000 combined inference and rewrite
   visits per declaration also declines. The level budget applies separately.
 
@@ -49,11 +47,12 @@ even a valid reference then declines because `Node` cannot represent it.
   three numeric levels. Actual sort IDs are **not** numbers to maximize:
   production uses the guarded level join, not the proof callback.
 * `application`: arbitrary inputs select the codomain and substitution of
-  the supplied term exactly for a product and matching domain ID.
+  the supplied term exactly for a product and matching domain ID when
+  the comparison callback is identity of IDs. Production uses conversion.
 * `binder_cutoffs` checks child selection, binder depth and reconstruction
-  for arbitrary children and all reachable cutoffs. `variable_edits` checks
-  the index laws, overflow and replacement callback arguments for arbitrary
-  machine indices.
+  for products, lambdas, applications, lets and projections. `variable_lift`
+  and `variable_edits` check the index laws, overflow and replacement callback
+  arguments for arbitrary machine indices and each replacement constructor.
 
 These are local implications, not an induction over the recursive walks.
 They assume correct subjudgments, interning, scoped sort IDs, callback
@@ -69,8 +68,8 @@ Test: `cargo test --locked --test cli products::`
 AC-2: With Lean v4.38.0-rc1 (`lean`, `leanexport`, `leanchecker`) on `PATH`,
 compare independent theorems, the definition `keepPredicate` and malformed
 and ill-typed mutations via
-`leanchecker --from-export` and release stdin. `proofConversion` is a valid
-Lean input deliberately declined, not a checked result. The external tools
+`leanchecker --from-export` and release stdin. Both check `proofConversion`.
+The external tools
 are test-only. Test: `cargo build --locked --release && bash scripts/check-products.sh && bash scripts/check-proof.sh`
 
 `safe_product_definition` exercises the LEAN-14 dispatch boundary: the identity

@@ -11,68 +11,6 @@ fn result_type(
         .then_some(Var(result))
 }
 
-pub(super) fn eliminate(
-    arena: &crate::term::Arena,
-    context: &[BinderType],
-    scope: &mut crate::level::Scope,
-    simple: &mut super::Simple,
-    recursor: &crate::term::StructureRecursor,
-    levels: &[crate::level::LevelId],
-    [parameter, motive, minor, major]: [crate::term::ExprId; 4],
-) -> Result<BinderType, crate::CheckError> {
-    use super::{infer, type_universe};
-    use crate::CheckError::{Invalid, Unsupported};
-    use crate::level::LevelId;
-    use crate::term::Expr;
-
-    if recursor.field_arity != 0 {
-        return Err(Unsupported("function field elimination"));
-    }
-    let Some((&target, arguments)) = levels.split_first() else {
-        return Err(Invalid("missing elimination level"));
-    };
-    let universe = arguments.first().copied().unwrap_or(LevelId::ZERO);
-    let Expr::BVar(input) = *arena.get(parameter) else {
-        return Err(Unsupported("computed structure parameter"));
-    };
-    if type_universe(context, input)? != scope.sort_type(universe)? {
-        return Err(Invalid("structure parameter universe"));
-    }
-    let check_instance = |id, expected| {
-        let Expr::App { function, argument } = *arena.get(id) else {
-            return Err(Unsupported("structure instance"));
-        };
-        let Expr::Const { name, levels } = arena.get(function) else {
-            return Err(Unsupported("structure head"));
-        };
-        if *name != expected || &**levels != arguments || arena.get(argument) != &Expr::BVar(input)
-        {
-            return Err(Unsupported("different structure instance"));
-        }
-        Ok(())
-    };
-    let Expr::Lam { domain, body } = *arena.get(motive) else {
-        return Err(Unsupported("structure motive"));
-    };
-    check_instance(domain, recursor.family)?;
-    let Expr::BVar(output) = *arena.get(body) else {
-        return Err(Unsupported("non-variable motive result"));
-    };
-    let outer = output
-        .checked_sub(1)
-        .ok_or(Invalid("dependent motive variable"))?;
-    if type_universe(context, outer)? != scope.sort(target)? {
-        return Err(Invalid("structure elimination universe"));
-    }
-    let Expr::App { function, argument } = *arena.get(major) else {
-        return Err(Unsupported("structure major"));
-    };
-    check_instance(function, recursor.constructor)?;
-    let minor = infer::<false>(arena, minor, context.to_vec(), scope, simple)?;
-    let field = infer::<false>(arena, argument, context.to_vec(), scope, simple)?;
-    result_type(input, output, &minor, &field).ok_or(Invalid("structure branch or payload"))
-}
-
 #[cfg(kani)]
 #[kani::proof]
 #[kani::unwind(4)]
