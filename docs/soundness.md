@@ -223,11 +223,13 @@ bash scripts/check-proof.sh
 cargo test --locked lookup_lifts_dependent_binder
 ```
 
-The script checks the Kani version and runs eight harnesses sequentially
+The script checks the Kani version and runs harnesses sequentially
 on inductive arity, context, level atoms and the library via `cargo kani`
 (4 GiB virtual memory per process, GNU `timeout` at 120 s
-per harness). Only the harnesses and arbitrary input generator need `cfg(kani)`;
-they call production code. Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
+per harness). The eight harnesses described below call production code.
+The [natural arithmetic proofs](nat-mul-div.md) instead check an isolated
+prerequisite, not a release acceptance path.
+Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
 failed checks and four satisfied covers per context and prefix harness,
 three each for `guarded_level_rules` and `complete_signature`, and two each
 for `counts_leading_products` and `product_universes`.

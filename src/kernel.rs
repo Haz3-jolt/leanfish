@@ -4,6 +4,8 @@ use crate::level::{LevelId, Scope};
 use crate::term::{Arena, Expr, ExprId, Theorem};
 
 mod definition;
+#[cfg(any(test, kani))]
+mod nat_mul_div;
 pub use definition::check_definition;
 
 const PREFIX_LIMIT: usize = 1024;

@@ -1,0 +1,86 @@
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tarfile
+
+
+def run_test(target, name, **env):
+    output = subprocess.check_output(
+        ["cargo", "test", "--locked", "--release", *target, name, "--", "--exact"],
+        env={**os.environ, **env}, text=True,
+    )
+    if "test result: ok. 1 passed;" not in output:
+        raise SystemExit(f"missing Rust test: {name}")
+
+
+def differential():
+    source = Path("tests/fixtures/NatMulDiv.lean")
+    subprocess.run(["lean", source], check=True)
+    wrong = []
+    for line in source.read_text().splitlines():
+        expression, answer = line.removeprefix("example : ").removesuffix(" := rfl").split(" = ")
+        wrong.append(f"{expression} = {'7' if answer == '0' else '0'}")
+    negative = "".join(f"example : {claim} := rfl\n" for claim in wrong)
+    lean = subprocess.run(["lean", "--stdin"], input=negative, capture_output=True, text=True)
+    failures = re.findall(r"^<stdin>:(\d+):\d+: error: Type mismatch$", lean.stdout, re.M)
+    if (not wrong or lean.returncode != 1 or lean.stderr
+            or sorted(map(int, failures)) != list(range(1, len(wrong) + 1))
+            or any(f"\n  {claim}\n" not in lean.stdout for claim in wrong)):
+        raise SystemExit(f"expected one Lean type mismatch per false claim: {lean}")
+    run_test(["--lib"], "kernel::nat_mul_div::tests::lean_claims")
+    print(f"Isolated Rust and Lean: {len(wrong)} equalities and {len(wrong)} mismatches")
+
+
+def decline(binary, data):
+    result = subprocess.run([binary], input=data, capture_output=True, env={}, timeout=30)
+    if result.returncode != 2 or result.stderr.strip() != b"unsupported: expression":
+        raise SystemExit(f"unexpected release outcome: {result}")
+
+
+def frozen(binary, archive):
+    prefix = subprocess.check_output(["lean", "--print-prefix"], text=True).strip()
+    checker = Path(prefix) / "bin/leanchecker"
+    division = "bad/bugs/nat-div-zero.ndjson"
+    forged = [f"bad/bad-prelude/forged-nat-{op}-false.ndjson" for op in ("mul", "mod", "gcd")]
+    with tarfile.open(archive, "r:gz") as cases:
+        for name in [division, *forged]:
+            data = cases.extractfile(name).read()
+            lean = subprocess.run([checker, "--from-export", "/dev/stdin"], input=data,
+                                  capture_output=True, timeout=30)
+            if name == division:
+                if (lean.returncode != 1 or b"type mismatch, 'div_seven_zero'" not in lean.stdout
+                        or b"Eq (Nat.div 7 0) 7" not in lean.stdout):
+                    raise SystemExit(f"unexpected Lean division outcome: {lean}")
+            elif lean.returncode != 0 or b"default kernel accepts" not in lean.stdout:
+                raise SystemExit(f"changed Lean forgery outcome: {lean}")
+            decline(binary, data)
+            lines = data.splitlines(keepends=True)
+            first = next(index for index, line in enumerate(lines) if "const" in json.loads(line))
+            before = subprocess.run([binary], input=b"".join(lines[:first]),
+                                    capture_output=True, env={}, timeout=30)
+            if before.returncode != 1 or before.stderr.strip() != b"malformed: no checked declaration":
+                raise SystemExit(f"unexpected earlier blocker: {before}")
+            decline(binary, b"".join(lines[:first + 1]))
+            print(f"{name}: Lean exit {lean.returncode}; release unsupported by const line {first + 1}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--frozen", type=Path)
+    parser.add_argument("binary", type=Path)
+    args = parser.parse_args()
+    version = subprocess.check_output(["lean", "--version"], text=True)
+    if "version 4.38.0-rc1," not in version or "4b0b4e960f459d46bcc702df65fcda065cba602f" not in version:
+        raise SystemExit(f"wrong Lean: {version}")
+    binary = args.binary
+    if binary == Path("target/release/leanfish") and not os.path.lexists(binary):
+        binary = Path(os.environ.get("CARGO_TARGET_DIR", "target")) / "release/leanfish"
+    binary = binary.resolve(strict=True)
+    differential()
+    run_test(["--test", "cli"], "nat_mul_div::nat_mul_div_acceptance_boundary",
+             LEANFISH_TEST_BIN=str(binary))
+    if args.frozen:
+        frozen(binary, args.frozen)
