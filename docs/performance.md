@@ -1,11 +1,10 @@
 # LEAN-3: export record dispatch
 
-Local diagnostics, not a retired-instruction result or a Mathlib score.
-The pinned checkout and unchanged [runner](../bench/README.md) were
-`43df77be5209b6047017b23d5f627f6c9316ffb4` (including dependent application).
-The candidate is identified by source and binary below; Factory assigns its
-PR revision after snapshotting. Neither the earlier timing observation nor
-an older checker revision was used as a baseline.
+The local profile and [runner](../bench/README.md) timings are diagnostics.
+The [independent comparisons](#factory-pr-4-measured-revision) below measure
+retired instructions, not a Mathlib score. Both use the merged checker
+`43df77be5209b6047017b23d5f627f6c9316ffb4` (including dependent application)
+as the baseline, not the earlier uncommitted timing observation.
 
 ## Attribution
 
@@ -90,3 +89,54 @@ verdicts, weaker implementation proofs or failing CI block retention. Never
 average the workloads or substitute local elapsed time; VF-7 is disabled.
 
 Test: matched-head instruction guard (VF-6, VF-9, VF-8 and Factory CI).
+
+### Factory PR #4: measured revision
+
+The operator relayed the existing dispatcher results in LEAN-3 P-105 for
+base `43df77be5209b6047017b23d5f627f6c9316ffb4` and measured head
+`38dfd371d460b8070575bcff9728d48ab49c7743`. **The guard passed for that
+head only.** VF-6 (VA-1) passed on the head for binder arithmetic only.
+Both arms of both comparisons passed all six controls: valid `0`, invalid
+`1`, unsupported `2`, truncated `1`, identity `0`, scope `1`. Factory CI
+passed, including both bounded Kani harnesses. Review E-23 confirmed
+unchanged coverage and proof scope.
+
+| Comparison | Verdict | Median retired user instructions, base → head | Reduction | Elapsed ms, base → head | Peak RSS KiB, base → head |
+| --- | --- | ---: | ---: | ---: | ---: |
+| VF-9 genuine (VA-4) | Pass | 369,473,402.5 → 118,365,505 | 67.96% | 29.7383 → 10.2484 | 3280 → 3276 |
+| VF-8 synthetic (VA-5) | Pass | 2,425,402,771 → 568,753,507.5 | 76.55% | 185.5132 → 43.5285 | 5328 → 5120 |
+
+Each column below lists one arm's 12 interleaved instruction samples in
+report order. For each workload separately, the largest head count is
+below the smallest base count (12/12 pairs lower). Reduction is
+`100 × (1 − median(head) / median(base))`; elapsed time and RSS are diagnostic.
+
+| Pair | VF-9 base | VF-9 head | VF-8 base | VF-8 head |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 369472133 | 118361366 | 2425400904 | 568754573 |
+| 2 | 369467212 | 118369058 | 2425409140 | 568751632 |
+| 3 | 369469242 | 118363192 | 2425403122 | 568759444 |
+| 4 | 369479734 | 118373730 | 2425401607 | 568755592 |
+| 5 | 369473721 | 118366662 | 2425399362 | 568753227 |
+| 6 | 369473175 | 118360309 | 2425404991 | 568753788 |
+| 7 | 369473244 | 118369701 | 2425404988 | 568754876 |
+| 8 | 369477344 | 118360751 | 2425406972 | 568752525 |
+| 9 | 369479170 | 118369314 | 2425402420 | 568755150 |
+| 10 | 369473561 | 118364348 | 2425405177 | 568753163 |
+| 11 | 369465371 | 118368208 | 2425400765 | 568751865 |
+| 12 | 369473733 | 118364162 | 2425402382 | 568753042 |
+
+| P-105 artifact | SHA-256 |
+| --- | --- |
+| VF-9 workload | `add28a7fabf34d5be9bff1c2e7ef872d8ea6ca3927336f9dd99cce0960f62a82` |
+| VF-9 protocol | `6f2ba61201ef097b80ffa9051666a89585fe8706fd523b66cadad75c829c568d` |
+| VF-8 workload | `7b7ab2365e093e8c76c8f915999bdb7a9c79be6d5b9024648707f3dd2787a956` |
+| VF-8 protocol | `455cb8b53b93dc93e97afa52e5fba2278f06920a81a41ee94c898579212b4692` |
+| Base executable (frozen rebuild) | `54f17fa2d6848dad302d9c4c039e9487c3fac015d6cd91cd73d2f200b7742090` |
+| Head executable (frozen rebuild) | `998c68d076bf1398b32e947aac4264e8cda9ce734751d0ffb798e26385a34c08` |
+
+The original temporary measurement binaries were removed. The operator
+hashed separate frozen release rebuilds using the same collector recipe,
+not the measured binaries or the local builds above. Any later revision,
+including a documentation-only update, needs fresh automatic VF-6, VF-9
+and VF-8 reports against the pinned base, passing CI and independent review.
