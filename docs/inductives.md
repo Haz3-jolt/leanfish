@@ -1,8 +1,9 @@
-# Inductive groups: structural prerequisite
+# Inductive groups: structural validation
 
 `Inductive::check_structure` in `src/export/inductive.rs` borrows the decoder
-and expression arena. It cannot install a declaration. Success permits
-[direct recursion validation](recursive.md), not registration by itself.
+and expression arena. It cannot install a declaration. Publication requires
+a separate semantic check for [one-field structures](structures.md) or
+[directly recursive families](recursive.md), followed by `CheckedGroup::publish`.
 
 - AC-1: Check nonempty, non-nested groups, including mutual groups, by canonical
   name, not raw index. Test: `cargo test --locked --test cli inductives`
@@ -20,7 +21,7 @@ nonanonymous; the types and constructors agree on their ordered list and
 parameter count. A recursor may prepend a fresh universe parameter. Leading
 `forallE` counts must match parameters plus indices (types), parameters plus
 fields (constructors), or parameters, motives, minor premises, indices and
-the major premise (recursors). A short prefix ending in an application can
+the major premise (recursors). A short prefix ending in an application or constant can
 require reduction; decline rather than rule that out.
 
 Each listed constructor consumes one declaration with the specified owner
@@ -120,7 +121,7 @@ verdicts, first blockers and fully checked declaration counts from the
 operator on the published revision; no Mathlib gain is claimed here.
 `Empty` occurs at line 10 before its group at 18 and a later definition;
 the operator reports `Zero.{u}` at line 12 before line 81 in Mathlib.
-Beyond the direct fragment, the inductives owner must check scoped references, parameter
+For additional fragments, the inductives owner must check scoped references, parameter
 and index typing, constructor results, universes, recursive occurrences and
 strict positivity, elimination restrictions, generated recursors and their
 computation rules together. Only then publish the entire group atomically.

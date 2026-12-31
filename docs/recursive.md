@@ -1,13 +1,15 @@
 # Direct recursion in 3.2.0 exports
 
-`Inductive::check_recursive` in `src/export/recursive.rs` runs after the
-[structural checks](inductives.md). It returns the family signature, constructors
-ordered by validated `cidx`, and recursor signature. The stream checker checks
-all canonical names for collisions before extending the **same** signature map
-used by theorems and definitions. No provisional signature or rule body is
-available to later declarations. No recursor reduction or general fold checking
-is added to production. The `Recursive.lean` family exports work independently;
-the full fixture with fold definitions still declines.
+After the [structural checks](inductives.md), `Inductive::check_semantics`
+routes recursive groups with multiple constructors to `check_recursive` in
+`src/export/recursive.rs`. The [one-field structure](structures.md) path is
+unchanged. Both validators return a `CheckedGroup` containing the family,
+constructors ordered by validated `cidx`, and recursor. `CheckedGroup::publish`
+preflights canonical names before extending the same signature map used by
+theorems and definitions. No provisional signature or rule body is published.
+`Recursor::Direct` makes inference decline elimination before taking arguments.
+The `Recursive.lean` family exports work independently; the full fixture with
+fold definitions still declines.
 
 ## LEAN-52 acceptance
 
@@ -26,22 +28,33 @@ release binary built from the exact base **before** rebuilding the head,
 --release --locked`, and `archive` to the `cb9adefe` tarball below. The Lean
 checker is a differential test only; the Rust binary reads stdin alone.
 
-Local R-646 locked release replay on `7a013c839447` and the working tree:
+Local R-714 locked release replay on `f95da56cb891` and the merged tree:
 
 | Frozen public cases | Base | Direct recursion |
 |---|---:|---:|
-| Valid accepted / declined | 31 / 227 | 32 / 226 |
+| Valid accepted / declined | 32 / 226 | 33 / 225 |
 | Invalid rejected / declined | 42 / 193 | 44 / 191 |
 | Wrong answers / lost decisions / errors | 0 / 0 / 0 | 0 / 0 / 0 |
 
-`tutorial/044_natDef` now passes. The two new rejections (`116_reflOccLeft`,
+Regenerated `Tally` moves from exit 2 to 0, as does `tutorial/044_natDef`
+(family `N`). Both revisions accept `renovation/066_PBox` at record 41 and
+through EOF; the pre-merge `c4ced3e0d619` declined at that record.
+The two new rejections (`116_reflOccLeft`,
 `117_reflOccInIndex`) reach inconsistent recursor counts **after** a valid
 recursive group; these are structural failures, not indexed positivity checks.
-The differential covers separate Tally, Strand, Canopy, Nat and List exports,
+Separate `structures::frozen_progress` diagnostics on the same 493 inputs
+count 21,206 → 23,106 parsed records, 78 → 303 verified declarations and
+4 → 60 published groups. Of 416 remaining declines, 389 stop at an inductive,
+including 135 at `Eq`. Of the 46 previous `Nat` group-size stops, 13 now
+stop at `Eq`, 12 at `Bool`, four at literals and three at `OfNat`; two are
+the new rejections and 12 decline elsewhere or outside the direct schema.
+
+The differential covers Tally, Strand, Canopy, Nat and List separately,
+the mixed Tally/Zero/Strand stream,
 renaming and constructor reordering, plus forged recursive operands, recursor
 types, rule order, wrong results, negative and nonuniform fields. Full Mathlib
 and nine omitted cases are not available locally. Published-head independent
-replay, CI and review are separate gates; recheck on the shared interface.
+replay, CI and review remain separate gates.
 
 ## LEAN-18 probe
 

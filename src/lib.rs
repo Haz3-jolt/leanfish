@@ -7,6 +7,9 @@ mod kernel;
 mod level;
 mod term;
 
+#[cfg(test)]
+mod structures;
+
 type Declarations = HashMap<term::NameId, term::Signature>;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -40,14 +43,8 @@ fn check_records<R: BufRead>(
             | export::Record::Name(_)
             | export::Record::Expr(_)
             | export::Record::Level(_) => continue,
-            export::Record::Recursive(group) => {
-                if group
-                    .iter()
-                    .any(|member| declarations.contains_key(&member.name))
-                {
-                    return Err(CheckError::Invalid("duplicate declaration name"));
-                }
-                declarations.extend(group.into_iter().map(|member| (member.name, member)));
+            export::Record::Structure(group) => {
+                group.publish(declarations)?;
                 continue;
             }
             export::Record::Theorem(decl) => (decl, kernel::Judgment::Theorem(cache)),
@@ -69,6 +66,7 @@ fn check_records<R: BufRead>(
                 name: declaration.name,
                 params: declaration.params,
                 ty: declaration.ty,
+                recursor: None,
             },
         );
     }
@@ -101,7 +99,8 @@ fn read_error_after_valid() {
     }
     let theorem = include_str!("../tests/fixtures/identity.ndjson");
     let definition = theorem.replace(r#""thm":{"#, r#""def":{"safety":"safe","hints":"opaque","#);
-    for valid in [theorem, &definition] {
+    let structure = include_str!("../tests/fixtures/nbox.ndjson");
+    for valid in [theorem, &definition, structure] {
         check_export(valid.as_bytes()).unwrap();
         let input = io::BufReader::new(valid.as_bytes().chain(Failed));
         assert_eq!(

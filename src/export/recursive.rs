@@ -1,6 +1,7 @@
-use super::{Arena, DeclRefs, Decoder, Expr, ExprId, Inductive, Level, LevelId, NameId, Object};
+use super::structure::CheckedGroup;
+use super::{Arena, Decoder, Expr, ExprId, Inductive, Level, LevelId, NameId, Object};
 use crate::CheckError::{self, Invalid, Unsupported};
-use crate::term::Signature;
+use crate::term::{Recursor, Signature};
 use std::io::BufRead;
 
 mod field;
@@ -135,7 +136,7 @@ impl Inductive {
         mut self,
         decoder: &Decoder<impl BufRead>,
         arena: &Arena,
-    ) -> Result<(Signature, Vec<Signature>, Signature), CheckError> {
+    ) -> Result<CheckedGroup, CheckError> {
         let ([Object(owner)], [Object(rec)]) = (&*self.types, &*self.recs) else {
             return Err(Unsupported("inductive semantics"));
         };
@@ -156,19 +157,8 @@ impl Inductive {
         {
             return Err(Unsupported("inductive semantics"));
         }
-        let signature = |decl: &DeclRefs| -> Result<_, CheckError> {
-            Ok(Signature {
-                name: decoder.name(decl.name)?,
-                params: decl
-                    .level_params
-                    .iter()
-                    .map(|&id| decoder.name(id))
-                    .collect::<Result<_, _>>()?,
-                ty: arena.resolve(decl.r#type)?,
-            })
-        };
-        let family = signature(&owner.decl)?;
-        let recursor = signature(&rec.decl)?;
+        let family = decoder.signature(arena, &owner.decl)?;
+        let mut recursor = decoder.signature(arena, &rec.decl)?;
         let sort = Term::Sort(Universe::Type(family.params.first().copied()));
         let parameters = vec![sort.clone(); owner.num_params as usize];
         if !sort.pi(&parameters).matches(arena, family.ty, 0) {
@@ -188,7 +178,7 @@ impl Inductive {
             if ctor.is_unsafe {
                 return Err(Unsupported("unsafe constructor"));
             }
-            let member = signature(&ctor.decl)?;
+            let member = decoder.signature(arena, &ctor.decl)?;
             schema
                 .constructors
                 .push(schema.constructor(arena, &member)?);
@@ -221,7 +211,8 @@ impl Inductive {
                 return Err(Invalid("recursive computation rule"));
             }
         }
-        Ok((family, constructors, recursor))
+        recursor.recursor = Some(Recursor::Direct);
+        Ok(CheckedGroup::new(family, constructors, recursor))
     }
 }
 
@@ -271,9 +262,10 @@ fn recursive_publication_is_atomic() {
     let (result, members) = run(unary);
     result.unwrap();
     assert_eq!(members.len(), 4);
-    for id in [1, 2, 3, 5] {
-        assert!(members.contains_key(&NameId(id)));
+    for id in [1, 2, 3] {
+        assert_eq!(members[&NameId(id)].recursor, None);
     }
+    assert_eq!(members[&NameId(5)].recursor, Some(Recursor::Direct));
     let forged = unary.replace(r#""rhs":35"#, r#""rhs":24"#);
     let (result, members) = run(&forged);
     assert!(matches!(result, Err(Invalid(_))));

@@ -30,6 +30,8 @@ for name in Tally Strand Canopy Nat List; do
     "$tools/leanexport" Recursive -- "$name" > "$out/$name.ndjson"
     compare "$out/$name.ndjson" 0
 done
+"$tools/leanexport" Recursive -- Tally Zero Strand > "$out/mixed.ndjson"
+compare "$out/mixed.ndjson" 0
 unary=$out/Tally.ndjson
 before=0
 "$base" < "$unary" 2> "$out/base.log" || before=$?
