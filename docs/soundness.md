@@ -82,7 +82,7 @@ in its guard. Thus activation and positive value coincide.
   one; a variable must be covered as it grows arbitrarily above the others.
 - Intern equal forms as one sort identifier within this declaration; zero is
   reserved for `Prop`. This identifier is **not** a numeric universe height.
-  More than 64 formal parameters, checked offset overflow or exhaustion of
+  More than 128 formal parameters, checked offset overflow or exhaustion of
   4,000,000 work units (one plus current atom count per insertion attempt
   or memoized result) declines rather than guessing equality.
 
@@ -91,6 +91,8 @@ two parameters with direct evaluation on 25 assignments, including equality
 classes. `simultaneous_universe_substitution` checks non-recursive replacement,
 zero and arity. `deep_shared_levels_and_limits` exercises a 50,000-node DAG.
 The [Lean comparison](../tests/fixtures/README.md) checks a real export.
+See [wide scopes](wide-levels.md) for the mask choice, substitution tests
+and differential results across the 64-bit boundary.
 
 ## Typing rules in `src/kernel.rs`
 
@@ -235,13 +237,15 @@ Test: `bash scripts/test-kani-setup.sh`
 `scripts/check-proof.sh` checks the Kani version and runs harnesses sequentially with
 `kani` on inductive arity, context, level atoms and the recursive-field
 example, and with `cargo kani` on the library (4 GiB virtual memory per
-process, GNU `timeout` at 120 s per harness). The recursive-field example
-and [function eta](eta.md) checks do not authorize release acceptance.
+process, GNU `timeout` at 120 s per harness).
+The [eta harnesses](eta.md) exercise a test/Kani-only module; the recursive
+field checks (`only_uniform_direct_fields`, `recursive_calls_in_field_order`)
+exercise `examples/recursive/field.rs`, not release dispatch.
 Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
 failed checks and four satisfied covers per context and prefix harness,
 three each for `guarded_level_rules` and `complete_signature`, and two each
-for `counts_leading_products` and `product_universes`. The five additional
-[scoped product harnesses](products.md) have fifteen covers in total.
+for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
+The five [scoped product harnesses](products.md) have fifteen covers in total.
 The two eta harnesses have seven covers and the two recursive-field
 harnesses have three.
 A failed assertion fails the script.
@@ -276,6 +280,17 @@ and checking the lifted sum in `u128`. It uses unwind bound 6. Covers
 witness mismatch, overflow, simultaneous lifting under at least two binders
 with lowering and preservation, and lowering for a non-variable proof.
 Neither harness's length bounds are imposed by the executable.
+
+### `wide_parameter_rules`
+
+For any two slots and any probe position in 0–127, Kani checks that
+`Atom::parameter` has exactly its own bit in its variable and guard and
+offset zero. One parameter dominates another exactly when their slots agree.
+`when_positive` keeps the first variable, has offset zero and contains
+exactly the union of the two bits. The original dominates that guarded atom;
+the converse holds exactly for equal slots. Two covers cross the word boundary
+and reach slot 127. This assumes the range check in `Scope::new`; it does not
+verify the name map or traversal.
 
 ### `guarded_level_rules`
 

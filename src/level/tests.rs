@@ -113,7 +113,49 @@ fn deep_shared_levels_and_limits() {
     let mut limited = Scope::new(&levels, &[]).unwrap();
     limited.budget = 3;
     assert_eq!(limited.sort(LevelId(2)), Err(LIMIT));
-    let params: Vec<_> = (1..=65).map(NameId).collect();
-    assert!(Scope::new(&levels, &params[..64]).is_ok());
+    let params: Vec<_> = (1..=129).map(NameId).collect();
+    assert!(Scope::new(&levels, &params[..128]).is_ok());
     assert!(matches!(Scope::new(&levels, &params), Err(Unsupported(_))));
+}
+
+#[test]
+fn wide_simultaneous_substitution() {
+    let params: Vec<_> = (1..=128).map(NameId).collect();
+    let mut levels = Levels(params.iter().copied().map(Param).collect());
+    let slot = |index: u32| LevelId(index + 1);
+    levels.0.extend([
+        Max(slot(63), slot(65)),
+        IMax(LevelId(129), slot(64)),
+        IMax(LevelId(129), slot(99)),
+        Max(LevelId(130), LevelId(131)),
+        Max(slot(64), slot(99)),
+        IMax(LevelId(129), LevelId(133)),
+        Max(slot(63), slot(64)),
+        Max(slot(65), slot(99)),
+        IMax(LevelId(135), LevelId(136)),
+    ]);
+    let mut caller = Scope::new(&levels, &params).unwrap();
+    let mut sorts = std::collections::HashSet::from([0]);
+    for index in 0..128 {
+        assert!(sorts.insert(caller.sort(slot(index)).unwrap()));
+    }
+    let mut args: Vec<_> = (0..128)
+        .map(|index| caller.memo[&slot(index)].clone())
+        .collect();
+    let normalize = |arguments: Vec<Normal>, root| {
+        let mut scope = Scope::instantiate(&levels, &params, arguments.into_iter()).unwrap();
+        scope.normalize(root).unwrap();
+        scope.memo.remove(&root).unwrap()
+    };
+    let original = normalize(args.clone(), LevelId(132));
+    assert!(original == normalize(args.clone(), LevelId(134)));
+    let swapped = normalize(args.clone(), LevelId(137));
+    assert!(original != swapped);
+    args.swap(64, 65);
+    assert!(swapped == normalize(args.clone(), LevelId(132)));
+    args[64] = Normal::default();
+    args[99] = Normal::default();
+    assert!(normalize(args, LevelId(132)).0.is_empty());
+    caller.budget = 4;
+    assert_eq!(caller.sort(LevelId(134)), Err(LIMIT));
 }
