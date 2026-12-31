@@ -1,7 +1,7 @@
 # Prop elimination: isolated recursor check
 
-**No release authorization.** On `e795b0b76a86e5c01349cb16c65ff8b1dc1d6fcd`
-the decoder declines `const` before group checking on every targeted stream.
+**No release authorization.** On `7a013c839447beb596f80df88437d1ad099d280f`
+the decoder reaches the first inductive group on every targeted stream.
 Even [structural success](inductives.md) cannot produce a checked group. The
 new code neither publishes declarations nor consults Lean or test metadata.
 
@@ -49,10 +49,11 @@ constructor telescopes, recursive occurrence facts and checked result
 applications (including the head, universes and index typing). Leave facts
 absent when unresolved. Neither these inputs nor formation, positivity,
 other flags, full recursor typing or computation rules follow from this check.
-LEAN-12's constant support and the LEAN-15/16/21 checked-group consumers are
-not present on this base. Integration and atomic publication remain separate.
+LEAN-12 supplies prior constant references, not checked inductive groups.
+LEAN-15/16/21 still need to supply the checked family facts and validate
+the rest of the recursor before atomic publication.
 
-## Differential (R-293, repeated in R-565)
+## Differential (R-634)
 
 Use Rust 1.100.0, Python 3 and the bundled `lean`, `leanexport` and `leanchecker`
 from Lean 4.38.0-rc1 (`4b0b4e960f459d46bcc702df65fcda065cba602f`) on PATH:
@@ -79,23 +80,23 @@ elimination. Lean rejects it for impredicativity, not a parser error.
 
 | Stream | Lean exit | Release exit / first blocker | Isolated motive check |
 |---|---:|---|---|
-| Genuine `SealedProof`, `Secret` | 0 | 2 / const | pass both |
-| Genuine `fromProof`, `fromSecret`, controls | 0 | 2 / const | not scored |
-| Synthetic `smaller` | 0 | 2 / const | pass |
-| Synthetic `forged` | 1 | 2 / const | invalid |
-| good/tutorial/072_boolPropRec | 0 | 2 / const line 6 | pass |
-| good/tutorial/074_existsRec | 0 | 2 / const line 23 | pass |
-| good/tutorial/076_sortElimPropRec | 0 | 2 / const line 7 | pass |
-| bad/bugs/large-elim-index-occurs | 1 | 2 / const line 9 | invalid |
-| bad/bugs/large-elim-param | 1 | 2 / const line 30 | invalid |
+| Genuine `SealedProof`, `Secret` | 0 | 2 / inductive semantics | pass both |
+| Genuine `fromProof`, `fromSecret`, controls | 0 | 2 / inductive semantics | not scored |
+| Synthetic `smaller` | 0 | 2 / inductive semantics | pass |
+| Synthetic `forged` | 1 | 2 / inductive semantics | invalid |
+| good/tutorial/072_boolPropRec | 0 | 2 / inductive line 25 | pass |
+| good/tutorial/074_existsRec | 0 | 2 / inductive line 54 | pass |
+| good/tutorial/076_sortElimPropRec | 0 | 2 / inductive line 35 | pass |
+| bad/bugs/large-elim-index-occurs | 1 | 2 / inductive line 204 | invalid |
+| bad/bugs/large-elim-param | 1 | 2 / inductive line 84 | invalid |
 
-R-565 reproduced these outcomes with the pinned toolchain. The release
-diagnostic is `unsupported: expression`; the first `const` record identifies
-the more specific blocker on these streams, not on every expression decline.
+The release diagnostic is `unsupported: inductive semantics`. The first group
+can precede the target group; the differential no longer permits a decline
+at an earlier `const` record.
 
 The last column is **not** an export verdict. In `elim/tests.rs` the script's
-additional tests project constants to placeholders, retain Pi edges and
-levels, check the final group's structure and supply independently specified
+additional tests decode the original non-group records including constants,
+check the final group's structure and supply independently specified
 family facts. The production adapter checks the actual motive, prefix and
 flag against those assumptions. The two frozen attacks pass structure but
 fail that comparison. The CLI regression also checks that a synthetic group
@@ -103,8 +104,8 @@ with enough structure to reach the semantic boundary still declines.
 
 ## Implementation proofs and gates
 
-In R-565, `bash scripts/check-proof.sh` passed all 22 registered harnesses
-with Kani 0.69.0 (65/65 covers). Both elimination harnesses use unwind 3,
+In R-634, `bash scripts/check-proof.sh` passed all 23 registered harnesses
+with Kani 0.69.0 (69/69 covers). Both elimination harnesses use unwind 3,
 including unwinding assertions:
 
 - `prop_elimination_scope` compares `eligibility` with a case table on zero,
@@ -123,28 +124,28 @@ including unwinding assertions:
 These are bounded implementation checks, not proofs of the adapter, decoder,
 universe normalization, unknown-input handling, arbitrary sizes or consistency.
 
-## Paired replay (R-565)
+## Paired replay (R-634)
 
-Factory integrated `3357e9e31cf776a44a87d69b80680e2bfba63657` as the second
-parent of `b3ccda1d31ceade2653995fde0909314ae0f869f`. The local locked
-release comparison (`python3 -B scripts/check-arena.py "$ARCHIVE" "$BASE_BIN" "$HEAD_BIN"`)
-used that base and the refreshed checkout (only tests and docs changed after
-the merge). All 493 public cb9adefe outcomes and first blockers were unchanged:
+The pinned second parent is `7a013c839447beb596f80df88437d1ad099d280f`.
+The local locked release comparison
+(`python3 -B scripts/check-arena.py "$ARCHIVE" "$BASE_BIN" "$HEAD_BIN"`)
+used that base and the merged tree. All 493 public cb9adefe outcomes and
+first blockers were unchanged:
 
 | Inputs | Decisions on both | First declines on both |
 |---|---|---|
-| 258 good | 30 accepted | 227 expression, 1 product requires conversion |
-| 235 bad | 16 invalid, 4 malformed | 214 expression, 1 axiom |
+| 258 good | 31 accepted | 215 inductive semantics, 4 constant in a type, 4 application in a type, 3 expression, 1 product requires conversion |
+| 235 bad | 21 invalid, 21 malformed | 185 inductive semantics, 2 axiom, 2 constant in a type, 2 3.1.0 constant, 1 expression, 1 application in a type |
 
 Zero wrong or lost decisions, crashes, timeouts or other execution errors.
 **Zero new fully checked declarations or complete decisions.** Full Mathlib
-was not mounted. P-3048's independent comparison used the same base but
-the earlier `b9ff8971f0764ac5dab0a4410e3240605c6d9909` head, which had not
-integrated it. Its unchanged Mathlib expression decline is not clearance.
+was not mounted. P-3695 compared the same base against the pre-merge
+`3e7aef696d33e3476368f43872ac40b6dedba73b`. Its 23 lost decisions did not
+recur locally on the refreshed pair.
 
-**AC-14 remains open.** Per P-3350, pin the published C-41 `head_sha` after
-T-217, not the pre-snapshot merge, and the integrated base above, not a
-floating main. On another refresh, recompute the merge base and repeat.
+**AC-14 remains open.** Per P-3700, pin the published C-41 `head_sha` after
+T-236 and the integrated base above, not a floating main. On another
+refresh, recompute the merge base and repeat.
 Record both full revisions, transitions, first blockers and execution errors
 for independent cb9adefe and full Mathlib runs on the item board. Require
 zero wrong or lost decisions and zero errors, passing CI and independent

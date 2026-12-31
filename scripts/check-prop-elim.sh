@@ -45,7 +45,7 @@ def replay(label, data, expected):
     print(f'{label}: Lean {lean.returncode} {diagnostic}; release {fish.returncode} {reason}')
     if lean.returncode != expected or (expected and 'incorrectly marked as having large elimination' not in diagnostic):
         raise SystemExit('unexpected Lean replay')
-    if fish.returncode == 2 and reason.startswith('unsupported:'):
+    if fish.returncode == 2 and reason == 'unsupported: inductive semantics':
         return
     if fish.returncode != expected or (not expected and reason) or (expected and not reason.startswith('invalid:')):
         raise SystemExit('unexpected release decision')

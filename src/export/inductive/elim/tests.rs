@@ -234,15 +234,12 @@ fn projected_check(records: &str, family: &CheckedFamily<'_>) -> Result<(), Chec
     let mut prefix = String::new();
     let mut group = None;
     for line in records.lines() {
-        let mut record: Value = serde_json::from_str(line).unwrap();
+        let record: Value = serde_json::from_str(line).unwrap();
         if let Some(value) = record.get("inductive") {
             group = Some(serde_json::from_value::<Inductive>(value.clone()).unwrap());
             continue;
         }
-        if record.get("const").is_some() {
-            record = json!({"ie":record["ie"], "bvar":0});
-        }
-        prefix.push_str(&record.to_string());
+        prefix.push_str(line);
         prefix.push('\n');
     }
     let mut decoder = Decoder::new(prefix.as_bytes());
