@@ -1,10 +1,8 @@
 # Direct recursion in 3.2.0 exports
 
-After the [structural checks](inductives.md), `Inductive::check_semantics`
-routes recursive groups with multiple constructors to `check_recursive` in
-`src/export/recursive.rs`. The [one-field structure](structures.md) path is
-unchanged. Both validators return a `CheckedGroup` containing the family,
-constructors ordered by validated `cidx`, and recursor. `CheckedGroup::publish`
+The [shared validator](inductives.md) supersedes the historical LEAN-52
+fragment below. It checks recursive fields in the same pass as other fields
+and derives induction hypotheses in field order. `CheckedGroup::publish`
 preflights canonical names before extending the same signature map used by
 theorems and definitions. No provisional signature or rule body is published.
 `Recursor::Direct` makes inference decline elimination before taking arguments.

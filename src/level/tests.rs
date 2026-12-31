@@ -3,6 +3,23 @@ use Level::{IMax, Max, Param, Succ};
 
 const PARAMS: [NameId; 2] = [NameId(9), NameId(3)];
 
+#[test]
+fn field_bound_is_not_impredicative_product() {
+    let levels = Levels(vec![
+        Param(PARAMS[0]),
+        Param(PARAMS[1]),
+        Max(LevelId(1), LevelId(2)),
+        IMax(LevelId(1), LevelId(2)),
+    ]);
+    let mut scope = Scope::new(&levels, &PARAMS).unwrap();
+    let [left, right, max, imax] = [1, 2, 3, 4].map(|id| scope.sort(LevelId(id)).unwrap());
+    assert!(scope.leq(left, max).unwrap());
+    assert!(scope.leq(right, imax).unwrap());
+    assert!(!scope.leq(left, imax).unwrap());
+    assert!(!scope.leq(left, 0).unwrap());
+    assert!(!scope.leq(max, right).unwrap());
+}
+
 fn evaluate(levels: &Levels, assignment: [u32; 2]) -> Vec<u64> {
     let mut values = vec![0];
     for &node in &levels.0 {

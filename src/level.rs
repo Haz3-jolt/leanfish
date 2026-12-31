@@ -222,6 +222,23 @@ impl<'a> Scope<'a> {
         Ok(self.intern(successor))
     }
 
+    pub(crate) fn leq(&mut self, lower: usize, upper: usize) -> Result<bool, CheckError> {
+        if lower == 0 || lower == upper {
+            return Ok(true);
+        }
+        if upper == 0 {
+            return Ok(false);
+        }
+        let form = |id| {
+            self.sorts
+                .iter()
+                .find_map(|(form, &index)| (index == id).then_some(form))
+                .ok_or(LIMIT)
+        };
+        let upper = form(upper)?;
+        Ok(&form(lower)?.join(upper, false, &mut self.budget)? == upper)
+    }
+
     pub fn product_sort(&mut self, domains: &[usize], body: usize) -> Result<usize, CheckError> {
         let zero = Normal::default();
         let mut forms = vec![&zero; self.sorts.len() + 1];

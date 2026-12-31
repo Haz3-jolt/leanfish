@@ -23,6 +23,60 @@ fn run(input: &str) -> (Result<(), CheckError>, usize, Declarations) {
     (result, decoder.decoded, declarations)
 }
 
+#[test]
+#[ignore = "requires pinned exports from scripts/check-structures.sh"]
+fn general_groups() {
+    let directory = std::path::PathBuf::from(std::env::var_os("STRUCTURE_EXPORTS").unwrap());
+    let input = std::fs::read_to_string(directory.join("groups.ndjson")).unwrap();
+    let (result, _, entries) = run(&input);
+    result.unwrap();
+    let info = |name| entries[&NameId(name)].inductive.as_deref().unwrap();
+    assert!(info(1).has_projections && info(1).has_eta);
+    assert_eq!(info(1), info(9));
+    assert_eq!(info(1).constructors[0].num_fields, 2);
+    assert_eq!((info(14).num_indices, info(14).num_minors), (2, 3));
+    assert_eq!((info(97).num_indices, info(98).num_indices), (1, 2));
+    assert_eq!(info(98), info(110));
+    assert_eq!((info(110).num_motives, info(110).num_minors), (2, 3));
+    assert_eq!(info(110).constructors[0].rhs.unwrap().index(), 746);
+    for (from, to) in [
+        (
+            r#""body":10,"name":8,"type":5"#,
+            r#""body":10,"name":8,"type":9"#,
+        ),
+        (r#""arg":9,"fn":60"#, r#""arg":21,"fn":60"#),
+        (r#""name":44,"us":[6,1]"#, r#""name":54,"us":[6,1]"#),
+        (r#""rhs":746"#, r#""rhs":716"#),
+        (r#""induct":98"#, r#""induct":97"#),
+        (r#""all":[97,98]"#, r#""all":[98,97]"#),
+    ] {
+        let (prefix, _) = input.split_once(from).unwrap();
+        let before = run(&prefix[..prefix.rfind('\n').unwrap()]).2;
+        let (result, _, after) = run(&change(&input, from, to));
+        assert!(
+            matches!(result, Err(Invalid(_) | Malformed(_))),
+            "{from}: {result:?}"
+        );
+        assert_eq!(before, after, "{from}");
+    }
+    let (prefix, last) = input.trim_end().rsplit_once('\n').unwrap();
+    let mut group: Value = serde_json::from_str(last).unwrap();
+    for field in ["ctors", "recs"] {
+        group["inductive"][field].as_array_mut().unwrap().reverse();
+    }
+    let (result, _, reordered) = run(&format!("{prefix}\n{group}"));
+    result.unwrap();
+    assert_eq!(entries, reordered);
+    let input = std::fs::read_to_string(directory.join("Crate.ndjson")).unwrap();
+    let dependency = input
+        .lines()
+        .find(|line| line.starts_with(r#"{"inductive""#))
+        .unwrap();
+    let (result, _, entries) = run(&change(&input, &format!("{dependency}\n"), ""));
+    assert_eq!(result, Err(Invalid("unknown constant")));
+    assert!(entries.is_empty());
+}
+
 fn stop_record<R: BufRead>(decoder: &export::Decoder<R>) -> (usize, String, Value) {
     let (position, line) = decoder.current_record();
     let record: serde_json::Map<String, Value> = serde_json::from_str(line).unwrap();
@@ -264,7 +318,7 @@ fn shared_namespace_preflights_every_member() {
     );
     let second = change(STRUCTURES, r#""rhs":55"#, r#""rhs":54"#);
     let (result, records, entries) = run(&second);
-    assert_eq!(result, Err(Invalid("structure eliminator or rule")));
+    assert_eq!(result, Err(Invalid("inductive eliminator or rule")));
     assert_eq!((records, entries.len()), (81, 3));
     assert!(entries.contains_key(&NameId(6)));
 }
@@ -325,7 +379,13 @@ fn descriptive_flags_are_typed_but_do_not_authorize_rules() {
         assert!(entries.is_empty());
         for flag in [false, true] {
             let input = mutate(BOX, None, &path, json!(flag));
-            run(&input).0.unwrap();
+            if key == "hasProjections" && !flag {
+                let (result, _, entries) = run(&input);
+                assert_eq!(result, Err(Invalid("eta requires projections")));
+                assert!(entries.is_empty());
+            } else {
+                run(&input).0.unwrap();
+            }
             declined(&change(&input, r#""rhs":27"#, r#""rhs":26"#));
         }
     }
@@ -404,16 +464,19 @@ fn concealed_negative_occurrence() {
     input.push_str(r#"{"inductive""#);
     input.push_str(&change(group, r#""type":7"#, r#""type":30"#));
     let (result, _, entries) = run(&input);
-    assert_eq!(result, Err(Unsupported("structure formation or field")));
+    assert_eq!(result, Err(Invalid("negative recursive occurrence")));
     assert!(entries.is_empty());
 }
 
 #[test]
-fn unsupported_group_stops_before_binary_structure() {
+fn small_elimination_then_binary_structure() {
     let (result, records, entries) = run(MAGMA);
-    assert_eq!(result, Err(Unsupported("structure shape")));
-    assert_eq!(records, 54);
-    assert!(entries.is_empty());
+    result.unwrap();
+    assert_eq!(records, MAGMA.lines().count());
+    assert_eq!(entries.len(), 6);
+    let info = entries[&NameId(1)].inductive.as_ref().unwrap();
+    assert!(!info.has_projections);
+    assert!(info.constructors[0].rhs.is_none());
     let isolated = MAGMA
         .replacen(MAGMA.lines().nth(53).unwrap(), "", 1)
         .replace("\n\n", "\n");

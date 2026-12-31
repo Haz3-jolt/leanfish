@@ -35,7 +35,7 @@ for name in good/tutorial/113_funEta good/tutorial/114_funEtaDep bad/tutorial/11
     input="$out/${name##*/}.ndjson"
     tar -xOzf "$archive" "$name.ndjson" > "$input"
     if [[ $name == bad/* ]]; then
-        compare "$input" 1 'constant in scoped product'
+        compare "$input" 1 'product requires conversion'
     else
         compare "$input" 0 'application in a type'
     fi

@@ -49,12 +49,9 @@ fn group_inputs(export: &str, project: bool) -> Vec<(String, Value)> {
     groups
 }
 
-fn structural_pass(prefix: &str, group: &Value, reason: &str) {
+fn invalid_group(prefix: &str, group: &Value, reason: &str) {
     let input = append(prefix, std::slice::from_ref(group));
-    assert_eq!(
-        verdict(&input, "unsupported"),
-        format!("unsupported: {reason}\n")
-    );
+    assert_eq!(verdict(&input, "invalid"), format!("invalid: {reason}\n"));
 }
 
 #[test]
@@ -66,7 +63,7 @@ fn lean_inductive_differentials() {
         verdict(&append(prefix, std::slice::from_ref(group)), "");
     }
     let (prefix, projected) = &group_inputs(EXPORT, true)[1];
-    structural_pass(prefix, projected, "inductive semantics");
+    invalid_group(prefix, projected, "expected inductive family");
 
     let (prefix, hollow) = &groups[0];
     let mut duplicate = hollow.clone();
@@ -98,9 +95,9 @@ fn recursive_sprout_requires_semantic_validation() {
             negative,
         ],
     );
-    verdict(&input, "unsupported");
+    assert!(verdict(&input, "invalid").contains("negative recursive occurrence"));
     let (projected, negative) = &group_inputs(&input, true)[0];
-    structural_pass(projected, negative, "group size");
+    invalid_group(projected, negative, "expected inductive family");
 }
 
 #[test]
@@ -157,7 +154,7 @@ fn inductive_relationships() {
     );
     let mut aliased = sprout.clone();
     aliased["inductive"]["ctors"][0]["induct"] = json!(17);
-    structural_pass(&aliases, &aliased, "inductive semantics");
+    invalid_group(&aliases, &aliased, "expected inductive family");
     aliased["inductive"]["types"][0]["levelParams"] = json!([3, 18]);
     verdict(&append(&aliases, &[aliased]), "invalid");
 
@@ -207,7 +204,7 @@ fn mutual_ownership_is_independent_of_recursor_order() {
         rec["numMotives"] = json!(2);
         rec["rules"] = json!([{"ctor":ctor,"rhs":0,"nfields":0}]);
     }
-    structural_pass(&prefix, &pair, "group size");
+    invalid_group(&prefix, &pair, "incorrect computation rule count");
     for (path, value) in [
         ("/types/1/all", json!([1])),
         ("/types/1/name", json!(17)),

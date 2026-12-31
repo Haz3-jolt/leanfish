@@ -60,7 +60,7 @@ fn product_fallback_checks_constant_arguments() {
         ],
     );
     for (name, levels, category, reason) in [
-        (1, json!([0]), "unsupported", "constant in scoped product"),
+        (1, json!([0]), "", ""),
         (3, json!([0]), "invalid", "unknown constant"),
         (1, json!([]), "invalid", "universe arity mismatch"),
         (1, json!([0, 0]), "invalid", "universe arity mismatch"),

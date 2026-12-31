@@ -1,5 +1,9 @@
 # One-field structures in 3.2.0
 
+This is the historical one-field fragment and its execution adapter. For
+current formation, eta/projection restrictions and publication, see the
+[shared validator](inductives.md). In particular, eta requires projections.
+
 **Release authorization remains disabled pending independent verification.**
 The integrated draft uses LEAN-12's production constant decoder and scoped
 substitution. The CLI and tests run the same group checks and publication
@@ -47,8 +51,8 @@ de Bruijn index of `A` by one. The three starting offsets are 0 (constructor),
 1 (minor) and 2 (rule). No constant is permitted anywhere in the field,
 including negative positions. The two group-local references are matched by
 name, level and argument in their exact positions. No general forward lookup
-is needed. The RHS is checked down to its annotations and final application,
-then discarded. It cannot install arbitrary reduction code.
+is needed. Only the checked RHS ID is retained, after matching its
+annotations and final application. It cannot install arbitrary reduction code.
 
 ## Publication and downstream use
 
@@ -56,9 +60,8 @@ The decoder retains safety, recursion and elimination flags. The 3.2 decoder
 resolves constant names and universe arguments into the arena. `check_structure`
 validates group relationships before `check_semantics` derives the rule.
 Only then does the decoder return a `CheckedGroup`. After validating a
-family, a validator passes its checked family signature, constructors in
-tag order and recursor to `CheckedGroup::new`. This gives a group with
-two more signatures than constructors. Before inserting anything, `publish`
+family, the general validator packs its checked family signature, constructors
+in tag order and recursor together. Before inserting anything, `publish`
 checks for duplicate canonical names within the group and collisions with
 the single `Declarations` map. A collision on the last member leaves the
 whole map unchanged. The structure validator still requires one constructor.

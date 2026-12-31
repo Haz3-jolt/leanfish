@@ -6,8 +6,9 @@
 
 ## Judgment
 
-After [structural checking](inductives.md), `src/export/indexed.rs` accepts
-only one safe, nonrecursive, nonnested family, one constructor and its recursor.
+After [general inductive checking](inductives.md), `src/export/indexed.rs`
+selects the restricted computation adapter only for a checked reflexivity
+family. The historical schema below is not an alternative publication route.
 The names below are metavariables. All parameters and arguments are explicit:
 
 ```text

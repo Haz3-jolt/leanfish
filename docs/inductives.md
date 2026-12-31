@@ -1,19 +1,18 @@
-# Inductive groups: structural validation
+# Inductive groups: formation and elimination
 
 `Inductive::check_structure` in `src/export/inductive.rs` borrows the decoder
-and expression arena. It cannot install a declaration. Publication requires
-a separate semantic check for [one-field structures](structures.md),
-[empty types and enumerations](enumerations.md),
-[indexed reflexivity families](indexed.md) or [direct recursion](recursive.md),
-followed by `CheckedGroup::publish`.
+and expression arena. It cannot install a declaration. All 3.2.0 groups next
+go through `src/export/inductive/formation.rs` and `schema.rs`, then
+`CheckedGroup::publish`. No shape-specific validator can bypass these steps.
 
-- AC-1: Check nonempty, non-nested groups, including mutual groups, by canonical
-  name, not raw index. Test: `cargo test --locked --test cli inductives`
-- AC-2: Compare independent Lean examples and adversarial variants, including
-  negative recursion, with the boundary below. Test: `tests/cli/inductives.rs`
-- AC-3: No structural result authorizes a constant or counts as acceptance.
-  Compare real stdin decisions separately on the published draft.
-  Test: `cargo test --locked --test cli inductives::recursive_sprout_requires_semantic_validation -- --exact`
+- AC-1: Release stdin checks the group, including constructor types, motives,
+  minors and computation rules. A failed last member leaves the prior table
+  unchanged. Test: `bash scripts/check-structures.sh` (includes `structures::general_groups`)
+- AC-2: Regenerate renamed, dependent, higher-order, indexed and mutual cases
+  with pinned Lean; compare both checkers, including forged binders, result
+  indices, recursive targets and rules. Test: `bash scripts/check-structures.sh && bash scripts/check-recursive-occurrence.sh`
+- AC-3: Compare locked binaries independently of test labels; only complete
+  correct decisions count. Test: `python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD"`
 
 ## What is checked
 
@@ -34,6 +33,74 @@ type's constructors and resolve each RHS. Empty rules are possible without
 large elimination (see `Truce`). Nested groups can have auxiliary recursors
 with rules referring outside the group; check references but decline that
 shape before enforcing the ordinary recursor correspondence.
+
+## Semantic boundary
+
+1. Check each family type with `kernel::product::Checker` against prior
+   declarations only. Require a common parameter telescope and result sort.
+   Each family has its own index telescope. A temporary table contains only
+   these family signatures, not constructors, recursors or bodies.
+2. Split each constructor at the uniform prefix. Check each field type under
+   all earlier binders with `push_type`. For predicative declarations require
+   `max(field, result) = result` on normalized levels. Using `imax` here would
+   lose the constraint at zero. Impredicative declarations must live in Prop
+   and cannot grant projections, K, eta or large elimination.
+3. Scan every occurrence of every group name. The only recursive fields
+   supported are `Π ys, F params indices`, including empty `ys`. Neither
+   domains of `ys` nor index expressions may contain group names. The head
+   has exactly the family universe parameters and its term parameters are
+   the original variables in order. Check the instantiated result against
+   its own family under the entire constructor context. In particular,
+   membership in a constructor list is not evidence of its result type.
+4. Projections require one constructor and no indices. Eta additionally
+   requires projections and a nonrecursive single family. K requires one
+   family in Prop with a single fieldless constructor and matching recursor
+   flag. For a possibly-zero sort, large elimination requires a single empty
+   family, checked K or checked eta. A small recursor has no computation
+   rules and returns Prop. For large elimination the motive sort is the
+   first available root `u`, `u_1`, ... prepended to the family universes.
+5. Match the generated telescope directly against arena nodes without
+   allocating a second expression tree. The common prefix contains parameters,
+   one motive per family and one minor per constructor in family/tag order.
+   Each minor binds fields, then one hypothesis per recursive field in field
+   order, and concludes at the constructor's result indices and constructed
+   value. A function field receives a pointwise hypothesis. Finish with the
+   owner's indices, major and motive application. For each rule, check the
+   lambda prefix, fields, selected minor, exact recursive recursor, levels,
+   shared arguments, indices and operand, including lambdas for function
+   arguments. `relocated` maps source binder slots past inserted binders
+   without shifting local variables. Rule order matters, unlike the physical
+   storage order of constructors and recursors. Root `outParam` and
+   `semiOutParam` parameter annotations are stripped for generated binders
+   only after checking their identity definitions; an arbitrary identity
+   definition does not authorize stripping.
+6. Preflight all names before extending the shared map. Family and recursor
+   signatures carry matching `InductiveInfo`, including constructor names,
+   field counts and checked RHS IDs. The existing enumeration, structure and
+   indexed computation adapters are selected only **after** all checks.
+   Other signatures do not grant recursive execution or projection reduction.
+
+Nested auxiliaries (including the isolated LEAN-41/44 work), noncanonical
+telescopes requiring conversion, and excess work are not generalized here.
+The schema traversal budget is two million steps per group, in addition to
+the [product](products.md) and level limits. Matching is syntactic, not a
+complete decision procedure for conversion. The checker does not certify
+arbitrary equivalent exports or check Lean's consistency.
+
+`Combined.lean` includes a two-field `Duo`, a dependent bundle over a list,
+indexed higher-order `Route`, mutually recursive `Stem`/`Twigs` and mutually
+indexed `Walk`/`Passage` with different index counts. The projection theorem
+`selection` is a separate integration fixture: on this base projection syntax
+still declines. The declaration-only differential does not claim that theorem.
+
+Kani checks `motive_universes` for two family levels and three possible fresh
+names, `schema::binder_relocation` for up to four source slots, eight local
+binders and destination depth 32, and `formation::elimination_permissions`
+for arbitrary counts and Boolean premises. The last assumes independently
+validated K, eta, positivity of the sort and impredicativity. These proofs
+do not establish arbitrary telescope formation, positivity scanning, complete
+schema matching or publication. Legacy standalone schema harnesses are not
+proofs of the new general cases.
 
 `bash scripts/check-proof.sh` includes `counts_leading_products` in
 `src/export/inductive/arity.rs`. Kani checks the production walk's count and
@@ -71,6 +138,52 @@ not Lean verdicts for arbitrary edited JSON. In particular, changing `grow`'s
 field from `Sprout α` to `Sprout α → Sprout α` preserves the outer binder
 count. Even lying about `isRec` cannot make this pass the checker. The
 structural pass alone does **not** detect the negative occurrence.
+
+## Local VM comparison (LEAN-59, R-952)
+
+Locked release from `26a35317856e6a6635420729cc6333c6354a6dc6` versus
+the unstaged candidate on that tree. Binary SHA256 respectively
+`7255c7e3fd1c5b1f06abb974295ba88c7ee0b961aad9cd8cd9be787904489834`
+and `e3009071daed0ecf5b21b3037ca45377473e9df5b19e95ff483ea3c57d2b7df8`.
+This is not an independent replay of a published head. The same `cb9adefe`
+archive identified below was used for both, via `scripts/check-arena.py`.
+
+| Frozen 493 | Base | Candidate |
+|---|---:|---:|
+| Valid accepted / declined | 43 / 215 | 100 / 158 |
+| Invalid rejected / declined | 57 / 178 | 100 / 135 |
+| Wrong acceptances / wrong rejections / process errors | 0 / 0 / 0 | 0 / 0 / 0 |
+| Parsed records / published signatures | 36541 / 1677 | 48651 / 3215 |
+| First blocker inductive / projection / definition / theorem | 290 / 3 / 63 / 6 | 22 / 106 / 113 / 18 |
+
+No losses. On the 293 remaining declines, `structures::frozen_progress`
+reports 188 later stops, 105 unchanged record positions and none earlier.
+The 22 group stops are 16 nested, three parameter conversions, one product
+conversion, one result requiring reduction and one mixed mutual universe.
+Full decisions gained (numeric prefixes identify unique cases in each folder):
+
+- `good/other`: format-version-escaped, proof-param-ok.
+- `good/renovation`: 001, 002, 004, 006, 011, 019, 021, 022, 024, 028,
+  030, 033–039, 042, 044, 055, 057, 063, 068, 072, 076, 077, 080, 083,
+  085, 088, 096, 116, 125, 134, 139.
+- `good/tutorial`: 038–042, 058–060, 064–071, 074, 120, 122.
+- `bad/bugs`: inductive-universe-offset, large-elim-param, level-imax-normalization,
+  nat-rec-k-lie, nested-in-nonuniform, rec-k-lie, unit-rec-rule.
+- `bad/other`: mutual-index-member.
+- `bad/renovation`: 003, 005, 007–010, 012, 018, 023, 025–027, 029, 031,
+  032, 045–054, 059–061, 074, 075, 090, 122.
+- `bad/tutorial`: 130–132.
+
+Only the same 43 fully accepted files on both sides were measured, alternating
+binary order per path. One Cachegrind 3.22.0 run each: total user-mode `Ir`
+21,791,564 → 22,283,638 (+2.26%, includes startup, **not** hardware counters).
+Separate native GNU time `%M`, three runs per side per file: maximum of
+per-file medians 3468 → 3392 KiB, median 2636 KiB on both. These small runs
+do not demonstrate a memory improvement. `perf_event_paranoid=4` prevents
+local hardware counting. On the supplied **512-record prefix only**, the
+first Mathlib stop advances from inductive 190 to projection 197. Full
+Mathlib, independent exact-head measurements, CI and review remain external
+gates; no full Mathlib or Arena result is claimed.
 
 ## Frozen replay (LEAN-11, R-59)
 

@@ -5,11 +5,12 @@ and a derivation for every declaration, in its actual context, with no imported
 axioms. Only the [bounded export profile checks](export31.md), the bounded
 lookup, application, parameter pairing, level and prefix lemmas below,
 the [definition lemmas](definitions.md), [scoped product steps](products.md),
-the [inductive telescope lemma](inductives.md), selected [structure](structures.md)
+the [inductive telescope, binder and eligibility lemmas](inductives.md), selected [structure](structures.md)
 and [enumeration rules](enumerations.md), plus [bounded indexed schema checks](indexed.md)
 are machine-checked.
 Separate bounded proofs cover [recursive fields and operands](recursive.md)
-in production and [function eta](eta.md) in the test/Kani-only module.
+and [function eta](eta.md). Earlier shape-specific harnesses are not proofs
+of the shared inductive validator.
 The rest of this document describes the implementation and its test obligations.
 
 ## From bytes to declarations
@@ -55,10 +56,9 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    `check_export` rejects repeated canonical names across all kinds. It adds
    a theorem or definition signature to the shared environment **only after**
    `check_declaration` succeeds. A 3.2.0 inductive must independently pass
-   structural validation and one of the [one-field](structures.md),
-   [enumeration](enumerations.md), [indexed](indexed.md) or
-   [direct recursion](recursive.md) schemas. `CheckedGroup::publish` preflights
-   the family, all constructors and the recursor before inserting any signature. Metadata,
+   structural validation and [group formation and recursor reconstruction](inductives.md).
+   `CheckedGroup::publish` preflights every family, constructor and recursor
+   before inserting any signature. Metadata,
    names and expressions never count as declarations. Success requires clean
    EOF and a nonempty declaration set. Any error propagates immediately;
    there is no second route to exit 0. Tests include multiple theorems, an
@@ -112,12 +112,14 @@ constants after these checks. In 3.2.0, declaration order is checked
 at **use**: allocating syntax does not introduce a declaration. In `infer`,
 the current declaration and all later ones are absent from the environment.
 Only signatures of checked theorems, safe definitions and complete inductive
-groups are available, never an axiom, opaque declaration or a provisional member.
-The table stores no bodies. Checked recursor descriptors authorize only
+groups are available. Only constructor checking sees an additional local
+table of the current group's well-formed family types. Only safe definitions
+retain a checked body; the product checker recognizes the identity on a sort.
+Checked recursor descriptors authorize only
 [structure elimination](structures.md#publication-and-downstream-use) in a definition,
 [restricted enumeration use](enumerations.md#downstream-use) or
 [reflexivity computation](indexed.md) in a definition. The direct recursion
-marker does not authorize reduction. There is no unfolding path.
+marker does not authorize reduction. There is no general unfolding path.
 
 `Scope::with_arguments` checks exact arity and normalizes every actual in
 the caller, including arguments for unused parameters. `bind` pairs results
@@ -336,6 +338,8 @@ The two eta harnesses have seven covers and the two recursive-field
 harnesses have three. The operand harness has three more.
 The two [export profile harnesses](export31.md) have five.
 The three [indexed harnesses](indexed.md) have seven covers.
+The three general inductive harnesses have seven covers: three for motive
+universe selection, two for binder relocation and two for large elimination.
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
@@ -434,8 +438,8 @@ sufficient memory. No consistency, resource bound or full Lean result follows.
 
 Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
-mutual groups, axioms, unsafe or partial definitions, opaque declarations,
-quotients, inductives outside the three schemas, recursive reduction, type aliases, lets, projections,
+mutual definitions, axioms, unsafe or partial definitions, opaque declarations,
+quotients, nested inductives, recursive reduction, general type aliases, lets, projections,
 literals and expression metadata. Outside the scoped product fragment the
 checker also declines applications in types, general products as theorem terms and
 computed types as `Sort` arguments. Before declining a recognized 3.2.0 record,

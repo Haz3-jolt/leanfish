@@ -8,7 +8,7 @@ mod definition;
 mod enumeration;
 #[cfg(any(test, kani))]
 mod eta;
-mod product;
+pub(crate) mod product;
 mod structure;
 
 const PREFIX_LIMIT: usize = 1024;
@@ -616,6 +616,8 @@ mod tests {
                 name,
                 params: vec![],
                 ty,
+                inductive: None,
+                body: None,
                 recursor: Some(recursor),
             };
             let declarations = Declarations::from([(name, declaration)]);

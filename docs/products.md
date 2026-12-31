@@ -10,9 +10,13 @@ single `BinderType::Var` or `Sort`. Instead, intern syntax with normalized
 sort IDs per declaration. Equal IDs mean identical syntax modulo binder
 names, binder info and level normalization. They **never** cache typing:
 infer both uses of an open expression in their own contexts.
-The fallback shares only the earlier verified declarations with the simple
-walk. On a constant, `with_constant` checks lookup, arity and caller scope;
-even a valid reference then declines because `Node` cannot represent it.
+The fallback shares earlier verified declarations with the simple walk.
+`Checker` also checks [inductive telescopes](inductives.md), with an isolated
+family overlay during constructor checking. A constant node carries its name
+and an interned list of normalized universe arguments. `Scope::with_arguments`
+checks arity and caller scope before lowering the closed signature in that
+instance. Applications of a checked definition `fun x : Sort u => x` can
+use the argument itself, after the ordinary argument check.
 `product_fallback_checks_constant_arguments` exercises this boundary.
 
 * Infer `Sort u : Sort (succ u)`. Look up `#i` in the prefix before its
@@ -32,7 +36,7 @@ even a valid reference then declines because `Node` cannot represent it.
   theorem. For both theorems and safe definitions, compare its whole syntax
   with the inferred type of the value. A mismatch at an
   application may require conversion, so decline it. There is no rule for
-  proof irrelevance, eta, beta reduction or constant unfolding here. Exceeding
+  proof irrelevance, eta, general beta reduction or general unfolding here. Exceeding
   128 recursive steps per descent or 100,000 combined inference and rewrite
   visits per declaration also declines. The level budget applies separately.
 

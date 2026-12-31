@@ -1,0 +1,391 @@
+use super::super::recursive::variable;
+use super::super::{Arena, Expr, ExprId, Level, LevelId, NameId};
+use super::formation::{Branch, Check, Family, Group, Occurrence};
+use crate::CheckError::{self, Invalid, Unsupported};
+use crate::Declarations;
+use std::cell::Cell;
+
+const MISMATCH: CheckError = Invalid("inductive eliminator or rule");
+
+pub(super) struct Terms<'a> {
+    pub arena: &'a Arena,
+    remaining: Cell<usize>,
+}
+
+fn require(condition: bool) -> Check<()> {
+    condition.then_some(()).ok_or(MISMATCH)
+}
+
+fn relocated(index: usize, locals: usize, slots: &[usize], depth: usize) -> Option<usize> {
+    if index < locals {
+        return Some(index);
+    }
+    let slot = slots.len().checked_sub(index - locals)?.checked_sub(1)?;
+    depth
+        .checked_sub(slots[slot])?
+        .checked_sub(1)?
+        .checked_add(locals)
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(6)]
+fn binder_relocation() {
+    let slots: [usize; 4] = kani::any();
+    let count: usize = kani::any();
+    let locals: usize = kani::any();
+    let depth: usize = kani::any();
+    let index: usize = kani::any();
+    kani::assume(count <= 4 && locals <= 8 && depth <= 32);
+    let mut expected = (index < locals).then_some(index);
+    for (offset, &slot) in slots[..count].iter().rev().enumerate() {
+        if index == locals + offset && slot < depth {
+            expected = Some(locals + depth - 1 - slot);
+        }
+    }
+    assert_eq!(relocated(index, locals, &slots[..count], depth), expected);
+    kani::cover!(count == 4 && index >= locals && expected.is_some() && expected != Some(index));
+    kani::cover!(index == usize::MAX && expected.is_none());
+}
+
+impl<'a> Terms<'a> {
+    pub fn new(arena: &'a Arena) -> Self {
+        Self {
+            arena,
+            remaining: Cell::new(2_000_000),
+        }
+    }
+
+    fn step(&self) -> Check<()> {
+        self.remaining.set(
+            self.remaining
+                .get()
+                .checked_sub(1)
+                .ok_or(Unsupported("inductive work limit"))?,
+        );
+        Ok(())
+    }
+
+    pub fn mentions(&self, root: ExprId, group: &Declarations) -> Check<bool> {
+        let mut stack = vec![root];
+        while let Some(id) = stack.pop() {
+            self.step()?;
+            match *self.arena.get(id) {
+                Expr::Const { name, .. } if group.contains_key(&name) => return Ok(true),
+                Expr::Pi { domain, body } | Expr::Lam { domain, body } => {
+                    stack.extend([domain, body])
+                }
+                Expr::App { function, argument } => stack.extend([function, argument]),
+                Expr::Const { .. } | Expr::BVar(_) | Expr::Sort(_) => (),
+            }
+        }
+        Ok(false)
+    }
+
+    pub fn telescope(&self, mut head: ExprId, lambda: bool) -> Check<(Vec<ExprId>, ExprId)> {
+        let mut domains = Vec::new();
+        loop {
+            self.step()?;
+            let (domain, body) = match *self.arena.get(head) {
+                Expr::Pi { domain, body } if !lambda => (domain, body),
+                Expr::Lam { domain, body } if lambda => (domain, body),
+                _ => return Ok((domains, head)),
+            };
+            domains.push(domain);
+            head = body;
+        }
+    }
+
+    pub fn spine(&self, mut head: ExprId) -> Check<(ExprId, Vec<ExprId>)> {
+        let mut args = Vec::new();
+        while let Expr::App { function, argument } = *self.arena.get(head) {
+            self.step()?;
+            args.push(argument);
+            head = function;
+        }
+        args.reverse();
+        Ok((head, args))
+    }
+
+    pub fn variable(&self, actual: ExprId, slot: usize, depth: usize) -> Check<()> {
+        require(variable(self.arena, actual, slot, depth))
+    }
+
+    pub fn levels(&self, levels: &[LevelId], params: &[NameId]) -> Check<()> {
+        require(levels.len() == params.len())?;
+        for (&level, &param) in levels.iter().zip(params) {
+            require(
+                matches!(self.arena.levels.get(level), Some(Level::Param(name)) if name == param),
+            )?;
+        }
+        Ok(())
+    }
+
+    fn constant(&self, id: ExprId, expected: NameId, params: &[NameId]) -> Check<()> {
+        let Expr::Const { name, levels } = self.arena.get(id) else {
+            return Err(MISMATCH);
+        };
+        require(*name == expected)?;
+        self.levels(levels, params)
+    }
+
+    fn copy(&self, original: ExprId, actual: ExprId, slots: &[usize], depth: usize) -> Check<()> {
+        let mut stack = vec![(original, actual, 0)];
+        while let Some((source, target, locals)) = stack.pop() {
+            self.step()?;
+            match (self.arena.get(source), self.arena.get(target)) {
+                (Expr::BVar(index), Expr::BVar(other)) => {
+                    require(relocated(*index, locals, slots, depth) == Some(*other))?
+                }
+                (
+                    Expr::Pi { domain, body },
+                    Expr::Pi {
+                        domain: ty,
+                        body: rest,
+                    },
+                )
+                | (
+                    Expr::Lam { domain, body },
+                    Expr::Lam {
+                        domain: ty,
+                        body: rest,
+                    },
+                ) => stack.extend([(*domain, *ty, locals), (*body, *rest, locals + 1)]),
+                (
+                    Expr::App { function, argument },
+                    Expr::App {
+                        function: head,
+                        argument: arg,
+                    },
+                ) => stack.extend([(*function, *head, locals), (*argument, *arg, locals)]),
+                (left @ (Expr::Const { .. } | Expr::Sort(_)), right) if left == right => (),
+                _ => return Err(MISMATCH),
+            }
+        }
+        Ok(())
+    }
+
+    fn domains(
+        &self,
+        source: &[ExprId],
+        actual: &[ExprId],
+        mut slots: Vec<usize>,
+        start: usize,
+    ) -> Check<Vec<usize>> {
+        require(source.len() == actual.len())?;
+        for (offset, (&domain, &other)) in source.iter().zip(actual).enumerate() {
+            self.copy(domain, other, &slots, start + offset)?;
+            slots.push(start + offset);
+        }
+        Ok(slots)
+    }
+
+    pub fn uniform(&self, params: &[ExprId], mut domains: Vec<ExprId>) -> Check<Vec<ExprId>> {
+        let prefix = domains.get(..params.len()).ok_or(MISMATCH)?;
+        for (&domain, &other) in params.iter().zip(prefix) {
+            if domain != other && matches!(self.arena.get(other), Expr::App { .. }) {
+                return Err(Unsupported("parameter requires conversion"));
+            }
+        }
+        self.domains(params, prefix, Vec::new(), 0)?;
+        Ok(domains.split_off(params.len()))
+    }
+
+    fn variables(
+        &self,
+        args: &[ExprId],
+        slots: impl Iterator<Item = usize>,
+        depth: usize,
+    ) -> Check<()> {
+        let mut expected = slots;
+        for &arg in args {
+            self.variable(arg, expected.next().ok_or(MISMATCH)?, depth)?;
+        }
+        require(expected.next().is_none())
+    }
+
+    fn applied(
+        &self,
+        group: &Group,
+        term: ExprId,
+        name: NameId,
+        slots: &[usize],
+        depth: usize,
+    ) -> Check<()> {
+        let (head, args) = self.spine(term)?;
+        self.constant(head, name, &group.levels)?;
+        self.variables(&args, slots.iter().copied(), depth)
+    }
+
+    fn motive(
+        &self,
+        group: &Group,
+        owner: usize,
+        domains: &[ExprId],
+        body: ExprId,
+        start: usize,
+        major: bool,
+    ) -> Check<()> {
+        let family = &group.families[owner];
+        let (&input, indices) = domains.split_last().ok_or(MISMATCH)?;
+        let slots = self.domains(&family.indices, indices, group.slots(), start)?;
+        let depth = start + indices.len();
+        self.applied(group, input, family.name, &slots, depth)?;
+        if major {
+            let (head, args) = self.spine(body)?;
+            self.variable(head, group.parameters.len() + owner, depth + 1)?;
+            self.variables(&args, start..=depth, depth + 1)
+        } else {
+            let Expr::Sort(level) = *self.arena.get(body) else {
+                return Err(MISMATCH);
+            };
+            match group.target {
+                Some(name) => self.levels(&[level], &[name]),
+                None => require(level == LevelId::ZERO),
+            }
+        }
+    }
+
+    fn conclusion(
+        &self,
+        term: ExprId,
+        indices: &[ExprId],
+        slots: &[usize],
+        depth: usize,
+    ) -> Check<(ExprId, Vec<ExprId>, ExprId)> {
+        let (head, mut args) = self.spine(term)?;
+        let major = args.pop().ok_or(MISMATCH)?;
+        let start = args.len().checked_sub(indices.len()).ok_or(MISMATCH)?;
+        for (&source, &actual) in indices.iter().zip(&args[start..]) {
+            self.copy(source, actual, slots, depth)?;
+        }
+        args.truncate(start);
+        Ok((head, args, major))
+    }
+
+    fn hypothesis(
+        &self,
+        group: &Group,
+        occ: &Occurrence,
+        term: ExprId,
+        fields: &[usize],
+        start: usize,
+        call: bool,
+    ) -> Check<()> {
+        let (domains, body) = self.telescope(term, call)?;
+        let field = group.parameters.len() + occ.field;
+        let slots = self.domains(&occ.arguments, &domains, fields[..field].to_vec(), start)?;
+        let depth = start + domains.len();
+        let (head, prefix, major) = self.conclusion(body, &occ.indices, &slots, depth)?;
+        if call {
+            let rec = &group.families[occ.family].rec;
+            self.constant(head, rec.name, &rec.params)?;
+            self.variables(&prefix, 0..group.prefix(), depth)?;
+        } else {
+            require(prefix.is_empty())?;
+            self.variable(head, group.parameters.len() + occ.family, depth)?;
+        }
+        let (function, args) = self.spine(major)?;
+        self.variable(function, fields[field], depth)?;
+        self.variables(&args, start..depth, depth)
+    }
+
+    fn minor(
+        &self,
+        group: &Group,
+        owner: usize,
+        branch: &Branch,
+        term: ExprId,
+        start: usize,
+    ) -> Check<()> {
+        let (domains, body) = self.telescope(term, false)?;
+        let (fields, hypotheses) = domains
+            .split_at_checked(branch.fields.len())
+            .ok_or(MISMATCH)?;
+        let slots = self.domains(&branch.fields, fields, group.slots(), start)?;
+        require(hypotheses.len() == branch.recursive.len())?;
+        for (offset, (occ, &term)) in branch.recursive.iter().zip(hypotheses).enumerate() {
+            self.hypothesis(
+                group,
+                occ,
+                term,
+                &slots,
+                start + fields.len() + offset,
+                false,
+            )?;
+        }
+        let depth = start + domains.len();
+        let (head, args, major) = self.conclusion(body, &branch.indices, &slots, depth)?;
+        require(args.is_empty())?;
+        self.variable(head, group.parameters.len() + owner, depth)?;
+        self.applied(group, major, branch.signature.name, &slots, depth)
+    }
+
+    fn rule(
+        &self,
+        group: &Group,
+        branch: &Branch,
+        minor: usize,
+        prefix: &[ExprId],
+        rhs: ExprId,
+    ) -> Check<()> {
+        let (domains, body) = self.telescope(rhs, true)?;
+        let (common, fields) = domains.split_at_checked(prefix.len()).ok_or(MISMATCH)?;
+        self.domains(prefix, common, Vec::new(), 0)?;
+        let slots = self.domains(&branch.fields, fields, group.slots(), prefix.len())?;
+        let (head, args) = self.spine(body)?;
+        let depth = domains.len();
+        self.variable(head, minor, depth)?;
+        let (values, calls) = args.split_at_checked(fields.len()).ok_or(MISMATCH)?;
+        self.variables(values, prefix.len()..depth, depth)?;
+        require(calls.len() == branch.recursive.len())?;
+        for (occ, &call) in branch.recursive.iter().zip(calls) {
+            self.hypothesis(group, occ, call, &slots, depth, true)?;
+        }
+        Ok(())
+    }
+
+    pub fn eliminators(&self, group: &Group) -> Check<()> {
+        let params = group.parameters.len();
+        for (owner, family) in group.families.iter().enumerate() {
+            let (domains, result) = self.telescope(family.rec.ty, false)?;
+            let (prefix, tail) = domains.split_at_checked(group.prefix()).ok_or(MISMATCH)?;
+            self.domains(&group.parameters, &prefix[..params], Vec::new(), 0)?;
+            let mut slot = params;
+            for index in 0..group.families.len() {
+                let (indices, target) = self.telescope(prefix[slot], false)?;
+                self.motive(group, index, &indices, target, slot, false)?;
+                slot += 1;
+            }
+            for (index, member) in group.families.iter().enumerate() {
+                for branch in &member.branches {
+                    self.minor(group, index, branch, prefix[slot], slot)?;
+                    if index == owner
+                        && let Some(rhs) = branch.rhs
+                    {
+                        self.rule(group, branch, slot, prefix, rhs)?;
+                    }
+                    slot += 1;
+                }
+            }
+            self.motive(group, owner, tail, result, slot, true)?;
+        }
+        Ok(())
+    }
+}
+
+impl Group {
+    fn slots(&self) -> Vec<usize> {
+        (0..self.parameters.len()).collect()
+    }
+
+    fn prefix(&self) -> usize {
+        self.parameters.len()
+            + self.families.len()
+            + self
+                .families
+                .iter()
+                .map(|family: &Family| family.branches.len())
+                .sum::<usize>()
+    }
+}

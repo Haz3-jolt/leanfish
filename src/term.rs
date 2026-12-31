@@ -54,7 +54,36 @@ pub struct Signature {
     pub name: NameId,
     pub params: Vec<NameId>,
     pub ty: ExprId,
+    pub inductive: Option<Box<InductiveInfo>>,
+    pub body: Option<ExprId>,
     pub recursor: Option<Recursor>,
+}
+
+impl Signature {
+    pub fn is_sort_identity(&self, arena: &Arena) -> bool {
+        matches!(self.body.map(|id| arena.get(id)), Some(Expr::Lam{domain,body})
+            if matches!(arena.get(*domain),Expr::Sort(_)) && arena.get(*body)==&Expr::BVar(0))
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InductiveInfo {
+    pub family: NameId,
+    pub num_params: usize,
+    pub num_indices: usize,
+    pub num_motives: usize,
+    pub num_minors: usize,
+    pub has_projections: bool,
+    pub has_eta: bool,
+    pub k: bool,
+    pub constructors: Vec<ConstructorInfo>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ConstructorInfo {
+    pub name: NameId,
+    pub num_fields: usize,
+    pub rhs: Option<ExprId>,
 }
 
 #[derive(Debug, Eq, PartialEq)]
