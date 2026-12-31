@@ -16,6 +16,30 @@ pub fn lookup(context: &[BinderType], index: usize) -> Option<BinderType> {
     })
 }
 
+pub fn apply(
+    function: &mut [BinderType],
+    argument: &[BinderType],
+    variable: Option<usize>,
+) -> Option<usize> {
+    let (domain, codomain) = function.split_last_mut()?;
+    if codomain.is_empty() || argument != [*domain] {
+        return None;
+    }
+    for (depth, component) in codomain.iter_mut().rev().enumerate() {
+        if let BinderType::Var(index) = component {
+            if *index == depth {
+                if *domain != BinderType::Prop {
+                    return None;
+                }
+                *index = variable?.checked_add(depth)?;
+            } else if *index > depth {
+                *index -= 1;
+            }
+        }
+    }
+    Some(codomain.len())
+}
+
 #[cfg(kani)]
 #[kani::proof]
 fn lookup_selection_and_lift() {
@@ -56,4 +80,62 @@ fn lookup_lifts_dependent_binder() {
     assert_eq!(lookup(&context, 4), None);
     assert_eq!(lookup(&context, usize::MAX), None);
     assert_eq!(lookup(&[Var(usize::MAX)], 0), None);
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(6)]
+fn application_and_substitution() {
+    use BinderType::{Prop, Var};
+    use std::convert::TryFrom;
+    let source: [BinderType; 5] = kani::any();
+    let argument: [BinderType; 2] = kani::any();
+    let length: usize = kani::any();
+    let arity: usize = kani::any();
+    kani::assume(length <= source.len() && arity <= argument.len());
+    let variable: Option<usize> = kani::any();
+    let mut function = source;
+    let result = apply(&mut function[..length], &argument[..arity], variable);
+    if length < 2 || arity != 1 || argument[0] != source[length - 1] {
+        kani::cover!(length == 2 && arity == 1 && argument[0] != source[1]);
+        assert_eq!(result, None);
+        return;
+    }
+    let mut substituted = false;
+    let mut lowered = false;
+    let mut preserved = false;
+    for position in 0..length - 1 {
+        let depth = length - 2 - position;
+        let expected = match source[position] {
+            Prop => Prop,
+            Var(index) if index < depth => {
+                preserved = true;
+                Var(index)
+            }
+            Var(index) if index > depth => {
+                lowered = true;
+                Var(index - 1)
+            }
+            Var(_) => {
+                let (Prop, Some(index)) = (argument[0], variable) else {
+                    assert_eq!(result, None);
+                    return;
+                };
+                let lifted = index as u128 + depth as u128;
+                let Ok(replacement) = usize::try_from(lifted) else {
+                    kani::cover!(true);
+                    assert_eq!(result, None);
+                    return;
+                };
+                substituted |= depth >= 2;
+                Var(replacement)
+            }
+        };
+        if result.is_some() {
+            assert_eq!(function[position], expected);
+        }
+    }
+    kani::cover!(substituted && lowered && preserved);
+    kani::cover!(matches!(argument[0], Var(_)) && lowered && variable.is_none());
+    assert_eq!(result, Some(length - 1));
 }

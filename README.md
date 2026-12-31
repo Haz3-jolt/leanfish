@@ -7,8 +7,9 @@ Build an independent proof checker for Lean 4 and compete in the [Lean Kernel Ar
 `leanfish` reads Lean NDJSON **3.2.0** from stdin. It checks independent
 theorems over propositions, including `theorem propId (P : Prop) (h : P) : P := h`.
 It supports `Prop`, proposition variables, dependent products with simple
-domains, annotated lambdas and bound proof variables. This is polymorphism
-over propositions, not universe polymorphism. It does not check Mathlib yet.
+domains, annotated lambdas, bound proof variables and dependent application
+to proposition variables or proofs. This is polymorphism over propositions,
+not universe polymorphism. It does not check Mathlib yet.
 
 From the repository root on x86-64 Linux, use Rust 1.100.0 with Cargo,
 rustfmt and Clippy, Bash and the default Cargo target directory:
@@ -29,9 +30,9 @@ suite against the supplied executable with its environment cleared and `PATH`
 empty. No Lean installation, solver or external verdict is used by the checker.
 See [fixture provenance](tests/fixtures/README.md) for optional regeneration.
 
-The first machine-checked result covers **only bounded context lookup and
-lifting**. For the separate proof check, with rustup and Cargo's bin directory
-on `PATH`:
+The machine-checked results cover **bounded context lookup, lifting, argument
+type comparison and codomain substitution**. For the separate proof check,
+with rustup, GNU `timeout` and Cargo's bin directory on `PATH`:
 
 ```sh
 cargo install kani-verifier --version 0.69.0 --locked
@@ -40,7 +41,7 @@ bash scripts/check-proof.sh
 ```
 
 See [the acceptance and proof boundary](docs/soundness.md) for the exact
-rules, assumptions, unsupported features and next dependent-application tests.
+rules, assumptions, unsupported features and release application tests.
 
 ## Engineering objective
 

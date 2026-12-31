@@ -2,7 +2,7 @@
 
 **Target, not a proved theorem:** exit 0 implies a completely decoded stream
 and a derivation for every declaration, in its actual context, with no imported
-axioms. The only machine-checked part so far is the bounded lookup lemma below.
+axioms. Only the bounded lookup and application lemmas below are machine-checked.
 The rest of this document describes the implementation and its test obligations.
 
 ## From bytes to declarations
@@ -31,7 +31,8 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    has just one inhabitant, predefined zero. Only `sort` at zero gives `Prop`.
 4. `Arena::push` (`src/term.rs`) assigns dense `ExprId`s from 0. `resolve`
    checks every child before insertion. Thus edges go strictly backward and
-   `Arena::get` uses IDs from the same append-only arena. `lam` and `forallE`
+   `Arena::get` uses IDs from the same append-only arena. An `app` object
+   requires exactly `fn` and `arg`, both earlier expression IDs. `lam` and `forallE`
    validate the binder's name and one of `default`, `implicit`, `strictImplicit`,
    `instImplicit` before discarding both. `bvar` stores a relative index, not
    a typing judgment. Even unused nodes must decode; open syntax need not be
@@ -60,20 +61,36 @@ a variable of type `Prop`. The empty context is well formed.
   precisely when lookup gives `Prop`. A product `∀ x : A, B` is a proposition
   when `A` is an admitted domain and `B` is a proposition after adding `A`
   (impredicative product formation). `Prop` itself is not a proposition.
-- **Introduction.** Only after formation succeeds, `check_proof` starts empty.
-  To check `fun x : A => t` against `∀ x : D, B`, both domains must check in
-  the old context and give equal `BinderType`s. Extend by that type and check
-  `t` against `B`. Equality is structural on these two domain forms, independent
-  of binder names or `ExprId`. Product bodies are compared under the same binder.
-- **Variable.** At an expected propositional `#j`, the proof `#i` succeeds
-  only if lookup yields exactly `Var(j)` after lifting. No other pair succeeds.
+- **Variable.** `infer` starts in the empty context after formation succeeds.
+  The type of `#i` is exactly the result of lifted lookup; absence is invalid.
+- **Introduction.** For `fun x : A => t`, check `A` in the old context,
+  extend by `A` and infer `t : B`. Restore the old context and return
+  `∀ x : A, B`. Both inferred and declared types are vectors in reverse
+  order: `[result, innermost domain, …, outermost domain]`. Each component
+  is relative to the binders outside it. A singleton has no function domain.
+- **Application.** Infer `f : ∀ x : A, B` and `a : A` in the same context.
+  `apply` in `src/context.rs` requires a nonempty codomain and compares the
+  entire argument type with `[A]` before substituting. Return `B[a/x]` by
+  truncating the updated vector to the length returned on success. For a
+  `Prop` domain the argument must be a proposition variable `#k`. For a
+  `Var(j)` domain it can be a proof expression: no type in this fragment
+  can mention that proof, but removing the binder still changes indices.
 
-Both traversals follow body edges iteratively. There is no judgment cache,
+At depth `d` under the removed binder (zero at the next domain), `Prop`
+and indices below `d` are unchanged. Indices above `d` decrease by one.
+An index equal to `d` denotes the removed variable: replace it with `k + d`
+to avoid capture. Fail if this needs a missing variable, a proof as a type,
+or an overflowing index. A failed substitution discards the whole inference.
+
+`check_theorem` requires structural equality of the two complete vectors,
+independent of names or `ExprId`. Both traversals are iterative; `infer`
+uses frames to return from lambda bodies and to visit both operands of an
+application in order. There is no judgment cache,
 conversion oracle, reduction or implicit axiom. For example expression 1 in
 the fixture denotes `P` in the inner annotation but `h` in the body. The type
 of `h` was stored as `Var(0)` and becomes `Var(1)` in the body.
 
-## Machine-checked obligation
+## Machine-checked obligations
 
 On x86-64 Linux with rustup, Rust 1.100.0, Cargo's bin directory on `PATH`,
 and network access for installation, run from the root:
@@ -85,12 +102,14 @@ bash scripts/check-proof.sh
 cargo test --locked lookup_lifts_dependent_binder
 ```
 
-The script checks the Kani version and invokes the standalone verifier on
-`src/context.rs` directly. `lookup_selection_and_lift` and the arbitrary
-input generator are enabled only under `cfg(kani)`. The harness calls the
-same `lookup` body used by the kernel, not a reimplementation. Kani 0.69.0
-uses CBMC 6.11.0 here. Check for one successfully verified harness, no failed
-checks and four satisfied cover properties. A failed assertion fails the script.
+The script checks the Kani version and runs the two harnesses sequentially
+on `src/context.rs` (4 GiB virtual memory per process, GNU `timeout` at 120 s
+per harness). Only the harnesses and arbitrary input generator need `cfg(kani)`;
+they call the production `lookup` and `apply` bodies. Kani 0.69.0 uses CBMC
+6.11.0 here. Check for zero failed checks and four satisfied cover properties
+**per harness**. A failed assertion fails the script.
+
+### `lookup_selection_and_lift`
 
 For **every** prefix length `0 ≤ n ≤ 8` of eight symbolic `BinderType`s and
 every 64-bit `usize` index `i`, with unrestricted `usize` payloads:
@@ -106,39 +125,63 @@ these lengths and also malformed entries. The covers witness the maximum
 index, `Prop`, overflow and a nontrivial successful lift at depth eight.
 Removing the lift failed both the symbolic assertion and the concrete
 regression (stored `Var(0)` instead of `Var(1)` immediately after introduction).
-The executable does **not** impose the proof's depth bound.
+
+### `application_and_substitution`
+
+For all function type lengths `0..=5`, argument type lengths `0..=2` and
+optional variable indices, including arbitrary `BinderType` entries and
+all 64-bit payloads, `apply` returns `None` for a missing domain or codomain,
+a non-singleton or mismatched argument type, or a substitution failure as
+defined above. Otherwise it returns the old length minus one, and every
+component of that prefix equals the specified substitution. The harness
+checks positions from the result outward, computing depth from position
+and checking the lifted sum in `u128`. It uses unwind bound 6. Covers
+witness mismatch, overflow, simultaneous lifting under at least two binders
+with lowering and preservation, and lowering for a non-variable proof.
+Neither harness's length bounds are imposed by the executable.
 
 ## Limits and trust
 
 The proof assumes valid Rust slices and enum representations and trusts Kani's
 Rust translation, its toolchain, CBMC and solver. It is not a proof about
-optimized machine code. Context construction, deeper contexts, decoding,
-the arena and its IDs, declaration handling, formation, introduction and the
-driver are tested, not verified. We rely on the stated rules matching Lean,
+optimized machine code. The application lemma assumes supplied type vectors
+and a supplied variable index; it does not establish that inference computes
+these correctly. Larger lengths, context construction, decoding, arena IDs,
+declaration handling, formation, inference frames, vector truncation and the
+final comparison are not verified. We rely on the stated rules matching Lean,
 Rust and its standard library, Serde/JSON, compilation, OS I/O, hardware and
 sufficient memory. No consistency, resource bound or full Lean result follows.
 
 Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, level definitions, universe parameters,
 mutual groups, product domains, axioms, definitions, opaque declarations,
-quotients, inductives, recursors, applications, constants, lets, projections,
+quotients, inductives, recursors, applications in types, products as terms,
+computed propositions as `Prop` arguments, constants, lets, projections,
 literals and expression metadata. Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the
 tables so far, including nested inductive declarations and recursor rules.
 `bad_references` mutates these fields independently. A decline does not imply
 that non-reference fields, group semantics or typing were validated. Unknown
 record shapes are malformed. There is no support
-yet for global dependencies, general universes, substitution, reduction or
+yet for global dependencies, general universes, general substitution, reduction or
 definitional equality.
 
-## Next rule: dependent application
+## Release stdin: dependent application
 
-Add a checked function type for `f`, require it to be `∀ x : A, B`, check
-`a : A` **before** deriving `f a : B[a/x]`. Prove substitution shifts free
-indices of the argument under intervening binders and lowers references past
-the removed binder. Exercise actual `app` nodes (not pre-reduced proofs):
+Run from the repository root. The test constructs NDJSON with actual `app`
+nodes, not pre-reduced proofs, and checks the exit codes and diagnostics:
+
+```sh
+cargo build --release --locked
+LEANFISH_TEST_BIN="${CARGO_TARGET_DIR:-target}/release/leanfish" \
+  cargo test --locked --test cli dependent_application -- --exact
+```
 
 - Under `P : Prop, p : P`, `(fun (X : Prop) (x : X) => x) P p : P` → exit 0.
-- Under distinct `P Q : Prop, q : Q`, use `P q` with the same function → exit 1.
+- Under distinct `P Q : Prop, q : Q`, apply the same function to `P` then `q`
+  with expected result `P` → exit 1 (argument mismatch).
 - Under `R : Prop`, `(fun (X : Prop) (Y : Prop) (x : X) => x) R` must check
   against `∀ Y : Prop, R → R` (exit 0), **not** `∀ Y : Prop, Y → Y` (exit 1).
+
+AC-1: Accept identity application and correctly shifted nested binders;
+reject a mismatched argument and a captured codomain. Test: `dependent_application` in `tests/cli.rs`
