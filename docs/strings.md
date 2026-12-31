@@ -31,8 +31,9 @@ safe** `String` and `ByteArray` identities in the current declaration prefix,
 with the distinguished prelude definitions, not just well-formed references
 or declarations with those names. Before using the UTF-8 payload as a
 projection result, also check the projection's identity, type and semantics
-against that same prelude. Base `f95da56cb891` checks prior references and
-one-field structures but does not establish these identities. `checked_definitions_do_not_authorize_literals`
+against that same prelude. Base `dfda29fef86c` checks prior references,
+one-field structures and a direct recursive schema but does not establish
+these identities. `checked_definitions_do_not_authorize_literals`
 checks that defining either name as `Prop : Type` succeeds and that the
 corresponding literal still declines.
 
@@ -59,17 +60,20 @@ on Latin-1, composed versus decomposed text and a byte array used as text.
 Lean 4.38.0-rc1 accepts `ForgedStrings.lean` in a `prelude` module: unsafe
 aliases of `False` under the two literal type names allow literal proofs of
 `False`. `--export-unsafe` and explicit roots retain the aliases. This is
-why Lean acceptance is not authorization. On this base the complete valid
+why source acceptance is not authorization. `leanchecker-paranoid --from-export`
+accepts the valid stream but rejects the forged proof of `impossible` with
+unknown constant `String`. On this base the complete valid
 and forged streams both decline at `inductive` (records 60 and 17 respectively),
 before the literal. The isolated tests exercise the gate directly.
 
 ## Frozen comparison
 
-Local locked release stdin replay against `f95da56cb891` on the `cb9adefe`
-public archive: identical outcomes, 32/258 valid accepted, 42/235 invalid
-rejected (21 invalid, 21 malformed), 419 declines, no wrong answers, losses
-or errors. The additional acceptance of `066_PBox` relative to `84dddcb3d36e`
-comes from the base's structure rule. **No fully checked string gain.**
+Local locked release stdin replay against `dfda29fef86c` on the `cb9adefe`
+public archive: identical outcomes, 33/258 valid accepted, 44/235 invalid
+rejected (21 invalid, 23 malformed), 416 declines, no wrong answers, losses
+or errors. Relative to `3a3e0e6572e0`, the base restores acceptance of
+`044_natDef` and rejects `116_reflOccLeft` and `117_reflOccInIndex` for
+inconsistent recursor parameters. **No fully checked string gain.**
 The three renovation streams stop at `inductive` on record 60 (structure
 shape); `bad-prelude/unsafe-string-false` stops on record 19 (group size).
 With each literal isolated after identity:

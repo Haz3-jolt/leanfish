@@ -7,9 +7,8 @@ lookup, application, parameter pairing, level and prefix lemmas below,
 the [definition lemmas](definitions.md), [scoped product steps](products.md),
 the [inductive telescope lemma](inductives.md) and selected
 [structure rules](structures.md) are machine-checked.
-Separate bounded proofs cover [recursive fields](recursive.md) in the
-standalone example and [function eta](eta.md) in the test/Kani-only module.
-Neither extends release acceptance.
+Separate bounded proofs cover [recursive fields and operands](recursive.md)
+in production and [function eta](eta.md) in the test/Kani-only module.
 The rest of this document describes the implementation and its test obligations.
 
 ## From bytes to declarations
@@ -55,8 +54,9 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    `check_export` rejects repeated canonical names across all kinds. It adds
    a theorem or definition signature to the shared environment **only after**
    `check_declaration` succeeds. A 3.2.0 inductive must independently pass
-   structural validation and the [one-field schema](structures.md) before
-   `CheckedGroup::publish` preflights and inserts all three signatures. Metadata,
+   structural validation and either the [one-field schema](structures.md) or
+   the [direct recursion schema](recursive.md) before `CheckedGroup::publish`
+   preflights and inserts the family, all constructors and the recursor. Metadata,
    names and expressions never count as declarations. Success requires clean
    EOF and a nonempty declaration set. Any error propagates immediately;
    there is no second route to exit 0. Tests include multiple theorems, an
@@ -108,9 +108,9 @@ checks table references even in unused syntax. The 3.1.0 profile declines
 constants after these checks. In 3.2.0, declaration order is checked
 at **use**: allocating syntax does not introduce a declaration. In `infer`,
 the current declaration and all later ones are absent from the environment.
-Only checked theorem, safe definition and complete structure signatures are
-available, never an axiom, opaque declaration or a provisional member.
-The table stores no bodies. A checked recursor additionally carries a derived
+Only signatures of checked theorems, safe definitions and complete inductive
+groups are available, never an axiom, opaque declaration or a provisional member.
+The table stores no bodies. Only a structure recursor carries a derived
 descriptor for [restricted elimination](structures.md#publication-and-downstream-use)
 in a definition body. There is no unfolding path.
 
@@ -311,12 +311,13 @@ LEAN-50 AC-1: With a read-only default rustup home, setup and proofs use
 Test: `bash scripts/test-kani-setup.sh`
 
 `scripts/check-proof.sh` checks the Kani version and runs harnesses sequentially with
-`kani` on inductive arity, context, level atoms, universe bindings and the recursive-field
-example, and with `cargo kani` on the library (4 GiB virtual memory per
+`kani` on inductive arity, context, level atoms, universe bindings, the structure
+schema and recursive fields, and with `cargo kani` on the library (4 GiB virtual memory per
 process, GNU `timeout` at 120 s per harness).
 The [eta harnesses](eta.md) exercise a test/Kani-only module; the recursive
 field checks (`only_uniform_direct_fields`, `recursive_calls_in_field_order`)
-exercise `examples/recursive/field.rs`, not release dispatch.
+exercise `src/export/recursive/field.rs`; `direct_call_operand` exercises
+the production matcher for a recursive argument.
 Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
 failed checks and four satisfied covers for lookup and each prefix harness,
 five for application, three each for `guarded_level_rules`,
@@ -326,7 +327,8 @@ The five [scoped product harnesses](products.md) have fifteen covers in total.
 The two [string and byte literal harnesses](strings.md) have seven covers.
 The three [structure harnesses](structures.md) have six covers.
 The two eta harnesses have seven covers and the two recursive-field
-harnesses have three. The two [export profile harnesses](export31.md) have five.
+harnesses have three. The operand harness has three more.
+The two [export profile harnesses](export31.md) have five.
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
@@ -426,10 +428,10 @@ sufficient memory. No consistency, resource bound or full Lean result follows.
 Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
 mutual groups, axioms, unsafe or partial definitions, opaque declarations,
-quotients, inductives and recursors outside the one-field fragment, type aliases,
-lets, projections, literals and expression metadata. [String and byte literals](strings.md)
-have separate payload checks but no authorized prelude in this fragment.
-Outside the scoped product fragment the
+quotients, inductives and recursors outside the two schemas, recursive reduction,
+type aliases, lets, projections, literals and expression metadata.
+[String and byte literals](strings.md) have separate payload checks but no
+authorized prelude in this fragment. Outside the scoped product fragment the
 checker also declines applications in types, general products as theorem terms and
 computed types as `Sort` arguments. Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the
