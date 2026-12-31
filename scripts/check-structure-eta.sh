@@ -50,6 +50,6 @@ cases=(good/tutorial/111_structEta.ndjson bad/tutorial/112_indexedStructEta.ndjs
        bad/bugs/eta-ctor-alias.ndjson good/renovation/136_etaCtor.ndjson)
 tar -xzf "$archive" -C "$work" "${cases[@]}"
 compare "${cases[0]}" 0 'structure shape' 64
-compare "${cases[1]}" 1 'structure shape' 52
+compare "${cases[1]}" 1 'structure shape' 83
 compare "${cases[2]}" 1 'structure shape' 57
-compare "${cases[3]}" 0 'structure shape' 24
+compare "${cases[3]}" 0 'structure shape' 78

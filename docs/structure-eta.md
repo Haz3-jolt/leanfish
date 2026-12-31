@@ -1,8 +1,9 @@
 # Constructor eta: isolated conversion step
 
 `src/kernel/structure_eta.rs` is compiled only for tests and Kani. Base
-`26a35317856e` checks [one-field structures](structures.md) and validates
-projection payloads, but `term::Expr` cannot represent projections. The
+`b24bf52a696d` checks [one-field structures](structures.md) and
+[singletons](singletons.md) and validates projection payloads, but
+`term::Expr` cannot represent projections. The
 projection routine in `src/export/projection.rs` is also test/Kani-only.
 Neither decoder dispatch nor release acceptance changes here.
 
@@ -61,6 +62,12 @@ field (no), and `IndexedParcel.mk (unpack x) = x` (no). The alias comparison
 also terminates without eta success. These are corresponding typed examples,
 not end-to-end checking of Lean exports by the isolated step.
 
+`structure_eta_release_boundary` uses the checked `Token.rec` type from
+`singletons.ndjson`. Given `motive : Token → Sort u`, `minor : motive Token.mint`
+and `t : Token`, the result must have type `motive t`. Pinned Lean accepts
+returning `minor` by singleton eta and rejects returning `t`. Both exports
+decline in release at `constant in scoped product`, before conversion.
+
 Local results from `leanchecker --from-export` (4.38.0-rc1) and locked release
 stdin, with a 30-second timeout per run. Every decline is exit 2 before
 eta comparison. Record numbers are one-based, from
@@ -70,13 +77,13 @@ eta comparison. Record numbers are one-based, from
 | --- | --- | --- |
 | Generated `rebuild` | accept | `proj` (96), expression after `Parcel` (43) and `Eq` (91) |
 | `good/tutorial/111_structEta.ndjson` | accept | `Prod` (64), structure shape |
-| `bad/tutorial/112_indexedStructEta.ndjson` | type mismatch | `True` (52), structure shape after `Bool` (35) |
+| `bad/tutorial/112_indexedStructEta.ndjson` | type mismatch | `IndexedSingleton` (83), structure shape after `Bool` (35) and `True` (52) |
 | `bad/bugs/eta-ctor-alias.ndjson` | type mismatch | `Box` (57), structure shape after `Bool` (35) |
-| `good/renovation/136_etaCtor.ndjson` | accept | `True` (24), structure shape |
+| `good/renovation/136_etaCtor.ndjson` | accept | `CtorEtaT` (78), structure shape after `True` (24) and `Bool` (52) |
 
 Local `python3 scripts/check-arena.py "$archive" "$base" "$head"` against
-`26a35317856e` preserved all 493 public outcomes: 43 accepted, 57 rejected,
-393 unsupported. No wrong or lost decisions, errors, earlier-blocker movement,
+`b24bf52a696d` preserved all 493 public outcomes: 53 accepted, 68 rejected,
+372 unsupported. No wrong or lost decisions, errors, earlier-blocker movement,
 new fully checked exports or new checked declarations. This is **not** an
 independent integrated replay. Require fresh paired public and full Mathlib
 results against the current base on the published head, CI and independent
