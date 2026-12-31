@@ -32,6 +32,8 @@ def WrongMotive := (motive : Switch → Sort (u + 1)) →
 def LargeChoice := (motive : ChoiceProof → Type) →
   motive ChoiceProof.left → motive ChoiceProof.right → (t : ChoiceProof) → motive t
 
+noncomputable section
+
 example : EmptySignature.{u} := @VoidToken.rec.{u}
 example : SwitchSignature.{u} := @Switch.rec.{u}
 

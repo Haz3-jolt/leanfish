@@ -17,13 +17,21 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked
       - run: cargo build --release --locked
-      - name: Check enumeration decisions and release boundary
+      - name: Replay enumeration fixtures and release declines
+        run: bash scripts/check-enumerations.sh --fixtures
+      - name: Require pinned Lean enumeration differential
         run: |
-          if command -v lean && command -v leanexport; then
-            bash scripts/check-enumerations.sh
-          else
-            bash scripts/check-enumerations.sh --fixtures
-          fi
+          scratch=$(mktemp -d)
+          trap 'rm -rf "$scratch"' EXIT
+          export ELAN_HOME="$scratch/elan"
+          (
+            cd "$scratch"
+            apt download elan
+            dpkg-deb -x elan_*.deb .
+            usr/bin/elan toolchain install leanprover/lean4:v4.38.0-rc1
+          )
+          export PATH="$ELAN_HOME/toolchains/leanprover--lean4---v4.38.0-rc1/bin:$PATH"
+          bash scripts/check-enumerations.sh
       - run: bash scripts/check-release.sh target/release/leanfish
       - run: bash scripts/test-release-paths.sh
       - run: cargo install kani-verifier --version 0.69.0 --locked

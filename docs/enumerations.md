@@ -1,6 +1,6 @@
 # Empty types and enumerations: isolated prerequisite
 
-**No release authorization.** On the `ac488a4` refresh of `e795b0b`, `const`
+**No release authorization.** On the `131f843` refresh of `ed0932c5`, `const`
 still declines before the first inductive in these examples. After validating
 the last rule, `src/export/inductive/enumeration.rs` returns borrowed declaration
 records in family, constructor-tag, recursor order. These are test-only inputs
@@ -88,13 +88,21 @@ Run the isolated Rust check and the locked release on each resulting stream.
 | `LargeChoice` | `ChoiceProof.rec` type mismatch | incorrect motive or minor |
 | `selectedOn` used to claim `off` | equation type mismatch | incorrect branch |
 
-**Pinned differential pending.** R-205 has neither `lean` nor `leanexport`;
-P-771 prohibits reprovisioning. `bash scripts/check-enumerations.sh --fixtures`
-passed locally on `Hollow`, `Truce`, the synthetic `Switch` and the five
-analogous mutations. All eight release probes declined with exit 2 and
-`unsupported: expression`, **not** a matching semantic decision. CI runs
-the strict differential when both tools are present, otherwise only this
-explicit fixture replay. The replay cannot establish Lean's outcomes.
+**Required pinned differential passed in R-324.** `bash scripts/check-enumerations.sh`
+ran with Lean 4.38.0-rc1 (`4b0b4e960f459d46bcc702df65fcda065cba602f`)
+and lean4export 3.2.0. The positive recursor examples use `noncomputable
+section` so Lean checks their types without trying to generate executable
+code for the recursors. The isolated checker accepted the four generated
+groups and both signature ascriptions. All five Lean type mismatches matched
+the isolated rejections in the table. These compare source judgments with
+export mutations, not Lean importing a forged recursor.
+
+CI runs this differential unconditionally with the pinned tools in a scratch
+directory. The separate `bash scripts/check-enumerations.sh --fixtures` replay
+passed on `Hollow`, `Truce`, the synthetic `Switch` and five mutations. It
+cannot substitute for the differential. The locked release declined all 11
+differential streams and all eight fixture probes with exit 2 and
+`unsupported: expression`, **not** matching semantic decisions.
 
 ## Public replay
 
@@ -106,6 +114,7 @@ cargo build --locked --release
 head="${CARGO_TARGET_DIR:-target}/release/leanfish"
 for file in target/arena/{good/tutorial/{03[678],06[234]},bad/tutorial/073}_*.ndjson; do
     echo "$file"
+    leanchecker-paranoid --from-export "$file" || echo "Lean: $?"
     "$head" <"$file" || echo "release: $?"
     cargo test --locked --lib inspect_enumerations -- --ignored --nocapture <"$file"
 done
@@ -118,36 +127,41 @@ done
 | 038, 064 | `const` (7) | same, then `TwoBool` has fields and declines |
 | 073 | `const` (9) | empty proposition passes, LEAN-11 rejects the next recursor counts |
 
-All seven raw exports exit 2 with **zero verified declarations**.
+On these same raw exports, pinned `leanchecker-paranoid` accepted all six
+valid streams and rejected 073 at `bogusRecursorFalse`: `BogusRecursor.rec`
+expected one universe argument but got none. The isolated structural check
+stops earlier. All seven release runs exited 2 with **zero verified declarations**.
 
-Local locked release pair, `e795b0b76a86` versus R-205 on `ac488a4bd19b`,
+Local locked release pair, `ed0932c51d12` versus R-324 on `131f843`,
 cb9adefe (493 public streams, nine large valid cases omitted):
 
 - Both accept 28/258 valid and reject 19/235 invalid (15 invalid, four
   malformed). Both decline 446. No gains, losses, wrong decisions or errors.
-  This restores the 39 decisions missing from the stale `91beddff` comparison
-  in P-739; it does not add any checked enumeration decisions.
-- First declines: 433 `const`, three `letE`, six product binder domains,
+  No new checked enumeration decisions.
+- First declines: 436 expressions, six product binder domains,
   two format versions, one axiom and one universe-parameter limit.
 - Replaying each preceding definition/theorem prefix through its own EOF on
   both binaries verified 58 declaration occurrences on each: 28 in accepted
   streams, 29 before expression declines and one before a duplicate-name
   rejection. These are not counts of parsed records or additional verdicts.
-- No full Mathlib input was mounted. Neither independent integrated results
-  nor CI or review on the eventual provider-integrated head are claimed.
+- No full Mathlib input was mounted. The independent P-1312 comparison of
+  `ed0932c51d12` and `d51e6c3ed37d` had the same public totals and both
+  declined full Mathlib at an expression. Neither pair tests integration.
 
 ## Integration gate
 
 The refresh includes main but not LEAN-12's `Expr::Const` or LEAN-15's
-builder. The visible `3e86fde176ba` provider uses `[Signature; 3]`, not the
-`n+2` signatures required here. P-771 defers provider changes to that owner.
+builder. The locally visible `b345e3520e86` provider uses `[Signature; 3]`,
+not the `n+2` signatures required here. P-1422 reports that even the provider
+refresh `7c7415035200` awaits the landed constants environment. P-1431 keeps
+provider edits with the owner; P-1430 requests the shared interface and SHA.
 Replace fixture lookups with the shared arena, retain flags in production,
 and feed only a successful batch to the shared `CheckedGroup` builder.
 Preflight all names before one atomic publication, including a collision on
 the last name. Do not add a second environment or enable application reduction
 without a checked major and the corresponding kernel proof.
 
-Have the independent runner set `base` and `head` to the paired locked binaries,
+After integration, have the independent runner set `base` and `head` to the paired locked binaries,
 `archive` as above and `mathlib` to the full valid export. Report the SHAs,
 verified declarations and first stops separately from stream verdicts. Retain
 CI and independent review even with unchanged decisions.

@@ -77,8 +77,9 @@ def diagnostics():
 def export(name):
     data = subprocess.check_output(["leanexport", "Enumerations", "--", name])
     records = [json.loads(line) for line in data.splitlines()]
-    if records[0]["meta"]["lean"]["githash"] != PIN:
-        raise SystemExit("unexpected Lean revision")
+    meta = records[0]["meta"]
+    if meta["lean"]["githash"] != PIN or meta["exporter"] != {"name": "lean4export", "version": "3.2.0"}:
+        raise SystemExit(f"unexpected Lean export toolchain: {meta}")
     return records
 
 
@@ -103,8 +104,9 @@ def compare(binary):
     if not shutil.which("lean") or not shutil.which("leanexport"):
         raise SystemExit("pinned differential requires Lean 4.38.0-rc1 and leanexport on PATH")
     version = subprocess.check_output(["lean", "--version"], text=True)
-    if "4.38.0-rc1" not in version or PIN[:12] not in version:
+    if "4.38.0-rc1" not in version or PIN not in version:
         raise SystemExit(f"unexpected Lean: {version}")
+    print(version.strip())
     subprocess.run(["lean", "-R", FIXTURES, "-o", Path(os.environ["LEAN_PATH"]) / "Enumerations.olean",
                     FIXTURES / "Enumerations.lean"], check=True)
     diagnostics()
@@ -118,6 +120,7 @@ def compare(binary):
         candidate = records.pop()["def"]
         expected = CASES[name][1] if name in CASES else OK
         check(binary, name, signature(records, candidate), expected)
+    print("Pinned Lean differential passed for isolated groups; release declined every stream")
 
 
 def replay(binary):
