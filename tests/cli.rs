@@ -10,6 +10,8 @@ mod inductives;
 mod products;
 #[path = "cli/projections.rs"]
 mod projections;
+#[path = "cli/recursive.rs"]
+mod recursive;
 #[path = "cli/v31.rs"]
 mod v31;
 #[path = "cli/wide.rs"]
