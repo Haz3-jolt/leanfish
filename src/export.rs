@@ -196,6 +196,18 @@ struct InductiveType {
     num_indices: u32,
     num_nested: u32,
     has_large_elim: bool,
+    #[cfg(test)]
+    is_unsafe: Option<bool>,
+    #[cfg(test)]
+    is_rec: Option<bool>,
+    #[cfg(test)]
+    is_k: Option<bool>,
+    #[cfg(test)]
+    has_eta: Option<bool>,
+    #[cfg(test)]
+    has_projections: Option<bool>,
+    #[cfg(test)]
+    is_impredicative: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -207,6 +219,8 @@ struct Constructor {
     cidx: u32,
     num_params: u32,
     num_fields: u32,
+    #[cfg(test)]
+    is_unsafe: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -220,6 +234,10 @@ struct Recursor {
     num_indices: u32,
     num_motives: u32,
     num_minors: u32,
+    #[cfg(test)]
+    is_unsafe: Option<bool>,
+    #[cfg(test)]
+    k: Option<bool>,
 }
 
 #[derive(Deserialize)]

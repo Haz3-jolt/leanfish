@@ -6,6 +6,8 @@ use std::collections::{HashMap, HashSet};
 use std::io::BufRead;
 
 mod arity;
+#[cfg(test)]
+mod enumeration;
 
 fn check_arity(arena: &Arena, ty: u32, expected: u64) -> Result<(), CheckError> {
     let (actual, end) = arity::telescope(arena.resolve(ty)?, |id| match arena.get(id) {
