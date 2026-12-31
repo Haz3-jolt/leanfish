@@ -102,9 +102,9 @@ Kani 0.69.0 checks the functions used by the probe in
 The direct classifier also has its own bounded proof. These are not proofs
 of decoding, extracting heads/uses, instantiation, walking all constructors,
 the full prior checker, or positivity in general. The proofs assume faithful
-translation to the bounded representations. R-411's local Kani gate passed
-all 19 harnesses (58/58 covers), including the five [product harnesses](products.md)
-and both nested harnesses.
+translation to the bounded representations. R-461's local Kani gate passed
+all 20 harnesses (60/60 covers), including `wide_parameter_rules`, the five
+[product harnesses](products.md) and both nested harnesses.
 
 ## Frozen replay
 
@@ -128,6 +128,17 @@ ARCHIVE=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
 cargo build --release --locked --bin leanfish --example nested
 release="${CARGO_TARGET_DIR:-target}/release"
 HEAD_BIN="$release/leanfish"
+bash scripts/check-wide.sh "$ARCHIVE"
+for name in good/perf/level-max-imax good/tutorial/029_defEqLambda \
+            bad/bugs/open-term-cache-context; do
+    file="$base/${name##*/}.ndjson"
+    tar -xOf "$ARCHIVE" "$name.ndjson" >"$file"
+    expected=0; if [[ $name == bad/* ]]; then expected=1; fi
+    status=0; leanchecker --from-export "$file" || status=$?; test "$status" = "$expected"
+    for binary in "$BASE_BIN" "$HEAD_BIN"; do
+        status=0; "$binary" <"$file" || status=$?; test "$status" = "$expected"
+    done
+done
 for name in bugs/nested-in-nonuniform bugs/nested-negative \
             bugs/nested-in-prop-container other/nested-container-universe; do
     file="target/${name#*/}.ndjson"
@@ -150,38 +161,41 @@ expression` (2) on the first `const`, **before** nested validation.
 | `nested-in-prop-container` | mutual universe mismatch | 4 | declines `Sort u` parameter |
 | `nested-container-universe` | mutual universe mismatch | 4 | container universe mismatch |
 
-## Integration report (R-411)
+## Integration report (R-461)
 
-Independent report P-1935 compared main `2181d3ce907755be703bd73575eca2a02f6b0d29`
-with `1f7feba9f2e9e6ab8bd63aa5cb46e7e1108e325e`, which lacked that main
-commit. Correct decisions fell from 49 to 47. Full Mathlib declined at
-expression handling on both sides; nine other large valid cases were omitted.
+Independent report P-2281 compared main `74fd6f0b068da805deb7e387ddc551c0035cd406`
+with `3cce579524a8bee0f85480fdb58c6301174d49d4` (merge base `2181d3ce`).
+The two product decisions lost in P-1935 were back, but correct decisions
+fell from 50 to 49 against the newer main. Full Mathlib declined at expression
+handling on both sides; nine other large valid cases were omitted.
 
 Local replay compared that same main with provider merge
-`41ed7408d71bec47eccf6778b92a10b3e6202466`. The ancestry check excludes
-the old head and passes on the merge. On both lost cases the old binary
-stopped at `unsupported: product as a binder domain`. Main and the merge
-retry that check with `product::check` and agree with Lean:
+`6190c2128f250cf9a49356d197e694d3a8525423`. The ancestry check fails on
+the old head and passes on the merge. `src`, `Cargo.toml` and `Cargo.lock`
+match main. The old binary declined the 100-parameter `level-max-imax` at
+`unsupported: too many universe parameters` (64-slot limit). With LEAN-29's
+128-slot masks, main and the merge agree with Lean on all three cases:
 
 | Input | Lean | Main and merge |
 | --- | --- | --- |
+| `perf/level-max-imax` | accepts | accepts |
 | `bugs/open-term-cache-context` | application type mismatch at `f y` | `invalid: product type mismatch` |
 | `tutorial/029_defEqLambda` | accepts | accepts |
 
-The other four former domain declines still decline: tutorials 030–032 at
-expression handling and 106 at product conversion. These are product changes
-relative to the old head, **not nested gains**.
+Lean and the merged release also reject the first `imax` → `max` mutation
+of `level-max-imax` with a definition type mismatch. Restoring the original
+decision is a baseline correction, **not a nested gain**.
 
 All 493 public inputs had identical exit codes and diagnostics on main and
-the merge: 29/258 valid accepted, 20/235 invalid rejected (16 invalid,
-4 malformed), 444 declined, zero wrong or lost decisions, crashes, timeouts
-or other execution errors. The 29 accepted streams contained 29 checked
+the merge: 30/258 valid accepted, 20/235 invalid rejected (16 invalid,
+4 malformed), 443 declined, zero wrong or lost decisions, crashes, timeouts
+or other execution errors. The 30 accepted streams contained 30 checked
 definitions on each side, excluding prefixes of incomplete streams.
 **Zero additional fully checked declarations or completed inputs.**
 
-This local run did not include Mathlib. Per P-2118, AC-13/15 remain on hold
+This local run did not include Mathlib. Per P-2497, AC-13/15 remain on hold
 for independent cb9adefe and full Mathlib reports on the **published C-39
 snapshot**, not the provider merge. Record both SHAs, per-input changes,
 omissions and checked counts; require zero wrong or lost decisions or errors,
-passing CI including both proof sets, and independent review. If main moves,
+passing CI including all three proof sets, and independent review. If main moves,
 refresh through the provider and repeat the comparison.
