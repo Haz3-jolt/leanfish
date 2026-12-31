@@ -7,6 +7,9 @@ the [definition lemmas](definitions.md) and the [inductive telescope
 lemma](inductives.md) are machine-checked.
 The rest of this document describes the implementation and its test obligations.
 
+The [structure eta step](structure-eta.md) is a bounded, isolated prerequisite.
+It is not compiled into the release checker and grants no acceptance.
+
 ## From bytes to declarations
 
 The input profile is a subset of the Lean Language Reference, §28.1, *Lean
