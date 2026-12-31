@@ -55,8 +55,8 @@ The frozen streams are unmodified.
 
 | Stdin | Lean kernel | Local release |
 | --- | --- | --- |
-| `etaPlain`, `etaDependent`, `etaOuter` | 0 | 2, product domain |
-| `etaCaptured` mutation | 1, type mismatch | 2, product domain |
+| `etaPlain`, `etaDependent`, `etaOuter` | 0 | 2, product requires conversion |
+| `etaCaptured` mutation | 1, type mismatch | 2, product requires conversion |
 | 113, 114 | 0 | 2, expression (`const` for `Eq`) |
 | 115 | 1, type mismatch | 2, expression (`const` for `Eq`) |
 
