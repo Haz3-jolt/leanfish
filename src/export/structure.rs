@@ -7,6 +7,7 @@ use std::io::BufRead;
 use std::iter::once;
 
 mod schema;
+mod singleton;
 use schema::{Node, Schema};
 
 #[derive(Debug, Eq, PartialEq)]
@@ -59,6 +60,9 @@ impl Inductive {
         };
         if owner.num_params == 2 && owner.num_indices == 1 {
             return owner.check_indexed(ctor, rec, decoder, arena);
+        }
+        if owner.num_params == 0 && owner.num_indices == 0 && ctor.num_fields == 0 {
+            return singleton::check(owner, ctor, rec, decoder, arena);
         }
         if owner.num_params != 1 || owner.num_indices != 0 || ctor.num_fields != 1 {
             return Err(Unsupported("structure shape"));
