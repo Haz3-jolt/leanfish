@@ -1,12 +1,19 @@
 set -euo pipefail
 binary=${1:?usage: bash scripts/check-beta.sh CHECKER ARCHIVE}
 archive=${2:?expected cb9adefe archive}
+checker=$(realpath "$(command -v leanchecker-paranoid)")
+revision=$("${checker%/*}/lean" --githash)
+if [[ $revision != 4b0b4e960f459d46bcc702df65fcda065cba602f ]]; then
+    echo "Expected Lean v4.38.0-rc1, found revision $revision" >&2
+    exit 1
+fi
+printf 'Lean v4.38.0-rc1 (%s)\n' "$revision"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 compare() {
     local file=$1 expected=$2 lean=0 fish=0
-    leanchecker-paranoid --from-export "$file" >"$work/lean" 2>&1 || lean=$?
+    "$checker" --from-export "$file" >"$work/lean" 2>&1 || lean=$?
     "$binary" <"$file" 2>"$work/fish" || fish=$?
     printf '%s: Lean %s, leanfish %s\n' "${file##*/}" "$lean" "$fish"
     [[ $lean == "$expected" ]]
