@@ -58,6 +58,31 @@ fn constant_application_has_no_beta_body() {
 }
 
 #[test]
+fn structure_minor_checks_computed_annotation() {
+    let (prefix, _) = include_str!("../fixtures/structures.ndjson")
+        .split_once(r#"{"def"#)
+        .unwrap();
+    let mut unpack = definitions::definition(20, 57, 75);
+    unpack["def"]["levelParams"] = json!([2]);
+    for (argument, category, reason) in [(4, "", ""), (2, "invalid", "argument type mismatch")] {
+        let stream = append(
+            prefix,
+            &[
+                binder(69, "lam", 0, 2),
+                app(70, 69, argument),
+                binder(71, "lam", 70, 2),
+                app(72, 61, 71),
+                app(73, 72, 65),
+                binder(74, "lam", 2, 73),
+                binder(75, "lam", 0, 74),
+                unpack.clone(),
+            ],
+        );
+        assert!(verdict(&stream, category).contains(reason));
+    }
+}
+
+#[test]
 fn unused_neutral_proof_needs_only_its_type() {
     for (argument, category) in [(1, ""), (2, "invalid")] {
         let stream = append(

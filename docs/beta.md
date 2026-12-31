@@ -52,7 +52,7 @@ hypothesis. Changing both hypothesis annotations from `P` to `Q` would pass
 if substitution captured the first argument. Put the [pinned Lean
 v4.38.0-rc1](../tests/fixtures/README.md) toolchain's `bin` on `PATH`.
 The replay checks the revision of `lean` beside `leanchecker-paranoid`.
-Set `BASE` to a locked release executable from `7a013c839447`.
+Set `BASE` to a locked release executable from `f95da56cb891`.
 
 ```sh
 cargo build --release --locked
@@ -62,7 +62,7 @@ bash scripts/check-beta.sh "$HEAD_BIN" "$ARCHIVE"
 python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD_BIN"
 ```
 
-R-630 replayed the merge of `c09ca9106b91` and `7a013c839447` against
+R-691 replayed the merge of `c723ed845392` and `f95da56cb891` against
 Lean `4b0b4e960f45`.
 Exit 0 accepts, 1 rejects and 2 declines.
 
@@ -70,6 +70,8 @@ Exit 0 accepts, 1 rejects and 2 declines.
 | --- | ---: | ---: | ---: | --- |
 | Isolated `beta.ndjson` | 0 | 2 | 0 | Checked proof of `P` |
 | Capture mutation | 1 | 2 | 1 | Proof of `Q` does not prove `P` |
+| Computed `unpack` branch annotation | 0 | 2 | 0 | Checked branch and payload |
+| Value instead of type in annotation | 1 | 2 | 1 | Argument type mismatch |
 | `006_betaReduction` | 0 | 2 | 2 | Definition result `ie=10` |
 | `007_betaReduction2` | 0 | 2 | 2 | Definition result `ie=10` |
 | `008_forallSortWhnf` | 0 | 2 | 2 | Product domain `ie=11` |
@@ -77,17 +79,20 @@ Exit 0 accepts, 1 rejects and 2 declines.
 
 Both builds check the tutorial prefixes up to the last declaration, then
 decline `application in a type`. The applications require unfolding checked
-constants; 006–007 also use a product argument. The two isolated decisions
-are **not Arena gains**. In the additional CLI pairs, Lean and the merge
+constants; 006–007 also use a product argument. The isolated decisions
+are **not Arena gains**. `structure_minor_checks_computed_annotation` changes
+the branch domain of `unpack` to `(fun X : Type u => X) α` or substitutes
+`value : α` for `α`. The recursor checks both operand types but supplies no
+body for beta reduction. In earlier CLI pairs (R-630), Lean and the merge
 agree on arrow capture and unused neutral proof arguments (0/1 each). A
 constant applied in a goal requires unfolding (Lean 0, merge 2); both reject
 its ill-typed operand mutation.
 
-The local cb9adefe pair had 31/258 valid accepts, 42/235 invalid rejections
-(21 malformed, 21 invalid) and 420 declines on each build. All 493 outcomes
-matched: zero gains, losses, wrong decisions or errors. Inductive semantics
-blocked 400 cases. This sample excludes nine large valid cases and full
-Mathlib. Per P-3651, retain HOLD for independent paired cb9adefe and full
+The local cb9adefe pair had 32/258 valid accepts, 42/235 invalid rejections
+(21 malformed, 21 invalid) and 419 declines on each build. All 493 outcomes
+matched: zero gains, losses, wrong decisions or errors. Both builds and Lean
+accept `renovation/066_PBox`. This sample excludes nine large valid cases and full
+Mathlib. Per P-4168, retain HOLD for independent paired cb9adefe and full
 Mathlib measurements, CI and independent review on the published revision.
 
 AC-1: Check capture, typed unused operands, scope, computed annotations,
