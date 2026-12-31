@@ -34,6 +34,4 @@ jobs:
           bash scripts/check-enumerations.sh
       - run: bash scripts/check-release.sh target/release/leanfish
       - run: bash scripts/test-release-paths.sh
-      - run: cargo install kani-verifier --version 0.69.0 --locked
-      - run: kani setup
-      - run: bash scripts/check-proof.sh
+      - run: bash scripts/test-kani-setup.sh
