@@ -1,0 +1,110 @@
+# Projection boundary (LEAN-19)
+
+**Prerequisite only.** Release builds decode exactly `typeName`, `idx` and
+`struct` as unsigned 32-bit indices, resolving the name and the earlier
+expression. Bad payloads are malformed. Even a well-shaped projection after
+a valid theorem still returns `Unsupported`. The semantic module is compiled
+only for tests and Kani. There is no projection registration or second
+declaration environment.
+
+**AC-1.** Check the instantiated receiver, select an existing field, substitute
+the receiver's parameters, and reduce only on a matching, fully applied and
+type-checked constructor. Decline unsupported dependencies and opaque types.
+Test: `cargo test --locked projection`
+
+## Conditional rule
+
+`DataStructure` is a private borrowed view constructed **only by the fixtures
+and proof**, not a verifier for declarations. Activation requires LEAN-15's
+verified nonrecursive, unindexed, single-constructor **data** group in LEAN-12's
+shared environment. Exclude `Prop` and possibly-`Prop` structures. Derive the
+canonical heads, instantiated parameter sorts and ordered field domains from
+the checked type and constructor signatures, in the caller's universe scope.
+Never derive permission from `hasProjections`, counts or the exporter's flags.
+The kernel must infer the actual receiver's type and expose its constructor
+spine only when justified, in the same arena and local context as argument
+inference. Those obligations are not discharged here.
+
+The isolated rule checks owner, levels, type argument count and parameter
+sorts. Its fragment uses local type variables and fields of the form
+`A → B → … → C` (including just `C`), where each component refers to a
+structure parameter. For field `i` under `d` products, index `k` selects
+parameter `n - 1 - (k - d - i)` in declaration order. Lift its caller index
+by `d`. Checked arithmetic declines earlier fields, local dependencies,
+free indices and overflow. The result uses the kernel's result-first order.
+Other component shapes, including opaque applications, decline. A neutral
+receiver gives no reduction. For a constructor, require the same levels,
+identical parameter prefix, exactly one argument per field and a matching
+inferred type for **every** argument before selecting argument `n + i`.
+This is not general definitional equality or complete `HAdd` support.
+
+`bash scripts/check-proof.sh` runs two bounded implementation proofs:
+
+- `parameter_selection_and_lift`: 0–3 parameters, arbitrary machine indices,
+  depth and preceding field count, compared to widened arithmetic.
+- `two_field_projection`: the actual rule on two distinct type variables,
+  two fields and a fixed argument sequence. Vary descriptor availability,
+  all three input heads, index and constructor arity 0–5. Check both the
+  inferred variable and selected argument. The parameter and field expressions
+  are real arena nodes. The second constructor value is a distinct model ID
+  used only for inference and selection. The inference callbacks are assumptions,
+  not a proof of inference, universe instantiation or decoding.
+
+## Differential checks
+
+`tests/fixtures/prod-snd.ndjson` is byte-for-byte `good/tutorial/084_Prod.snd.ndjson`
+from the frozen public `cb9adefe` archive. The unit comparison takes the
+constructor domains and both accessors' expected codomains from the export.
+It omits declarations and uses inert sort placeholders at constant/projection
+slots to preserve arena indices; it reads the head and projections separately.
+Renaming `Prod` in that comparison is synthetic. Neither that test nor the
+constructor-spine tests count as validated declarations.
+
+With `lean`, `leanexport` and `leanchecker` from the [pinned Lean
+toolchain](../tests/fixtures/README.md) on `PATH`, run:
+
+```bash
+bash scripts/check-projections.sh
+```
+
+The script compiles `Projections.lean`, replays the original export and runs
+`exported_reductions` (ignored by ordinary Cargo tests because it needs Lean).
+`reduceSecond` and `reduceRight` prove the two constructor reductions by `rfl`.
+For each equality the test substitutes the constructor application for `self`
+in the exported accessor's `proj` and replays that expression in place of the
+accessor call. It supplies `project` with the same payload, fixture constructor
+domains, and argument types from the theorem's binders. It compares the result
+type and reduced argument with the equality's type argument and right side.
+
+Lean 4.38.0-rc1 and the isolated rule agreed on both reductions and rejected
+three separate mutations of `reduceRight`: field 2, a `CargoPair` receiver,
+and a forged `CargoPair` owner on a `RenamedPair`. The script also checks the
+three kernel errors in `BadProjections.lean` (including a `Nat` receiver).
+`Packed.value` is valid in Lean but its earlier-field dependency remains outside
+the fragment. No Lean result is used for authorization. The locked release
+reads the original export on stdin and declines before the projections; the
+separate CLI tests exercise `proj` directly after a supported prefix.
+
+## Paired replay
+
+Provider replay P-632 compared `f12a9b2ba103` with `7b8261fb37b3` on frozen
+`cb9adefe`. P-758 repeated the comparison against `e795b0b76a86` with the
+same results. To repeat the downloadable subset with locked releases via stdin:
+
+```bash
+python3 scripts/check-arena.py /opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz \
+  "$BASE_BINARY" "${CARGO_TARGET_DIR:-target}/release/leanfish"
+```
+
+In those runs all 493 outcomes were unchanged: 28/258 valid accepted, 19/235 invalid
+rejected (47 correct decisions), 446 declines, no wrong answers, lost
+decisions or errors. Both full Mathlib runs declined on expressions. Nine
+omitted large valid cases remain unassessed. Projections added zero verified
+declarations and zero decisions.
+
+With LEAN-15 (`f95da56cb891`), both `084` and the regenerated pair export
+decline at `structure shape` on line 64, before the first projection on
+line 70. Both have two parameters and two fields; the checked fragment
+requires one of each. The CLI accepts the `NBox` group but declines a
+subsequent `proj` as `unsupported: expression`. Mathlib record 197 is still
+a target, not measured progress.
