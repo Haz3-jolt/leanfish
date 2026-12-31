@@ -102,8 +102,9 @@ Kani 0.69.0 checks the functions used by the probe in
 The direct classifier also has its own bounded proof. These are not proofs
 of decoding, extracting heads/uses, instantiation, walking all constructors,
 the full prior checker, or positivity in general. The proofs assume faithful
-translation to the bounded representations. R-515's local Kani run passed
-all 22 harnesses (65/65 covers), including both [3.1 profile harnesses](export31.md),
+translation to the bounded representations. R-562's local
+`bash scripts/test-kani-setup.sh` passed the concurrency check and all
+22 harnesses (65/65 covers), including both [3.1 profile harnesses](export31.md),
 `wide_parameter_rules`, the five [product harnesses](products.md) and both
 nested harnesses.
 
@@ -111,15 +112,22 @@ nested harnesses.
 
 Run from the repo root with the same pinned Lean tools and an up-to-date
 `origin/main`. Set `OLD_BIN` to Lean 4.37.1's `bin` directory for the two
-3.1 inputs. Require that the candidate contains the measured baseline and
-has no production changes. Build the baseline separately from that commit.
+3.1 inputs. Set `BASE_SHA` and `HEAD_SHA` to the **full** main and C-39
+commit IDs supplied to the independent runner. Before measuring, require
+the actual pair, baseline ancestry, unchanged production and Kani setup,
+and the complete baseline proof script as a prefix of the combined gate.
+Build the baseline separately from that commit.
 
 ```bash
 set -euo pipefail
-BASE_SHA=$(git rev-parse origin/main)
-git rev-parse HEAD "$BASE_SHA"
-git merge-base --is-ancestor "$BASE_SHA" HEAD
-git diff --exit-code "$BASE_SHA" -- Cargo.toml Cargo.lock src
+test "$BASE_SHA" = "$(git rev-parse origin/main)"
+test "$HEAD_SHA" = "$(git rev-parse HEAD)"
+git rev-parse "$BASE_SHA" "$HEAD_SHA"
+git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA"
+git diff --exit-code "$BASE_SHA" -- Cargo.toml Cargo.lock src scripts/kani-{env,lock}.sh \
+    scripts/{setup-kani,test-kani-setup,test-kani-concurrency}.sh
+git show "$BASE_SHA:scripts/check-proof.sh" | \
+    cmp -n "$(git cat-file -s "$BASE_SHA:scripts/check-proof.sh")" - scripts/check-proof.sh
 mkdir -p target
 base=$(mktemp -d target/nested-base.XXXXXXXX)
 trap 'rm -rf "$base"' EXIT
@@ -162,8 +170,25 @@ for name in bugs/nested-in-nonuniform bugs/nested-negative \
     status=0; "$HEAD_BIN" <"$file" || status=$?; test "$status" = 2
     status=0; "$release/examples/nested" <"$file" || status=$?; echo "probe: $status"
 done
-python3 scripts/check-arena.py "$ARCHIVE" "$BASE_BIN" "$HEAD_BIN"
+python3 scripts/check-arena.py "$ARCHIVE" "$BASE_BIN" "$HEAD_BIN" --counts >target/nested-pair.log
+tail -9 target/nested-pair.log
+diff -u <(awk -F '\t' '$2=="base" {print $1,$3,$4}' target/nested-pair.log) \
+        <(awk -F '\t' '$2=="head" {print $1,$3,$4}' target/nested-pair.log)
+for name in pi-closure-context closure-level-subst; do
+    for side in base head; do
+        grep -Fx "bad/bugs/$name.ndjson"$'\t'"$side"$'\tunsupported: expression\t1' target/nested-pair.log
+    done
+done
 ```
+
+`--counts` adds tab-separated input, side, whole-stream outcome and number
+of accepted `def`/`thm` prefixes. It replays the original bytes through
+each declaration until the first unsuccessful prefix. Only a successful
+**whole** stream contributes to `completed` and `declarations`. These counts
+are per input, not deduplicated names. For a separate raw Mathlib stream,
+the runner can use `checked_declarations(binary, lines)` from the same
+script with a binary line iterator, alongside its independent whole-input
+run. The public archive does not include Mathlib.
 
 All four raw files: Lean rejects (1); production returns `unsupported:
 expression` (2) on the first `const`, **before** nested validation.
@@ -175,21 +200,20 @@ expression` (2) on the first `const`, **before** nested validation.
 | `nested-in-prop-container` | mutual universe mismatch | 4 | declines `Sort u` parameter |
 | `nested-container-universe` | mutual universe mismatch | 4 | container universe mismatch |
 
-## Integration report (R-515)
+## Integration report (R-562)
 
-Independent report P-2778 compared main `de714fd3c34bfc644faa40b6a7260a2e9f0c1d8d`
-with `3e77613bcd4a87f361516073d156c613c47dfaa5`. That head retained the
-50 decisions from P-2653 but lacked the 3.1 decoder (merge base `74fd6f0b`).
-Full Mathlib declined at expression handling on both sides; nine other large
-valid inputs were omitted. This was **not** an integrated measurement.
+Independent report P-3157 compared main `3357e9e31cf776a44a87d69b80680e2bfba63657`
+with `2525db25bc23b33ed6f0edfe51373816644d8d18`. Both had 50 correct
+decisions and 443 declines. Full Mathlib declined at expression handling;
+nine other large valid inputs were omitted. That head lacked LEAN-51's
+proof lock and concurrency test. P-3157 did not report declaration counts.
 
-Local replay compared that same main with provider merge
-`3bf810ff4d2f726e6e09345defb64eda837223ba`. The ancestry check now passes;
-`src`, `Cargo.toml` and `Cargo.lock` match main. Compared with the old head,
-only the first two diagnostics below changed: format version → expression.
-Both 3.1 prefixes through `FalseTy` check, then `const` at `ie:3` blocks
-the full input. Neither is a new decision. The wide and product decisions
-restored in P-2653 are unchanged.
+Local replay compared the same main with the **provider merge**
+`d51fdb98eeb89db33579fbe18ed8cd19f0995558`. Main is its second parent.
+Production and Kani setup match main; `check-proof.sh` only appends the two
+nested harnesses. No per-input outcomes or first blockers changed. Both 3.1
+prefixes through `FalseTy` check, then `const` at `ie:3` blocks the full input.
+Neither is a new decision.
 
 | Input | Lean | Main and merge |
 | --- | --- | --- |
@@ -202,7 +226,7 @@ restored in P-2653 are unchanged.
 Lean and the merged release also reject the first `imax` → `max` mutation
 of `level-max-imax` with a definition type mismatch.
 
-All 493 public inputs had identical exit codes and diagnostics on main and
+All 493 public inputs had identical outcomes and checked prefix counts on main and
 the merge: 30/258 valid accepted, 20/235 invalid rejected (16 invalid,
 4 malformed), 443 declined (441 expression, one axiom, one product requiring
 conversion), zero wrong or lost decisions, crashes, timeouts or other errors.
@@ -213,8 +237,8 @@ rejected stream on each side. These are not completed inputs.
 **Zero additional fully checked declarations or completed inputs.**
 
 This local run excluded full Mathlib and the nine large valid inputs. Per
-P-3005, AC-13/15 remain on hold for the independent cb9adefe and full Mathlib
-pair on the **published post-R-515 C-39 snapshot**, not the provider merge.
+P-3159 and P-3243, AC-13/15 remain on hold for independent cb9adefe and full
+Mathlib results on the **published post-R-562 C-39 snapshot**, not the provider merge.
 Record both SHAs, omissions, checked declarations and completed inputs on
 each side, per-input decisions and reason changes including both 3.1 cases.
 Require zero wrong or lost decisions or errors, passing CI with all proof
