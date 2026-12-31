@@ -3,7 +3,7 @@
 - AC-1: Distinguish all 128 slots, distribute `imax` over `max`, preserve
   simultaneous substitution and decline resource exhaustion. Test: `cargo test --locked --lib level::tests`
 - AC-2: Compare the same valid and invalid streams with Lean and check the
-  [atom proofs](soundness.md#wide_parameter_rules). Test: `LEANFISH_TEST_LEANCHECKER=leanchecker cargo test --locked --test cli wide && bash scripts/check-proof.sh`
+  [atom proofs](soundness.md#wide_parameter_rules). Test: `bash scripts/check-wide.sh "$archive" && bash scripts/check-proof.sh`
 - AC-3: Require CI, independent review and operator pairing on the integrated
   revision for cb9adefe and full Mathlib, with no wrong or lost decisions or
   new errors. The public subset alone cannot close this gate.
@@ -27,21 +27,22 @@ Instantiation passes whole normal forms, not newly numbered bits.
 
 ## Differential replay
 
-Use `leanchecker` from Lean v4.38.0-rc1 (4b0b4e96), not a production dependency.
-The opt-in test feeds the same synthetic 3.2.0 bytes to the Rust CLI and
-`leanchecker --from-export /dev/stdin`. Each verdict is asserted independently.
+Use the [fixture toolchain](../tests/fixtures/README.md) with `lean` on `PATH`.
+The script checks its revision, sets `LEANFISH_TEST_BIN` to the locked release
+and `LEANFISH_TEST_LEANCHECKER` to the same toolchain's `leanchecker`. It runs
+`wide::wide_universe_domains` on identical synthetic 3.2.0 bytes and checks the
+number of Lean verdicts so a Rust-only run cannot pass as a differential.
+Lean is not a production dependency.
 
 ```sh
-cargo build --locked --release
-head=${CARGO_TARGET_DIR:-target}/release/leanfish
-LEANFISH_TEST_BIN="$head" LEANFISH_TEST_LEANCHECKER=leanchecker \
-  cargo test --locked --test cli wide::wide_universe_domains -- --exact
 archive=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
-tar xOf "$archive" good/perf/level-max-imax.ndjson | "$head"
-tar xOf "$archive" good/perf/level-max-imax.ndjson | leanchecker --from-export /dev/stdin
+bash scripts/check-wide.sh "$archive"
 ```
 
-On the merge with `f12a9b2ba103`, both checkers accept a 65-slot
+On integrated `2156d80031d0333ead06cf01234957b2d668b567`, Lean v4.38.0-rc1
+(`4b0b4e960f459d46bcc702df65fcda065cba602f`) accepted 5 and rejected 9
+of the 14 synthetic streams. The locked release accepted 3, rejected 8 and
+declined 3. Every decision agreed. Both checkers accept a 65-slot
 identity and the 100-slot distribution of `imax (max u63 u65) (max u64 u99)`.
 Both reject seven theorem mismatches or unbound parameters. A separate
 100-slot identity definition checks with the distributed codomain; both
@@ -51,12 +52,11 @@ in Lean, while swapping slots 64 and 65 fails. Both references decline here
 before constant lookup. The Rust unit test checks the two corresponding
 substitutions internally against explicit level expressions.
 
-The original frozen **definition** now passes both Lean and the locked
-release. Changing the first `imax` level to `max` makes both reject the
-definition with a type mismatch. The pinned base declines both streams
-with `unsupported: too many universe parameters`.
+Separately, both accepted the frozen `good/perf/level-max-imax.ndjson`
+definition and rejected the first `imax` → `max` mutation with a type mismatch.
 
-Local paired replay of 493 public streams against `f12a9b2ba103` found
-one new acceptance (28 → 29), 19 unchanged rejections and 445 unchanged
-declines, with no wrong or lost decisions or errors. The mutation is not
-counted. Independent paired Arena and full Mathlib checks remain pending.
+The earlier independent comparison (P-1260, `5934ef7a8309` vs `ed0932c51d12`)
+reported 29 acceptances, 19 rejections and 445 declines across 493 streams,
+with no wrong or lost decisions or errors. Mathlib declined on expression
+support and nine large valid cases were unmeasured. Per P-1266, refresh and
+remeasure Arena and full Mathlib before attributing any gain to this revision.

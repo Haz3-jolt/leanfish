@@ -225,11 +225,13 @@ bash scripts/check-proof.sh
 cargo test --locked lookup_lifts_dependent_binder
 ```
 
-The script checks the Kani version and runs nine harnesses sequentially
-on inductive arity, context, level atoms and the library via `cargo kani`
-(4 GiB virtual memory per process, GNU `timeout` at 120 s
-per harness). Only the harnesses and arbitrary input generator need `cfg(kani)`;
-they call production code. Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
+The script checks the Kani version and runs the registered harnesses sequentially
+on inductive arity, context, level atoms, the library and recursive fields
+(4 GiB virtual memory per process, GNU `timeout` at 120 s per harness).
+The [eta harnesses](eta.md) exercise a test/Kani-only module; the recursive
+field checks (`only_uniform_direct_fields`, `recursive_calls_in_field_order`)
+exercise `examples/recursive/field.rs`, not release dispatch.
+Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
 failed checks and four satisfied covers per context and prefix harness,
 three each for `guarded_level_rules` and `complete_signature`, and two each
 for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
