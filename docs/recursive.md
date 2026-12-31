@@ -1,4 +1,4 @@
-# Direct recursion: isolated prerequisite only
+# Direct and function-field recursion: isolated prerequisite only
 
 `examples/recursive` is a bounded stdin probe, **not** the Arena checker.
 No `src/` code calls it. Success means the input fits the checked schema,
@@ -22,19 +22,17 @@ but ignored when comparing terms. No input metadata chooses a reduction.
 * One safe family in `Type` or `Type u`, with zero to two type parameters
   in that same universe. Infer their count from the telescope. Check each
   constructor's parameter prefix and require the exact family applied to
-  those variables in order as its result. A field can only be a type
-  parameter's element or that same fully applied family. Require at least
-  one direct recursive field. This whitelist suffices for strict positivity;
-  it is not a general positivity algorithm. In particular a direct occurrence
-  in a function domain fails even if `isRec` is false. Decline indexed,
-  nested, mutual and higher-order recursion outside the schema.
+  those variables in order as its result. A field is a type parameter's
+  element or the fully applied family under zero to four function binders
+  whose domains are type parameters. Require at least one recursive field.
+  Decline indexed, nested and mutual groups and higher-order folds.
 * Derive `motive : F params → Sort v` for fresh `v`. Each minor binds its
-  constructor fields, then one `motive field` per recursive field in order,
+  constructor fields, then one induction hypothesis per recursive field in order,
   and returns the motive at the fully applied constructor. The final major
   premise returns the motive at that premise. For each rule derive lambdas
   over parameters, motive, minors and fields, selecting the corresponding
   minor applied to all fields and the same recursor called on each recursive
-  field. Compare the full syntax with bound variables converted from slots
+  field (pointwise under lambdas for function fields). Compare the full syntax with bound variables converted from slots
   to de Bruijn indices. Never evaluate a supplied RHS.
 * A fold is a canonical safe definition immediately following its family
   (apart from table entries). It abstracts a result type, one algebra per
@@ -44,8 +42,36 @@ but ignored when comparing terms. No input metadata chooses a reduction.
   a verdict on arbitrary definitions. Exit 1 reports malformed input or a
   schema mismatch; exit 2 reports an unsupported shape or bound.
 * Limit stdin to 1 MiB, constructors to 2–8, and fields to 0–8 per constructor.
-  Classification walks at most two applications. Recursive comparisons follow
+  Direct classification walks at most two applications. Recursive comparisons follow
   only the bounded **derived** syntax, never unfolding an untrusted DAG.
+
+## Function fields (LEAN-35)
+
+`examples/recursive/occurrence.rs` consumes a checked family shape and the
+number of preceding fields. `parameters` records a type parameter as `None`
+and a unary type family `B : A → Type u` as `Some(slot_of_A)`. The group
+checker supplies only type parameters. The isolated classifier also handles
+`B x` for an earlier local `x : A`, and up to two indices (scoped variables
+or a variable applied to one variable). It assumes the parameter telescope
+and **does not check index types** or authorize an indexed declaration.
+
+Follow only Π codomains. Scan both children of applications and products in
+domains and indices for the owner, even under a second negative position:
+`(F A → A) → A` fails. Require exact universes, full arity and unchanged
+parameter variables at the new depth. A family-free neutral result gives
+no witness. Unknown constants, normalization, unproved domains, nested
+fields and bounds decline; the scan has 64 node reads per field, 16 pending
+siblings, at most four arguments and eight preceding fields.
+
+For `f : Π xs, F params (indices xs)` derive
+`Π xs, motive (indices xs) (f xs)`. Parameter slots stay fixed; previous
+fields are located relative to `f`, and local slots start **after** all
+fields and earlier hypotheses. For nonindexed groups the rule instead
+abstracts those locals over `rec params motive minors (f xs)`. Supplied
+minor types, rule annotations and RHSs must match exactly. General indexed
+typing (LEAN-47), shared rule validation (LEAN-46), checked constants and
+registration are separate prerequisites. Production `src/export.rs` still
+declines inductive semantics after structural checks.
 
 ## Implementation proof boundary
 
@@ -61,7 +87,50 @@ classification of family heads and universe arguments by the adapter. It
 does not prove parsing, generation of whole minor/rule/fold terms, the
 substitution or reduction theorem, or end-to-end soundness.
 
+`examples/recursive/proofs.rs` runs two additional bounded implementation
+checks. `strictly_positive_function_fields` compares the actual walk with
+an independent case split for one Π, one parameter, 0–8 prior fields and
+one index. The parameter index, level match and presence of family
+applications in the domain and index vary symbolically. Four covers reach
+success, negative, recursive index and captured parameter. The proof starts
+at the `View` adapter, not JSON or level comparison.
+`occurrence::higher_order_ih_preserves_bindings` checks the complete boxed
+term from a scoped witness for `x : A, y : B x`, two indices (local and
+previous field), 1–7 prior fields, 0–7 preceding minors and up to one IH
+per prior field. It checks both arguments in order and covers two fields
+and one earlier IH. It excludes term destruction, classifier-to-witness
+composition and general typing. The Sprout differential exercises that
+composition against independently constructed syntax and Lean's actual IH.
+
 ## Reproduce
+
+With the pinned `lean` and `leanexport` on `PATH`, run
+`bash scripts/check-recursive-occurrence.sh` (optional archive argument).
+It regenerates `Branch.ndjson`, `Sprout.ndjson` and `Grove.ndjson`, checks the separate
+negative Lean source and runs the focused Rust tests and release binaries.
+Lean rejects the negative declaration, so its stdin case is **synthetic**:
+replace `A → Branch A` with `Branch A → A` in the constructor only.
+
+R-278 local replay (base `e795b0b76a86` and this change):
+
+| Input | Lean source or frozen expectation | Release probe | Production stdin, both |
+|---|---|---|---|
+| Branch | good | 0 prerequisite | 2 unsupported: expression |
+| Grove (direct and mixed branches) | good | 0 prerequisite | 2 unsupported: expression |
+| Sprout | good | 2 indexed group; field and IH tested separately | 2 unsupported: expression |
+| Negative mutation | bad source, non positive occurrence | 1 negative recursive occurrence | 2 unsupported: expression |
+| tutorial/116, 117 | bad | placeholder recursors are not rule evidence | 2 unsupported: expression |
+| tutorial/118, 119, 120, 121, 122 | good | not used as rule evidence | 2 unsupported: expression |
+
+The pinned archive lacks `corner-cases/positivity-whnf` (P-813). No
+substitute is counted. Local `scripts/check-arena.py` comparison on all
+493 public inputs: both accept 28 good, decline 230 good, reject 19 bad
+(15 invalid, 4 malformed), decline 216 bad. No changed decisions or errors;
+zero newly fully checked declarations or complete decision gains. This is
+not the independent paired public and full Mathlib run on the published
+revision, which remains required with CI and review.
+
+### Original direct-recursion replay (LEAN-18)
 
 Use Rust 1.100.0 and the [fixture toolchain](../tests/fixtures/README.md)
 (Lean 4.38.0-rc1 with bundled `leanexport`). The checked-in NDJSON is exporter

@@ -1,6 +1,8 @@
 mod check;
 mod field;
-mod input;
+pub mod input;
+pub mod occurrence;
+pub mod syntax;
 
 use input::{Record, Tables, keys};
 use leanfish::CheckError::{self, Invalid, Malformed, Unsupported};

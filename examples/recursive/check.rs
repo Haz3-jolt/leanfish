@@ -1,42 +1,14 @@
 use super::field::{Field, Head, classify, de_bruijn, fold_recursive};
 use super::input::{Node, Tables, array, index, keys};
+use super::occurrence::{Failure, FamilyShape, Occurrence, classify_occurrence};
+use super::syntax::Term;
 use super::{Invalid, Result, Unsupported};
 use Term::{Const, Sort, Var};
 use serde_json::{Value, json};
-use std::collections::HashSet;
-
-#[derive(Clone)]
-enum Term {
-    Sort(usize),
-    Var(usize),
-    Const(usize, Vec<usize>),
-    App(Box<Term>, Box<Term>),
-    Pi(Box<Term>, Box<Term>),
-    Lam(Box<Term>, Box<Term>),
-}
+use std::collections::{HashMap, HashSet};
 
 impl Term {
-    fn app(self, arg: Self) -> Self {
-        Self::App(Box::new(self), Box::new(arg))
-    }
-
-    fn apply(self, slots: std::ops::Range<usize>) -> Self {
-        slots.fold(self, |term, slot| term.app(Var(slot)))
-    }
-
-    fn pi(self, domains: &[Self]) -> Self {
-        domains.iter().rev().fold(self, |body, domain| {
-            Self::Pi(Box::new(domain.clone()), Box::new(body))
-        })
-    }
-
-    fn lam(self, domains: &[Self]) -> Self {
-        domains.iter().rev().fold(self, |body, domain| {
-            Self::Lam(Box::new(domain.clone()), Box::new(body))
-        })
-    }
-
-    fn matches(&self, nodes: &[Node], id: usize, depth: usize) -> bool {
+    pub(crate) fn matches(&self, nodes: &[Node], id: usize, depth: usize) -> bool {
         match (self, &nodes[id]) {
             (Sort(level), Node::Sort(actual)) => level == actual,
             (Var(slot), Node::Var(index)) => de_bruijn(*slot, depth) == Some(*index),
@@ -64,6 +36,7 @@ impl Term {
 struct Constructor {
     name: usize,
     fields: Vec<Field>,
+    functions: HashMap<usize, Occurrence>,
 }
 
 pub struct Family {
@@ -89,8 +62,15 @@ impl Family {
     fn fields(&self, ctor: &Constructor) -> Vec<Term> {
         ctor.fields
             .iter()
-            .map(|field| match *field {
-                Field::Recursive => self.applied(self.name),
+            .enumerate()
+            .map(|(offset, field)| match *field {
+                Field::Recursive => {
+                    let family = self.applied(self.name);
+                    match ctor.functions.get(&offset) {
+                        Some(witness) => family.pi(&witness.domains()),
+                        None => family,
+                    }
+                }
                 Field::Parameter(slot) => Var(slot),
             })
             .collect()
@@ -114,26 +94,32 @@ impl Family {
             _ => Head::Other,
         };
         let mut fields = Vec::new();
+        let mut functions = HashMap::new();
+        let shape = FamilyShape {
+            owner: self.name,
+            levels: &self.levels,
+            parameters: &[None; 2][..self.parameters.len()],
+            indices: 0,
+        };
         while let Node::Pi(ty, body) = tables.nodes[root] {
             if fields.len() == 8 {
                 return Err(Unsupported("constructor field bound"));
             }
-            let classify_type = |id| classify(id, self.parameters.len(), fields.len(), head);
-            let Some(field) = classify_type(ty) else {
-                if let Node::Pi(domain, _) = tables.nodes[ty]
-                    && classify_type(domain) == Some(Field::Recursive)
-                {
-                    return Err(Invalid("negative recursive occurrence"));
+            let field = if let Some(field) = classify(ty, self.parameters.len(), fields.len(), head)
+            {
+                field
+            } else {
+                match classify_occurrence(&tables.nodes, ty, shape, fields.len(), 64) {
+                    Ok(Some(witness)) => {
+                        functions.insert(fields.len(), witness);
+                        Field::Recursive
+                    }
+                    Ok(None) => return Err(Unsupported("field type")),
+                    Err(Failure::Negative) => return Err(Invalid("negative recursive occurrence")),
+                    Err(Failure::RecursiveIndex) => return Err(Invalid("recursive index")),
+                    Err(Failure::Nonuniform) => return Err(Invalid("nonuniform field")),
+                    Err(Failure::Unsupported(reason)) => return Err(Unsupported(reason)),
                 }
-                if let Node::App(_, argument) = tables.nodes[ty]
-                    && !matches!(tables.nodes[argument], Node::Var(_))
-                {
-                    return Err(Unsupported("nested field"));
-                }
-                return Err(match tables.nodes[ty] {
-                    Node::App(..) | Node::Var(_) => Invalid("nonuniform field"),
-                    _ => Unsupported("field type"),
-                });
             };
             fields.push(field);
             root = body;
@@ -141,7 +127,11 @@ impl Family {
         if classify(root, self.parameters.len(), fields.len(), head) != Some(Field::Recursive) {
             return Err(Invalid("constructor result"));
         }
-        Ok(Constructor { name, fields })
+        Ok(Constructor {
+            name,
+            fields,
+            functions,
+        })
     }
 
     fn check_eliminator(&self, tables: &Tables, rec: &Value) -> Result<()> {
@@ -160,10 +150,17 @@ impl Family {
         for ctor in &self.constructors {
             let start = prefix.len();
             let minor =
-                fold_recursive(&ctor.fields, start, self.fields(ctor), |mut minor, slot| {
-                    minor.push(Var(motive).app(Var(slot)));
-                    minor
-                });
+                fold_recursive(&ctor.fields, start, Ok(self.fields(ctor)), |minor, slot| {
+                    let mut minor = minor?;
+                    let ih = match ctor.functions.get(&(slot - start)) {
+                        Some(witness) => witness
+                            .induction_hypothesis(motive, slot, start + minor.len())
+                            .ok_or(Unsupported("induction hypothesis scope"))?,
+                        None => Var(motive).app(Var(slot)),
+                    };
+                    minor.push(ih);
+                    Ok(minor)
+                })?;
             let constructed = self
                 .applied(ctor.name)
                 .apply(start..start + ctor.fields.len());
@@ -182,7 +179,12 @@ impl Family {
         for (index, ctor) in self.constructors.iter().enumerate() {
             let minor = Var(motive + 1 + index).apply(major..major + ctor.fields.len());
             let rhs = fold_recursive(&ctor.fields, major, minor, |rhs, slot| {
-                rhs.app(call.clone().app(Var(slot)))
+                rhs.app(match ctor.functions.get(&(slot - major)) {
+                    Some(witness) => {
+                        witness.recursive_call(call.clone(), slot, major + ctor.fields.len())
+                    }
+                    None => call.clone().app(Var(slot)),
+                })
             });
             let supplied = &rec["rules"][index]["rhs"];
             rhs.lam(&self.fields(ctor))
@@ -204,6 +206,13 @@ impl Family {
     }
 
     pub fn fold(&self, tables: &Tables, def: &Value) -> Result<usize> {
+        if self
+            .constructors
+            .iter()
+            .any(|ctor| !ctor.functions.is_empty())
+        {
+            return Err(Unsupported("higher-order fold"));
+        }
         let name = tables.name(&def["name"])?;
         let result_param = tables.name(&def["levelParams"][self.universes.len()])?;
         let mut params = self.universes.clone();
