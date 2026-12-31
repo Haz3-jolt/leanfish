@@ -3,6 +3,9 @@ use crate::context::{BinderType, LocalContext, apply, lookup};
 use crate::level::{LevelId, Scope};
 use crate::term::{Arena, Expr, ExprId, Theorem};
 
+#[cfg(any(test, kani))]
+mod eta;
+
 const PREFIX_LIMIT: usize = 1024;
 
 enum PrefixStep {
