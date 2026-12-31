@@ -102,15 +102,17 @@ Kani 0.69.0 checks the functions used by the probe in
 The direct classifier also has its own bounded proof. These are not proofs
 of decoding, extracting heads/uses, instantiation, walking all constructors,
 the full prior checker, or positivity in general. The proofs assume faithful
-translation to the bounded representations. R-461's local Kani gate passed
-all 20 harnesses (60/60 covers), including `wide_parameter_rules`, the five
-[product harnesses](products.md) and both nested harnesses.
+translation to the bounded representations. R-515's local Kani run passed
+all 22 harnesses (65/65 covers), including both [3.1 profile harnesses](export31.md),
+`wide_parameter_rules`, the five [product harnesses](products.md) and both
+nested harnesses.
 
 ## Frozen replay
 
 Run from the repo root with the same pinned Lean tools and an up-to-date
-`origin/main`. Require that the candidate contains the measured baseline
-and has no production changes. Build the baseline separately from that commit.
+`origin/main`. Set `OLD_BIN` to Lean 4.37.1's `bin` directory for the two
+3.1 inputs. Require that the candidate contains the measured baseline and
+has no production changes. Build the baseline separately from that commit.
 
 ```bash
 set -euo pipefail
@@ -128,6 +130,18 @@ ARCHIVE=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
 cargo build --release --locked --bin leanfish --example nested
 release="${CARGO_TARGET_DIR:-target}/release"
 HEAD_BIN="$release/leanfish"
+bash scripts/check-export31.sh "$OLD_BIN" "$(lean --print-prefix)/bin"
+for name in pi-closure-context closure-level-subst; do
+    file="$base/$name.ndjson"
+    tar -xOf "$ARCHIVE" "bad/bugs/$name.ndjson" >"$file"
+    status=0; "$OLD_BIN/leanchecker" --from-export "$file" || status=$?; test "$status" = 1
+    for binary in "$BASE_BIN" "$HEAD_BIN"; do
+        sed '/"const"/,$d' "$file" | "$binary"
+        status=0; "$binary" <"$file" 2>"$base/reason" || status=$?
+        test "$status" = 2
+        grep -Fx 'unsupported: expression' "$base/reason"
+    done
+done
 bash scripts/check-wide.sh "$ARCHIVE"
 for name in good/perf/level-max-imax good/tutorial/029_defEqLambda \
             bad/bugs/open-term-cache-context; do
@@ -161,41 +175,47 @@ expression` (2) on the first `const`, **before** nested validation.
 | `nested-in-prop-container` | mutual universe mismatch | 4 | declines `Sort u` parameter |
 | `nested-container-universe` | mutual universe mismatch | 4 | container universe mismatch |
 
-## Integration report (R-461)
+## Integration report (R-515)
 
-Independent report P-2281 compared main `74fd6f0b068da805deb7e387ddc551c0035cd406`
-with `3cce579524a8bee0f85480fdb58c6301174d49d4` (merge base `2181d3ce`).
-The two product decisions lost in P-1935 were back, but correct decisions
-fell from 50 to 49 against the newer main. Full Mathlib declined at expression
-handling on both sides; nine other large valid cases were omitted.
+Independent report P-2778 compared main `de714fd3c34bfc644faa40b6a7260a2e9f0c1d8d`
+with `3e77613bcd4a87f361516073d156c613c47dfaa5`. That head retained the
+50 decisions from P-2653 but lacked the 3.1 decoder (merge base `74fd6f0b`).
+Full Mathlib declined at expression handling on both sides; nine other large
+valid inputs were omitted. This was **not** an integrated measurement.
 
 Local replay compared that same main with provider merge
-`6190c2128f250cf9a49356d197e694d3a8525423`. The ancestry check fails on
-the old head and passes on the merge. `src`, `Cargo.toml` and `Cargo.lock`
-match main. The old binary declined the 100-parameter `level-max-imax` at
-`unsupported: too many universe parameters` (64-slot limit). With LEAN-29's
-128-slot masks, main and the merge agree with Lean on all three cases:
+`3bf810ff4d2f726e6e09345defb64eda837223ba`. The ancestry check now passes;
+`src`, `Cargo.toml` and `Cargo.lock` match main. Compared with the old head,
+only the first two diagnostics below changed: format version → expression.
+Both 3.1 prefixes through `FalseTy` check, then `const` at `ie:3` blocks
+the full input. Neither is a new decision. The wide and product decisions
+restored in P-2653 are unchanged.
 
 | Input | Lean | Main and merge |
 | --- | --- | --- |
+| `bugs/pi-closure-context` | rejects `bad` | `unsupported: expression` |
+| `bugs/closure-level-subst` | rejects `lower` | `unsupported: expression` |
 | `perf/level-max-imax` | accepts | accepts |
 | `bugs/open-term-cache-context` | application type mismatch at `f y` | `invalid: product type mismatch` |
 | `tutorial/029_defEqLambda` | accepts | accepts |
 
 Lean and the merged release also reject the first `imax` → `max` mutation
-of `level-max-imax` with a definition type mismatch. Restoring the original
-decision is a baseline correction, **not a nested gain**.
+of `level-max-imax` with a definition type mismatch.
 
 All 493 public inputs had identical exit codes and diagnostics on main and
 the merge: 30/258 valid accepted, 20/235 invalid rejected (16 invalid,
-4 malformed), 443 declined, zero wrong or lost decisions, crashes, timeouts
-or other execution errors. The 30 accepted streams contained 30 checked
-definitions on each side, excluding prefixes of incomplete streams.
+4 malformed), 443 declined (441 expression, one axiom, one product requiring
+conversion), zero wrong or lost decisions, crashes, timeouts or other errors.
+Each side completed 30 valid streams with 30 checked definitions. Separately,
+replaying prefixes ending at each `def` or `thm` until the first failure
+found 34 successful declaration prefixes in declined streams and one in a
+rejected stream on each side. These are not completed inputs.
 **Zero additional fully checked declarations or completed inputs.**
 
-This local run did not include Mathlib. Per P-2497, AC-13/15 remain on hold
-for independent cb9adefe and full Mathlib reports on the **published C-39
-snapshot**, not the provider merge. Record both SHAs, per-input changes,
-omissions and checked counts; require zero wrong or lost decisions or errors,
-passing CI including all three proof sets, and independent review. If main moves,
-refresh through the provider and repeat the comparison.
+This local run excluded full Mathlib and the nine large valid inputs. Per
+P-3005, AC-13/15 remain on hold for the independent cb9adefe and full Mathlib
+pair on the **published post-R-515 C-39 snapshot**, not the provider merge.
+Record both SHAs, omissions, checked declarations and completed inputs on
+each side, per-input decisions and reason changes including both 3.1 cases.
+Require zero wrong or lost decisions or errors, passing CI with all proof
+gates and independent review. If main moves, refresh and repeat.
