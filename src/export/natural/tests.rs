@@ -4,6 +4,41 @@ use serde_json::Value;
 
 const EXPORT: &str = include_str!("../../../tests/fixtures/naturals.ndjson");
 
+fn check_first_zero(input: impl std::io::BufRead, record: usize) -> u32 {
+    let mut lines = input.lines();
+    let mut next_ie = 0u32;
+    for line in lines.by_ref().take(record - 1) {
+        let row: Value = serde_json::from_str(&line.unwrap()).unwrap();
+        assert!(row.get("natVal").is_none(), "earlier natural literal");
+        if let Some(index) = row.get("ie") {
+            assert_eq!(index, next_ie);
+            next_ie += 1;
+        }
+    }
+    let line = lines.next().expect("missing target record").unwrap();
+    let Line::NatVal { ie, digits } = serde_json::from_str(&line).unwrap() else {
+        panic!("expected a natural at record {record}");
+    };
+    assert_eq!(ie, next_ie);
+    assert_eq!(digits, "0");
+    let zero = Natural::parse(digits.as_bytes()).unwrap();
+    assert_eq!(zero, Natural(b"0"));
+    assert_eq!(zero.infer(None), Err(Unsupported("unchecked natural type")));
+    ie
+}
+
+#[test]
+fn fixture_first_zero() {
+    assert_eq!(check_first_zero(EXPORT.as_bytes(), 53), 36);
+}
+
+#[test]
+#[ignore = "requires the pinned cb9adefe full Mathlib export on stdin"]
+fn mathlib_record_352() {
+    let ie = check_first_zero(std::io::stdin().lock(), 352);
+    println!("record 352: ie={ie}, natVal=\"0\", canonical=0, unchecked natural type");
+}
+
 #[test]
 fn exact_decimal_values() {
     for (input, expected) in [("0", "0"), ("000", "0"), ("002", "2"), ("0100", "100")] {

@@ -60,12 +60,46 @@ if "$binary" < target/naturals.ndjson; then exit 1; else test $? = 2; fi
 On `a27137ea` plus this patch the unmodified export stops at the first
 `const` (record 7), before Nat. CLI tests additionally reindex each of the
 five literal payloads after a valid theorem to reach the gate. Neither run
-verifies a Nat declaration. The reported Mathlib record 352 (`natVal` string
-`"0"`) has the same payload as the fixture's first literal; the full stream
-was not available locally. Do not count the fixture as a Mathlib replay.
+verifies a Nat declaration.
 
-Local paired locked release stdin runs with `scripts/check-arena.py` on the
-frozen `cb9adefe` public archive, base `a27137ea` vs this patch, gave identical
-results: 0/258 valid accepted, 8/235 invalid rejected (5 invalid, 3 malformed),
-485 declines, no wrong answers, losses or errors. Published-head paired
-public and full Mathlib runs, independent review and CI remain required.
+## AC-3: isolated Mathlib record check
+
+Set `MATHLIB` to the operator's unmodified, uncompressed full Mathlib NDJSON
+for Arena `cb9adefe`, **not** the downloadable public suite. From the checkout
+under review, record the revision and the output of this one test:
+
+```bash
+git rev-parse HEAD
+cargo test --locked --release --lib export::natural::tests::mathlib_record_352 \
+  -- --exact --ignored --nocapture < "$MATHLIB"
+```
+
+The test counts consecutive zero-based `ie` entries in records 1–351 and
+requires no earlier `natVal`. It decodes the original record 352 through
+`Line::NatVal`, checks `ie` against that count, requires the string `"0"`
+and `Natural(b"0")`, and checks that inference without a witness declines.
+This bypasses earlier unsupported terms **only in the test**. A pass is
+decoder evidence, not a verified declaration or a complete decision.
+
+**Pending operator evidence (P-575):** the full stream is not mounted in
+R-117. On `cdbaeef6db02` plus the test patch, `fixture_first_zero` passed
+on the independent Lean fixture (record 53, `ie=36`); the record-352 test
+rejects that fixture because a natural occurs earlier. Neither result
+establishes the Mathlib index or a passing Mathlib decode.
+
+## Paired outcomes
+
+P-464 compared `a27137ea968c` and `4c180f7836bf` on frozen `cb9adefe`:
+both accepted 0/258 valid inputs, rejected 8/235 invalid inputs and declined
+485, with no wrong answers, lost decisions or errors. Nine omitted valid
+inputs remain unassessed. Both full Mathlib runs declined on `expression`,
+not `unchecked natural type`; this does not show that record 352 was reached.
+
+P-591 compared the newer base `f12a9b2ba103` with the old head
+`4c180f7836bf` and reported 39 lost decisions. After the provider merged
+that base, `scripts/check-arena.py` compared locked release builds of
+`f12a9b2ba103` and `cdbaeef6db02` plus this test patch locally (P-598).
+All 493 public outcomes matched: 28 valid accepts, 19 invalid rejects
+(15 invalid, 4 malformed), 446 declines, no losses, wrong answers or errors.
+No new declarations or decisions are credited to literals. Published-head
+paired public and full Mathlib runs, independent review and CI remain required.
