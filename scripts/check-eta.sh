@@ -36,5 +36,5 @@ for name in good/tutorial/113_funEta good/tutorial/114_funEtaDep bad/tutorial/11
     tar -xOzf "$archive" "$name.ndjson" > "$input"
     expected=0
     if [[ $name == bad/* ]]; then expected=1; fi
-    compare "$input" "$expected" expression
+    compare "$input" "$expected" 'inductive semantics'
 done
