@@ -66,6 +66,7 @@ fn simultaneous_universe_substitution() {
         Param(PARAMS[1]),
         Succ(LevelId(1)),
         IMax(LevelId(1), LevelId(2)),
+        Param(PARAMS[1]),
     ]);
     let mut outer = Scope::new(&levels, &PARAMS).unwrap();
     let initial = outer.sort(LevelId(4)).unwrap();
@@ -92,6 +93,7 @@ fn simultaneous_universe_substitution() {
     });
     assert_eq!(zero, Ok(0));
     assert_eq!(outer.sort(LevelId(4)), Ok(initial));
+    assert_eq!(outer.sort(LevelId(5)), Ok(expected_first));
     assert!(matches!(
         outer.with_arguments(&PARAMS, &[], |_| Ok(())),
         Err(Invalid(_))
