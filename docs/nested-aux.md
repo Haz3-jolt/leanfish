@@ -158,40 +158,53 @@ P-1954 compared divergent tips: `50868cc6` lacked the product-domain
 checker in `2181d3ce` and declined both product controls. P-2315 repeated
 the problem after LEAN-29: `0507c840` shared only `2181d3ce` with the new
 base and declined `level-max-imax` with `too many universe parameters`.
-Neither comparison measured the integrated change.
+P-2656 confirmed parity on `74fd6f0b` → `ec31a958`. P-2782 compared the
+same head against `de714fd3`, **not** its ancestor: `ec31a958` lacked
+export 3.1 support and its two proof harnesses.
 
-Local R-466 replay (not the independent published pair): base
-`74fd6f0b068da805deb7e387ddc551c0035cd406` is a parent of Factory merge
-`f0a97ffaa1a04839841ddf03bc501c72c660e9ec`. The merge retains the wide-level,
-product, eta and auxiliary proof gates. Locked releases on stdin:
+Local R-517 replay (not the independent published pair): both parents of
+the Factory merge passed `git merge-base --is-ancestor`:
 
-| Frozen input | Lean default kernel | `74fd6f0b` and `f0a97ffa` (each) |
+- Base: `de714fd3c34bfc644faa40b6a7260a2e9f0c1d8d`
+- Previous draft: `ec31a9588822db22df1e3dc265995400a2db7f90`
+- Local merge: `166c37058aab4e14ebae251a67d281d1728c83ab`
+
+`check-nested-aux-pair.sh` built both locked releases from the pinned
+base and merge and checked the following controls on stdin:
+
+| Frozen input | Lean default kernel | `de714fd3` and `166c3705` (each) |
 | --- | --- | --- |
 | `bad/bugs/open-term-cache-context.ndjson` | reject 1, application type mismatch | invalid 1, product type mismatch |
 | `good/tutorial/029_defEqLambda.ndjson` | accept 0 | accept 0 |
 | `good/perf/level-max-imax.ndjson` | accept 0 | accept 0 |
 
-All 493 public outcomes matched the integrated base: 30 accepted, 16 invalid,
-4 malformed and 443 declined (439 expressions, two format versions, one
-axiom and one product requiring conversion).
-No wrong or lost decisions, crashes, timeouts or execution errors. **Zero
-new fully checked declarations and zero whole-file gains**: production
-sources are unchanged from the base. The controls exercise LEAN-22 and LEAN-29.
+All 493 public outcomes and first decline reasons matched: 30 accepted,
+16 invalid, 4 malformed and 443 declined (441 expressions, one axiom and
+one product requiring conversion). Both format 3.1 inputs,
+`bad/bugs/closure-level-subst.ndjson` and `bad/bugs/pi-closure-context.ndjson`,
+now reach the expression boundary on both arms. This explains the two
+diagnostic differences in P-2782 without changing a decision. No wrong or
+lost decisions, crashes, timeouts or execution errors. **Zero new fully
+checked declarations and zero whole-file gains**: production sources are
+unchanged from the base. All 24 local Kani harnesses passed, including
+the two export 3.1 checks and four auxiliary checks.
 
-Per P-2567, Factory must record the full base and **published** C-34 head
-SHAs on the LEAN-44 board before independent replay. Use fresh remote-tracking
+Per P-2960, Factory must record the full base and **published** post-snapshot
+C-34 head SHAs on the LEAN-44 board before independent replay. Set `BASE_SHA`
+and `HEAD_SHA` from that record, not the local merge. Use fresh remote-tracking
 refs and check out the pinned head. The script checks ancestry before building
 each pinned tree separately and requires all three decisions on **both** arms:
 two declines would not count as a loss in `check-arena.py`.
 
 ```sh
+test "$(factory change status C-34 | jq -er '.head_sha')" = "$HEAD_SHA" || exit 1
 test "$(git rev-parse origin/factory/lean-44)" = "$HEAD_SHA" || exit 1
 bash scripts/check-nested-aux-pair.sh "$BASE_SHA" "$HEAD_SHA" "$archive"
 ```
 
 If either tip moves, refresh through Factory and repin before scoring. Report
 per-input changes, first declines and errors on the board. The public script
-does not cover full Mathlib. Keep
-AC-15/17 open until the independent 493-case and full Mathlib pair has no
-lost or wrong decisions, crashes, timeouts or execution errors, and CI, all
-proofs and independent review pass on that same published head.
+does not cover full Mathlib. Keep AC-15/17 open until the independent 493-case
+and full Mathlib pair has no lost or wrong decisions, crashes, timeouts or
+execution errors, and CI, all proofs (including both export 3.1 and all four
+auxiliary harnesses) and independent review pass on that same published head.
