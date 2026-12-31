@@ -1,7 +1,7 @@
-use super::field::{Field, Head, classify, de_bruijn, fold_recursive};
 use super::input::{Node, Tables, array, index, keys};
 use super::occurrence::{Failure, FamilyShape, Occurrence, classify_occurrence};
-use super::syntax::Term;
+use super::syntax::field::{Field, Head, classify, de_bruijn, fold_recursive};
+use super::syntax::schema::{Constructor, Family, Term};
 use super::{Invalid, Result, Unsupported};
 use Term::{Const, Sort, Var};
 use serde_json::{Value, json};
@@ -33,50 +33,36 @@ impl Term {
     }
 }
 
-struct Constructor {
-    name: usize,
-    fields: Vec<Field>,
-    functions: HashMap<usize, Occurrence>,
+type Functions = HashMap<(usize, usize), Occurrence>;
+
+pub struct CheckedFamily {
+    family: Family,
+    higher_order: bool,
 }
 
-pub struct Family {
-    name: usize,
-    rec: usize,
-    universes: Vec<usize>,
-    levels: Vec<usize>,
-    parameters: Vec<Term>,
-    constructors: Vec<Constructor>,
+impl CheckedFamily {
+    pub fn names(&self) -> impl Iterator<Item = usize> {
+        [self.family.name, self.family.rec]
+            .into_iter()
+            .chain(self.family.constructors.iter().map(|ctor| ctor.name))
+    }
+
+    pub fn fold(&self, tables: &Tables, def: &Value) -> Result<usize> {
+        if self.higher_order {
+            return Err(Unsupported("higher-order fold"));
+        }
+        self.family.fold(tables, def)
+    }
 }
 
 impl Family {
-    pub fn names(&self) -> impl Iterator<Item = usize> {
-        [self.name, self.rec]
-            .into_iter()
-            .chain(self.constructors.iter().map(|ctor| ctor.name))
-    }
-
-    fn applied(&self, name: usize) -> Term {
-        Const(name, self.levels.clone()).apply(0..self.parameters.len())
-    }
-
-    fn fields(&self, ctor: &Constructor) -> Vec<Term> {
-        ctor.fields
-            .iter()
-            .enumerate()
-            .map(|(offset, field)| match *field {
-                Field::Recursive => {
-                    let family = self.applied(self.name);
-                    match ctor.functions.get(&offset) {
-                        Some(witness) => family.pi(&witness.domains()),
-                        None => family,
-                    }
-                }
-                Field::Parameter(slot) => Var(slot),
-            })
-            .collect()
-    }
-
-    fn constructor(&self, tables: &Tables, name: usize, value: &Value) -> Result<Constructor> {
+    fn constructor(
+        &self,
+        tables: &Tables,
+        name: usize,
+        value: &Value,
+        functions: &mut Functions,
+    ) -> Result<Constructor> {
         let mut root = tables.expr(value)?;
         for domain in &self.parameters {
             let Node::Pi(ty, body) = tables.nodes[root] else {
@@ -94,7 +80,6 @@ impl Family {
             _ => Head::Other,
         };
         let mut fields = Vec::new();
-        let mut functions = HashMap::new();
         let shape = FamilyShape {
             owner: self.name,
             levels: &self.levels,
@@ -111,7 +96,7 @@ impl Family {
             } else {
                 match classify_occurrence(&tables.nodes, ty, shape, fields.len(), 64) {
                     Ok(Some(witness)) => {
-                        functions.insert(fields.len(), witness);
+                        functions.insert((name, fields.len()), witness);
                         Field::Recursive
                     }
                     Ok(None) => return Err(Unsupported("field type")),
@@ -127,14 +112,72 @@ impl Family {
         if classify(root, self.parameters.len(), fields.len(), head) != Some(Field::Recursive) {
             return Err(Invalid("constructor result"));
         }
-        Ok(Constructor {
-            name,
-            fields,
-            functions,
-        })
+        Ok(Constructor { name, fields })
     }
 
-    fn check_eliminator(&self, tables: &Tables, rec: &Value) -> Result<()> {
+    fn function_eliminator(
+        &self,
+        level: usize,
+        functions: &Functions,
+    ) -> Result<(Term, Vec<Term>)> {
+        let fields = |ctor: &Constructor| {
+            self.fields(ctor)
+                .into_iter()
+                .enumerate()
+                .map(
+                    |(offset, field)| match functions.get(&(ctor.name, offset)) {
+                        Some(witness) => field.pi(&witness.domains()),
+                        None => field,
+                    },
+                )
+                .collect::<Vec<_>>()
+        };
+        let mut prefix = self.parameters.clone();
+        let motive = prefix.len();
+        prefix.push(Sort(level).pi(&[self.applied(self.name)]));
+        for ctor in &self.constructors {
+            let start = prefix.len();
+            let minor = fold_recursive(&ctor.fields, start, Ok(fields(ctor)), |minor, slot| {
+                let mut minor = minor?;
+                let ih = match functions.get(&(ctor.name, slot - start)) {
+                    Some(witness) => witness
+                        .induction_hypothesis(motive, slot, start + minor.len())
+                        .ok_or(Unsupported("induction hypothesis scope"))?,
+                    None => Var(motive).app(Var(slot)),
+                };
+                minor.push(ih);
+                Ok(minor)
+            })?;
+            let constructed = self
+                .applied(ctor.name)
+                .apply(start..start + ctor.fields.len());
+            prefix.push(Var(motive).app(constructed).pi(&minor));
+        }
+        let major = prefix.len();
+        let ty = Var(motive)
+            .app(Var(major))
+            .pi(&[self.applied(self.name)])
+            .pi(&prefix);
+        let mut levels = vec![level];
+        levels.extend(&self.levels);
+        let call = Const(self.rec, levels).apply(0..major);
+        let mut rules = Vec::new();
+        for (index, ctor) in self.constructors.iter().enumerate() {
+            let minor = Var(motive + 1 + index).apply(major..major + ctor.fields.len());
+            let rhs = fold_recursive(&ctor.fields, major, minor, |rhs, slot| {
+                rhs.app(match functions.get(&(ctor.name, slot - major)) {
+                    Some(witness) => {
+                        witness.recursive_call(call.clone(), slot, major + ctor.fields.len())
+                    }
+                    None => call.clone().app(Var(slot)),
+                })
+            });
+            rules.push(rhs.lam(&fields(ctor)).lam(&prefix));
+        }
+        Ok((ty, rules))
+    }
+
+    fn check_eliminator(&self, tables: &Tables, rec: &Value, functions: &Functions) -> Result<()> {
         let rec_params = array(&rec["levelParams"])?;
         let Some(first) = rec_params.first() else {
             return Err(Invalid("missing elimination level"));
@@ -144,59 +187,23 @@ impl Family {
             return Err(Invalid("elimination universe not fresh"));
         }
         let level = tables.level(json!({"param":fresh}))?;
-        let mut prefix = self.parameters.clone();
-        let motive = prefix.len();
-        prefix.push(Sort(level).pi(&[self.applied(self.name)]));
-        for ctor in &self.constructors {
-            let start = prefix.len();
-            let minor =
-                fold_recursive(&ctor.fields, start, Ok(self.fields(ctor)), |minor, slot| {
-                    let mut minor = minor?;
-                    let ih = match ctor.functions.get(&(slot - start)) {
-                        Some(witness) => witness
-                            .induction_hypothesis(motive, slot, start + minor.len())
-                            .ok_or(Unsupported("induction hypothesis scope"))?,
-                        None => Var(motive).app(Var(slot)),
-                    };
-                    minor.push(ih);
-                    Ok(minor)
-                })?;
-            let constructed = self
-                .applied(ctor.name)
-                .apply(start..start + ctor.fields.len());
-            prefix.push(Var(motive).app(constructed).pi(&minor));
-        }
-        let major = prefix.len();
-        Var(motive)
-            .app(Var(major))
-            .pi(&[self.applied(self.name)])
-            .pi(&prefix)
-            .check(tables, &rec["type"], "eliminator type")?;
-        let mut levels = vec![level];
-        levels.extend(&self.levels);
-        let call = Const(self.rec, levels).apply(0..major);
+        let (ty, derived) = if functions.is_empty() {
+            self.eliminator(level)
+        } else {
+            self.function_eliminator(level, functions)?
+        };
+        ty.check(tables, &rec["type"], "eliminator type")?;
         let mut rules = Vec::new();
-        for (index, ctor) in self.constructors.iter().enumerate() {
-            let minor = Var(motive + 1 + index).apply(major..major + ctor.fields.len());
-            let rhs = fold_recursive(&ctor.fields, major, minor, |rhs, slot| {
-                rhs.app(match ctor.functions.get(&(slot - major)) {
-                    Some(witness) => {
-                        witness.recursive_call(call.clone(), slot, major + ctor.fields.len())
-                    }
-                    None => call.clone().app(Var(slot)),
-                })
-            });
+        for (index, (ctor, rhs)) in self.constructors.iter().zip(derived).enumerate() {
             let supplied = &rec["rules"][index]["rhs"];
-            rhs.lam(&self.fields(ctor))
-                .lam(&prefix)
-                .check(tables, supplied, "computation rule")?;
+            rhs.check(tables, supplied, "computation rule")?;
             rules.push(json!({"ctor":ctor.name,"nfields":ctor.fields.len(),"rhs":supplied}));
         }
         let mut expected_params = vec![fresh];
         expected_params.extend(&self.universes);
         let expected = json!({
             "name": self.rec, "all": [self.name], "levelParams": expected_params,
-            "numParams": motive, "numIndices": 0, "numMotives": 1, "numMinors": self.constructors.len(),
+            "numParams": self.parameters.len(), "numIndices": 0, "numMotives": 1, "numMinors": self.constructors.len(),
             "isUnsafe": false, "k": false, "rules": rules, "type": rec["type"]
         });
         if *rec != expected {
@@ -205,14 +212,7 @@ impl Family {
         Ok(())
     }
 
-    pub fn fold(&self, tables: &Tables, def: &Value) -> Result<usize> {
-        if self
-            .constructors
-            .iter()
-            .any(|ctor| !ctor.functions.is_empty())
-        {
-            return Err(Unsupported("higher-order fold"));
-        }
+    fn fold(&self, tables: &Tables, def: &Value) -> Result<usize> {
         let name = tables.name(&def["name"])?;
         let result_param = tables.name(&def["levelParams"][self.universes.len()])?;
         let mut params = self.universes.clone();
@@ -273,7 +273,7 @@ impl Family {
     }
 }
 
-pub fn group(tables: &Tables, group: &Value) -> Result<Family> {
+pub fn group(tables: &Tables, group: &Value) -> Result<CheckedFamily> {
     keys(group, 3)?;
     let [ty] = array(&group["types"])? else {
         return Err(Unsupported("mutual inductive"));
@@ -321,13 +321,14 @@ pub fn group(tables: &Tables, group: &Value) -> Result<Family> {
         return Err(Unsupported("constructor bound"));
     }
     let mut members = HashSet::from([name, rec]);
+    let mut functions = Functions::new();
     let mut ordered = Vec::new();
     for (position, ctor) in ctors.iter().enumerate() {
         let id = tables.name(&ctor["name"])?;
         if !members.insert(id) {
             return Err(Invalid("duplicate constructor"));
         }
-        let checked = family.constructor(tables, id, &ctor["type"])?;
+        let checked = family.constructor(tables, id, &ctor["type"], &mut functions)?;
         let expected = json!({
             "name": id, "levelParams": family.universes, "type": ctor["type"], "isUnsafe": false,
             "induct": name, "cidx": position, "numParams": count, "numFields": checked.fields.len()
@@ -358,6 +359,9 @@ pub fn group(tables: &Tables, group: &Value) -> Result<Family> {
     let [eliminator] = array(&group["recs"])? else {
         return Err(Invalid("recursor count"));
     };
-    family.check_eliminator(tables, eliminator)?;
-    Ok(family)
+    family.check_eliminator(tables, eliminator, &functions)?;
+    Ok(CheckedFamily {
+        family,
+        higher_order: !functions.is_empty(),
+    })
 }

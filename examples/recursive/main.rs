@@ -1,5 +1,4 @@
 mod check;
-mod field;
 pub mod input;
 pub mod occurrence;
 pub mod syntax;

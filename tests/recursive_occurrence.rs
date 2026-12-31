@@ -47,7 +47,9 @@ fn positive_function_occurrences() {
             );
         } else {
             let witness = classify(&nodes).unwrap().unwrap();
-            assert_eq!(witness.domains(), vec![Term::Var(0); count]);
+            let domains = witness.domains();
+            assert_eq!(domains.len(), count);
+            assert!(domains.iter().all(|term| matches!(term, Term::Var(0))));
         }
     }
 }
@@ -105,16 +107,17 @@ fn recursive_index_occurrences() {
     let witness = classify_occurrence(&nodes, 5, indexed, 0, 64)
         .unwrap()
         .unwrap();
-    use Term::Var as Slot;
-    assert_eq!(
-        witness.induction_hypothesis(1, 3, 4),
-        Some(
-            Slot(1)
-                .app(Slot(4))
-                .app(Slot(3).app(Slot(4)))
-                .pi(&[Slot(0)])
-        )
-    );
+    let expected = [
+        Var(3),
+        Var(0),
+        Var(1),
+        App(0, 1),
+        App(2, 1),
+        App(3, 4),
+        Pi(0, 5),
+    ];
+    let ih = witness.induction_hypothesis(1, 3, 4).unwrap();
+    assert!(ih.matches(&expected, 6, 4));
     assert_eq!(
         classify_occurrence(&nodes, 7, indexed, 0, 64),
         Err(Failure::RecursiveIndex)
@@ -199,16 +202,24 @@ fn dependent_ih_preserves_scope() {
     let witness = classify_occurrence(&tables.nodes, field, indexed, 2, 64)
         .unwrap()
         .unwrap();
-    use Term::Var as Slot;
-    let expected = Slot(2)
-        .app(Slot(8))
-        .app(Slot(6).app(Slot(8)).app(Slot(9)))
-        .pi(&[Slot(0), Slot(1).app(Slot(8))]);
+    let expected = [
+        Var(7),
+        Var(0),
+        Var(1),
+        Var(3),
+        App(0, 1),
+        App(0, 2),
+        App(3, 2),
+        App(6, 1),
+        App(5, 7),
+        Pi(4, 8),
+        Pi(0, 9),
+    ];
     let ih = witness.induction_hypothesis(2, 6, 8).unwrap();
-    assert_eq!(ih, expected);
+    assert!(ih.matches(&expected, 10, 8));
     assert!(ih.matches(&tables.nodes, fifth_domain(minor), 8));
-    assert_eq!(witness.induction_hypothesis(2, 6, 6), None);
-    assert_eq!(witness.induction_hypothesis(2, 6, usize::MAX), None);
+    assert!(witness.induction_hypothesis(2, 6, 6).is_none());
+    assert!(witness.induction_hypothesis(2, 6, usize::MAX).is_none());
     let mut negative = tables.nodes;
     let Pi(_, second) = negative[field] else {
         panic!()

@@ -47,16 +47,24 @@ expect() {
     local code=0
     "$1" <"$2" >"$work/stdout" 2>"$work/stderr" || code=$?
     printf '%s %s: %s %s\n' "${1##*/}" "${2##*/}" "$code" "$(cat "$work/stderr")"
-    [[ $code == "$3" && $(cat "$work/stderr") == "$4" ]]
+    [[ $code == "$3" && $(cat "$work/stderr") == "$4" && ! -s $work/stdout ]]
+}
+lean_expect() {
+    local code=0
+    leanchecker --from-export "$1" >"$work/lean.log" 2>&1 || code=$?
+    printf 'Lean %s: %s\n' "${1##*/}" "$code"
+    [[ $code == "$2" ]]
+    grep -F "$3" "$work/lean.log"
 }
 expect "$probe" "$work/Branch.ndjson" 0 'prerequisite only: 1 groups, 0 folds'
 expect "$probe" "$work/Grove.ndjson" 0 'prerequisite only: 1 groups, 0 folds'
 expect "$probe" "$work/Sprout.ndjson" 2 'unsupported: indexed or nested inductive'
 expect "$probe" "$work/negative.ndjson" 1 'invalid: negative recursive occurrence'
 cargo test --locked --test recursive_occurrence
-for input in Branch Sprout Grove negative; do
-    expect "$release/leanfish" "$work/$input.ndjson" 2 'unsupported: group size'
+for input in Branch Sprout Grove; do
+    lean_expect "$work/$input.ndjson" 0 'Lean default kernel accepts'
 done
+lean_expect "$work/negative.ndjson" 1 'non positive occurrence'
 
 tar -tzf "$archive" >"$work/members"
 grep -E '^(good|bad)/tutorial/(11[6-9]|12[0-2])_' "$work/members" >"$work/targets"
@@ -67,24 +75,39 @@ fi
 negative_control=bad/bugs/open-term-cache-context.ndjson
 lambda_control=good/tutorial/029_defEqLambda.ndjson
 level_control=good/perf/level-max-imax.ndjson
+nat_control=good/tutorial/044_natDef.ndjson
 tar -xzf "$archive" -C "$work" -T "$work/targets" \
-    "$negative_control" "$lambda_control" "$level_control"
+    "$negative_control" "$lambda_control" "$level_control" "$nat_control"
+lean_expect "$work/$nat_control" 0 'Lean default kernel accepts'
+while read -r member; do
+    case "$member" in
+        bad/tutorial/116_*) lean_expect "$work/$member" 1 'non positive occurrence' ;;
+        bad/tutorial/117_*) lean_expect "$work/$member" 1 'non valid occurrence' ;;
+        good/*) lean_expect "$work/$member" 0 'Lean default kernel accepts' ;;
+        *) echo "No verified Lean verdict for $member" >&2; exit 1 ;;
+    esac
+done <"$work/targets"
 for binary in "$release/leanfish" "${@:2}"; do
+    expect "$binary" "$work/Branch.ndjson" 2 'unsupported: constructor field type'
+    expect "$binary" "$work/Grove.ndjson" 2 'unsupported: constructor field type'
+    expect "$binary" "$work/Sprout.ndjson" 2 'unsupported: inductive semantics'
+    expect "$binary" "$work/negative.ndjson" 1 'invalid: negative recursive occurrence'
     printf 'cb9adefe retention controls: %s\n' "$binary"
     expect "$binary" "$work/$negative_control" 1 'invalid: product type mismatch'
     expect "$binary" "$work/$lambda_control" 0 ''
     expect "$binary" "$work/$level_control" 0 ''
+    expect "$binary" "$work/$nat_control" 0 ''
+    while read -r member; do
+        case "$member" in
+            */tutorial/11[67]_*) expect "$binary" "$work/$member" 1 'malformed: inconsistent recursor parameters'; continue ;;
+            */tutorial/11[89]_*) blocker='structure elimination mode' ;;
+            */tutorial/12[01]_*) blocker='group size' ;;
+            */tutorial/122_*) blocker='structure shape' ;;
+            *) echo "No verified first blocker for $member" >&2; exit 1 ;;
+        esac
+        expect "$binary" "$work/$member" 2 "unsupported: $blocker"
+    done <"$work/targets"
 done
-while read -r member; do
-    printf 'cb9adefe expected %s: ' "${member%%/*}"
-    case "$member" in
-        */tutorial/11[67]_*|*/tutorial/12[01]_*) blocker='group size' ;;
-        */tutorial/11[89]_*) blocker='structure elimination mode' ;;
-        */tutorial/122_*) blocker='structure shape' ;;
-        *) echo "No verified first blocker for $member" >&2; exit 1 ;;
-    esac
-    expect "$release/leanfish" "$work/$member" 2 "unsupported: $blocker"
-done <"$work/targets"
 if [[ -n $pair_bin ]]; then
     python3 scripts/check-arena.py "$archive" "$pair_bin" "$release/leanfish"
     verify_pair
