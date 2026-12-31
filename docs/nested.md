@@ -9,7 +9,9 @@ either group, authorize reduction or affect `leanfish`.
 
 * Reuse the [direct probe](recursive.md)'s strict record and backward
   reference tables, direct field classifier and `check::group`. Limit input
-  to 1 MiB, one member per group, at most two parameters, eight constructors
+  to 1 MiB **before** UTF-8 decoding: oversized streams decline even if the
+  extra byte starts a multibyte character. In-bound invalid UTF-8 is malformed.
+  Allow one member per group, at most two parameters, eight constructors
   and eight fields per constructor. Read the type telescope, then check the
   parameter prefix, field count and fully applied result of **every**
   constructor. Check ownership, order and distinct names. Counts and flags
@@ -60,7 +62,7 @@ With the [fixture toolchain](../tests/fixtures/README.md) on `PATH`
 ```bash
 bash scripts/check-nested.sh
 cargo test --locked --test nested
-bash scripts/check-proof.sh
+bash scripts/test-kani-setup.sh
 ```
 
 The script regenerates and compares `tests/fixtures/nested.ndjson` (unedited
@@ -100,8 +102,9 @@ Kani 0.69.0 checks the functions used by the probe in
 The direct classifier also has its own bounded proof. These are not proofs
 of decoding, extracting heads/uses, instantiation, walking all constructors,
 the full prior checker, or positivity in general. The proofs assume faithful
-translation to the bounded representations. All 12 local gate harnesses
-passed in R-274.
+translation to the bounded representations. In R-364 the checkout-local
+Kani gate passed all 14 harnesses, including both eta and both nested
+harnesses, with 43/43 covers reached.
 
 ## Frozen replay
 
@@ -137,11 +140,16 @@ expression` (2) on the first `const`, **before** nested validation.
 | `nested-in-prop-container` | mutual universe mismatch | 4 | declines `Sort u` parameter |
 | `nested-container-universe` | mutual universe mismatch | 4 | container universe mismatch |
 
-Local paired production run, `e795b0b76a86` vs R-274 checkout: both accept
+Local paired production run, `8dbedd9c043f` vs R-364 checkout (provider
+merge `3b166c8650ef` plus the probe reader fix): both accept
 28/258 good inputs and decline 230; both reject 19/235 bad (15 invalid,
 4 malformed) and decline 216. No changed, wrong or lost decisions, crashes,
 timeouts or execution errors. **Zero additional fully checked declarations
 or completed inputs**: no production change. Probe successes and diagnostic
-stops do not count. Independent paired cb9adefe and full Mathlib results on
-the exact integrated draft are still required, as are CI and independent
-review. Mathlib was not provisioned locally (board P-1150, P-1194).
+stops do not count.
+
+The independent comparison in P-1557 measured `45ee214ed7ae` **before**
+integration. Mathlib declined on both sides at expression handling; nine
+other large inputs were omitted. Those results do not cover this revision.
+Per P-1698, the published C-39 snapshot still needs independent cb9adefe
+and full Mathlib reports against the same baseline, CI and independent review.

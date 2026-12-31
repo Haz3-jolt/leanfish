@@ -13,14 +13,15 @@ type Result<T> = std::result::Result<T, CheckError>;
 
 pub fn validate(input: impl Read) -> Result<NestedOccurrence> {
     const LIMIT: u64 = 1 << 20;
-    let mut data = String::new();
+    let mut bytes = Vec::new();
     input
         .take(LIMIT + 1)
-        .read_to_string(&mut data)
+        .read_to_end(&mut bytes)
         .map_err(|_| Malformed("stdin"))?;
-    if data.len() as u64 > LIMIT {
+    if bytes.len() as u64 > LIMIT {
         return Err(Unsupported("probe size"));
     }
+    let data = std::str::from_utf8(&bytes).map_err(|_| Malformed("stdin"))?;
     let mut tables = Tables::default();
     let mut prior = None;
     let mut evidence = None;

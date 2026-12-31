@@ -1,7 +1,7 @@
 #[path = "../examples/nested/main.rs"]
 pub mod nested;
 
-use leanfish::CheckError::{Invalid, Unsupported};
+use leanfish::CheckError::{Invalid, Malformed, Unsupported};
 use nested::validate;
 use serde_json::{Value, json};
 use std::io::Write;
@@ -196,6 +196,17 @@ fn unresolved_prerequisites() {
         validate(wrong_result.as_bytes()),
         Err(Unsupported("constructor result"))
     );
+}
+
+#[test]
+fn probe_size_precedes_utf8_decoding() {
+    const LIMIT: usize = 1 << 20;
+    let oversized = " ".repeat(LIMIT - EXPORT.find('α').unwrap()) + EXPORT;
+    assert_eq!(
+        validate(oversized.as_bytes()),
+        Err(Unsupported("probe size"))
+    );
+    assert_eq!(validate(&b"\xce"[..]), Err(Malformed("stdin")));
 }
 
 #[test]
