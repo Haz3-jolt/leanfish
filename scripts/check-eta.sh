@@ -26,15 +26,15 @@ compare() {
 
 for name in etaPlain etaDependent etaOuter; do
     LEAN_PATH="$out" leanexport Eta -- "$name" > "$out/$name.ndjson"
-    compare "$out/$name.ndjson" 0 'product as a binder domain'
+    compare "$out/$name.ndjson" 0 'general product domain'
 done
 sed 's/"arg":5,"fn":9/"arg":6,"fn":9/' "$out/etaOuter.ndjson" > "$out/etaCaptured.ndjson"
-compare "$out/etaCaptured.ndjson" 1 'product as a binder domain'
+compare "$out/etaCaptured.ndjson" 1 'general product domain'
 
 for name in good/tutorial/113_funEta good/tutorial/114_funEtaDep bad/tutorial/115_funEtaBad; do
     input="$out/${name##*/}.ndjson"
     tar -xOzf "$archive" "$name.ndjson" > "$input"
     expected=0
     if [[ $name == bad/* ]]; then expected=1; fi
-    compare "$input" "$expected" expression
+    compare "$input" "$expected" 'inductive semantics'
 done

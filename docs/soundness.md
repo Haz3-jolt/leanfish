@@ -128,7 +128,7 @@ exercise mixed declarations, non-propositional signatures and type positions.
 AC-1: Check differential and adversarial cases, complete streams and bounded
 implementation obligations. Test: `cargo test --locked --workspace && bash scripts/check-proof.sh`
 
-AC-2: Replay all public cases against `f12a9b2ba1030ea57e498f05d692b36aafa3f444`
+AC-2: Replay all public cases against `ed0932c51d12ff7f2cb5e70416674627fbdb268e`
 as `BASE` and the release candidate as `HEAD` (executables as in the paired
 replay section). This baseline includes safe definitions and inductive
 structural validation, including the rejections of tutorials 047–049. Require a valid
@@ -282,12 +282,12 @@ bash scripts/check-proof.sh
 cargo test --locked lookup_lifts_dependent_binder
 ```
 
-The script checks the Kani version and runs nine harnesses sequentially
+The script checks the Kani version and runs the harnesses sequentially
 on `src/export/inductive/arity.rs`, `src/context.rs`, `src/level/atom.rs`,
-`src/level/substitution.rs` and the library via `cargo kani`
+`src/level/substitution.rs`, `examples/recursive/field.rs` and the library via `cargo kani`
 (4 GiB virtual memory per process, GNU `timeout` at 120 s
-per harness). Only the harnesses and arbitrary input generator need `cfg(kani)`;
-they call production code. Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
+per harness). The recursive-field example and the [gated eta step](eta.md)
+are not release acceptance paths. Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
 failed checks and two satisfied covers for inductive arity, four for lookup,
 five for application, three each for levels, bindings and `complete_signature`,
 four for each prefix harness and two for `product_universes`.
