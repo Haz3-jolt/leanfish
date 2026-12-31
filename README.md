@@ -7,8 +7,9 @@ Build an independent proof checker for Lean 4 and compete in the [Lean Kernel Ar
 `leanfish` reads Lean NDJSON **3.2.0** from stdin. It checks independent
 theorems over propositions, including `theorem propId (P : Prop) (h : P) : P := h`.
 It supports universe-polymorphic theorems with `Sort` levels built from
-zero, parameters, successor, `max` and `imax`, dependent products with simple
-domains, annotated lambdas, bound variables and restricted dependent application.
+zero, parameters, successor, `max` and `imax`, dependent products including
+[scoped product domains](docs/products.md), annotated lambdas, bound variables
+and restricted dependent application.
 Theorem conclusions must be propositions. [Standalone definitions](docs/definitions.md)
 can also have non-propositional types, for example `def propAtType : Type := Prop`.
 Global constant references and Mathlib remain unsupported.
@@ -35,14 +36,17 @@ See [fixture provenance](tests/fixtures/README.md) for optional regeneration.
 
 The machine-checked results cover **bounded context lookup, lifting, argument
 type comparison, codomain substitution, guarded level operations, definition
-signature comparison and product universe folding**. For the separate proof check,
+signature comparison, product formation steps and product universe folding**.
+For the separate proof check,
 with rustup, GNU `timeout` and Cargo's bin directory on `PATH`:
 
 ```sh
-cargo install kani-verifier --version 0.69.0 --locked
-kani setup
+bash scripts/setup-kani.sh
 bash scripts/check-proof.sh
 ```
+
+Setup installs Kani 0.69.0 in `target/kani` and its Rust toolchain in
+`target/rustup`. Ordinary Cargo commands keep using your existing toolchain.
 
 See [the acceptance and proof boundary](docs/soundness.md) for the exact
 rules, assumptions, unsupported features and release application tests.
