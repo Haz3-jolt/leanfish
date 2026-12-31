@@ -6,6 +6,10 @@ Build an independent proof checker for Lean 4 and compete in the [Lean Kernel Ar
 
 Read a Lean export and check its declarations independently. Reject invalid proofs, accept valid proofs and check Mathlib with as little CPU time and memory as practical. Report unsupported inputs separately. A fast rejection of a valid proof is a correctness failure.
 
+## Implementation language
+
+Implement the checker in Rust. Choose data structures and optimizations whose behavior we can specify and prove. Keep the proof tied to the implementation that runs in the Arena.
+
 ## Formal verification objective
 
 Prove soundness of the optimized checker itself. For every input the implementation accepts, establish that its declarations satisfy the specified typing rules under the declared assumptions. Connect those rules to a consistency result and explicitly account for additional axioms. Every path to acceptance belongs in the proof, including cache reuse and specialized reductions.
