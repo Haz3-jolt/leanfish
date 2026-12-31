@@ -276,7 +276,7 @@ impl Eliminator {
         schema.at_refl(terms, result, 1).map_err(|_| Unsupported)?;
         let (expected, _) = terms.telescope::<4>(probe.ty, false)?;
         let (annotations, call) = terms.telescope::<4>(value, true)?;
-        for (actual, domain) in annotations.into_iter().zip(expected) {
+        for (&actual, &domain) in annotations.iter().zip(&expected) {
             terms.annotation(actual, domain)?;
         }
         let (head, [carrier, point, motive, seed, index, major]) = terms.spine(call)?;
