@@ -1,8 +1,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
-version=$(kani --version)
-if [[ ${version%%$'\n'*} != 'Kani Rust Verifier 0.69.0 (standalone)' ]]; then
-    echo 'Install kani-verifier 0.69.0 and run kani setup first' >&2
+source scripts/kani-env.sh
+if [[ ! -x $KANI_HOME/bin/kani ]] || ! version=$(kani --version) ||
+    [[ ${version%%$'\n'*} != 'Kani Rust Verifier 0.69.0 (standalone)' ]]; then
+    echo 'Run bash scripts/setup-kani.sh to install Kani 0.69.0' >&2
     exit 1
 fi
 ulimit -v 4194304

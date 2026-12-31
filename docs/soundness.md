@@ -253,20 +253,26 @@ On x86-64 Linux with rustup, Rust 1.100.0, Cargo's bin directory on `PATH`,
 and network access for installation, run from the root:
 
 ```sh
-cargo install kani-verifier --version 0.69.0 --locked
-kani setup
+bash scripts/setup-kani.sh
 bash scripts/check-proof.sh
 cargo test --locked lookup_lifts_dependent_binder
 ```
 
-The script checks the Kani version and runs ten harnesses sequentially
-on inductive arity, context, level atoms and the library via `cargo kani`
-(4 GiB virtual memory per process, GNU `timeout` at 120 s
-per harness). Only the harnesses and arbitrary input generator need `cfg(kani)`;
-they call production code. Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
+LEAN-50 AC-1: With a read-only default rustup home, setup and proofs use
+`target/rustup` while workspace checks keep the provisioned toolchain.
+Test: `bash scripts/test-kani-setup.sh`
+
+`scripts/check-proof.sh` checks the Kani version and runs harnesses sequentially
+with `kani` for inductive arity, context, level atoms and the
+[recursive field example](recursive.md), and `cargo kani` for the library
+(4 GiB virtual memory per process, GNU `timeout` at 120 s per harness).
+The checks exercise production code except for the separate recursive example
+and the test/Kani-only [function eta step](eta.md). Neither extends release
+acceptance. Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
 failed checks and four satisfied covers per context, prefix and let harness,
 three each for `guarded_level_rules` and `complete_signature`, and two each
-for `counts_leading_products` and `product_universes`.
+for `counts_leading_products` and `product_universes`. The recursive field
+harnesses have three covers in total and the eta harnesses have seven.
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
