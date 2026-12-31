@@ -14,11 +14,18 @@ fn check_arity(arena: &Arena, ty: u32, expected: u64) -> Result<(), CheckError> 
     });
     if actual == expected {
         Ok(())
-    } else if actual < expected && matches!(arena.get(end), Expr::App { .. } | Expr::Let { .. }) {
+    } else if actual < expected && needs_reduction(arena.get(end)) {
         Err(Unsupported("inductive arity requires reduction"))
     } else {
         Err(Invalid("inductive telescope arity mismatch"))
     }
+}
+
+fn needs_reduction(expr: &Expr) -> bool {
+    matches!(
+        expr,
+        Expr::App { .. } | Expr::Const { .. } | Expr::Let { .. }
+    )
 }
 
 impl Recursor {
