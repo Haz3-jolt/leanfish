@@ -3,6 +3,7 @@
 `Inductive::check_structure` in `src/export/inductive.rs` borrows the decoder
 and expression arena. It cannot install a declaration. Publication requires
 a separate semantic check for [field-bearing structures](structures.md),
+[closed zero-field singletons](singletons.md),
 [empty types and enumerations](enumerations.md),
 [indexed reflexivity families](indexed.md) or [direct recursion](recursive.md),
 followed by `CheckedGroup::publish`.
