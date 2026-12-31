@@ -1,0 +1,112 @@
+# Recursor equations: isolated prerequisite (LEAN-46)
+
+`src/export/inductive/equation.rs` checks one supplied rule, not a declaration.
+Its executable caller is `Family::check_eliminator` in the [direct recursion
+probe](recursive.md). The production library includes this module only for
+Kani. There is no registration, reduction, environment or change to release
+acceptance here.
+
+## Contract
+
+Given a verified constructor, let `P` be the ordered parameters, motives and
+minors, `m` its minor slot in `P`, and `F` its fields. For each direct recursive
+field `i`, the owner supplies its target recursor `Rᵢ` and ordered levels `uᵢ`.
+The only matching equation is
+
+```text
+fun P F => m F (Rᵢ.{uᵢ} P Fᵢ) ...
+```
+
+The calls enumerate only the recursive fields, in increasing order. The
+checker verifies the constructor and field count, consumes annotated lambdas,
+then peels applications from right to left. Each call must have exactly the
+shared prefix and the designated field. Remaining applications must supply
+all fields to the selected minor. At depth `d`, slot `s` denotes `#(d-1-s)`.
+The probe's domain comparison uses absolute slots too, including within
+nested products, so inserting motives and minors lifts parameter references.
+Names of binders and implicitness are irrelevant. Constants and levels use
+canonical identities; expression-table indices are pointers, not equality
+evidence. Traversal follows the bounded expected shape, never evaluates a
+supplied RHS and does not search for convertible alternatives.
+
+`CheckedBranch` is a caller contract, **not** a certificate. The caller must
+resolve references, check typing, positivity, parameter uniformity, the
+eliminator and rule set, and supply the right minor and targets independently
+of the rule. `Argument::Plain` is a known nonrecursive field, never a fallback
+for an unknown target. Decline before constructing a branch when prerequisites
+are missing. `TermView` can propagate `Unsupported` for unavailable comparisons;
+`false` means a definite annotation mismatch in the exact fragment. An
+`Invalid("computation rule")` here reports a schema mismatch, not a verdict on
+general Lean convertibility. The test-only adapters assume the external Bool
+and mutual family from the Lean sources, reconstruct the relevant prefixes and
+compare the eliminator signatures. They do not validate arbitrary groups.
+
+## Implementation proofs
+
+Run `bash scripts/check-proof.sh` with Kani 0.69.0. All 12 harnesses passed
+locally in R-287. The two new harnesses invoke `check_rule` and compare both
+success and failure against independent explicit relations:
+
+- `equation_binder_slots` (unwind 7): three prefix binders, one plain field,
+  two possible minor slots, symbolic constructor/count, annotation labels,
+  head and field variables, and a missing, exact or extra lambda. Both valid
+  selections and a wrong annotation are reachable (3/3 covers).
+- `equation_recursive_arguments` (unwind 10): two prefix binders and two
+  direct fields with distinct targets. Symbolic fields, two three-argument
+  calls, targets and single levels must agree exactly with the derived slots;
+  the last application may be missing or repeated. Success, omission, extra
+  call and swapped recursive arguments are reachable (4/4 covers).
+
+These are bounded spine proofs, not arbitrary DAG or telescope proofs. The
+proof view models annotation comparison with depth-labelled domains. It
+assumes faithful resolution and comparison; parsing, the concrete recursive
+domain matcher, metadata derivation, conversion, termination of reduction and
+end-to-end soundness are not proved. Interleaved plain and recursive fields
+are covered by concrete tests, not the two-call proof.
+
+## Differential and release evidence
+
+With the [pinned Lean toolchain](../tests/fixtures/README.md) on `PATH`:
+
+```sh
+cargo test --locked --test recursive --test recursor_rules
+bash scripts/check-recursor-rules.sh
+```
+
+Lean 4.38.0-rc1 compiled `RecursorRules.lean` including the `rfl` controls.
+The three false equations in `BadRecursorRules.lean` failed by type mismatch;
+`repeatIssue` failed termination. A motive returning `Option Token` avoids
+the trivial equality of all inhabitants of the singleton itself. Bundled
+`leanexport` reproduced all four `rule-*.ndjson` files byte for byte.
+`leanchecker --from-export` accepted them and rejected the 16 synthetic
+RHS variants as invalid recursors, agreeing with the isolated matcher.
+These include `Token.issue` instead of the minor, a call on that same
+nullary constructor, `true` instead of the Bool field, swapped `Fork` fields
+and calls, and `West.rec` instead of `East.rec` for `West.link`. The Lean
+comparison is test-only and occurs after checking the Rust result. All four
+valid exports still exit 2 on the locked release executable.
+
+The script also streams unmodified `cb9adefe` `bad/bugs` files from the VM
+archive to locked release `leanfish` and replays them separately with Lean:
+
+| File stem | Lean rejection while replaying | First release stop |
+| --- | --- | --- |
+| `unit-rec-rule` | `badR` | line 7, `const` |
+| `rec-rule-wrong-arg` | `bad` | line 9, `const` |
+| `rec-rule-ill-founded` | `boom` | line 9, `const` |
+| `nested-rec-rule-nfields` | `bad` | line 9, `const` |
+
+All four stops are `unsupported: expression` (2), expression index 1. None
+reaches the group. `Decoder::next_record` also declines inductive semantics
+after structural checks. Production wiring needs checked constant terms and
+verified single or mutual branch layouts (LEAN-15/18 and LEAN-37/40; handoff
+P-1203). Nested and indexed calls need additional metadata and are not handled.
+
+Local `scripts/check-arena.py` replay, `e795b0b76a86e5c01349cb16c65ff8b1dc1d6fcd`
+versus the R-287 working tree: all 493 outcomes unchanged. Both fully checked
+28 valid files (28 definitions), rejected 19 bad files (15 invalid, 4 malformed)
+and declined 230 good and 216 bad files. No wrong decisions, losses, crashes,
+timeouts or other errors. **Zero new fully checked files or declarations.**
+This is not independent measurement. Factory publication, paired public and
+full Mathlib replay on the exact integrated head and refreshed base, CI and
+independent review remain pending. Repeat the pair if either revision changes.

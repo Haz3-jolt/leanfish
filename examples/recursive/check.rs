@@ -1,3 +1,4 @@
+use super::equation::{Argument, CheckedBranch, Shape, SuppliedRule, TermView, check_rule};
 use super::field::{Field, Head, classify, de_bruijn, fold_recursive};
 use super::input::{Node, Tables, array, index, keys};
 use super::{Invalid, Result, Unsupported};
@@ -6,7 +7,7 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 
 #[derive(Clone)]
-enum Term {
+pub enum Term {
     Sort(usize),
     Var(usize),
     Const(usize, Vec<usize>),
@@ -15,8 +16,36 @@ enum Term {
     Lam(Box<Term>, Box<Term>),
 }
 
+impl TermView for Tables {
+    type Domain = Term;
+
+    fn shape(&self, id: usize) -> Result<Shape<'_>> {
+        Ok(match &self.nodes[id] {
+            Node::Var(index) => Shape::Var(*index),
+            Node::Const(name, levels) => Shape::Const(*name, levels),
+            Node::App(function, arg) => Shape::App(*function, *arg),
+            Node::Lam(ty, body) => Shape::Lam(*ty, *body),
+            Node::Sort(_) | Node::Pi(..) => Shape::Other,
+        })
+    }
+
+    fn domain(&self, expected: &Term, id: usize, depth: usize) -> Result<bool> {
+        Ok(expected.matches(&self.nodes, id, depth))
+    }
+}
+
+impl SuppliedRule {
+    pub(crate) fn resolve(tables: &Tables, rule: &Value) -> Result<Self> {
+        Ok(Self {
+            constructor: tables.name(&rule["ctor"])?,
+            nfields: index(&rule["nfields"])?,
+            rhs: tables.expr(&rule["rhs"])?,
+        })
+    }
+}
+
 impl Term {
-    fn app(self, arg: Self) -> Self {
+    pub(crate) fn app(self, arg: Self) -> Self {
         Self::App(Box::new(self), Box::new(arg))
     }
 
@@ -24,7 +53,7 @@ impl Term {
         slots.fold(self, |term, slot| term.app(Var(slot)))
     }
 
-    fn pi(self, domains: &[Self]) -> Self {
+    pub(crate) fn pi(self, domains: &[Self]) -> Self {
         domains.iter().rev().fold(self, |body, domain| {
             Self::Pi(Box::new(domain.clone()), Box::new(body))
         })
@@ -36,7 +65,7 @@ impl Term {
         })
     }
 
-    fn matches(&self, nodes: &[Node], id: usize, depth: usize) -> bool {
+    pub(crate) fn matches(&self, nodes: &[Node], id: usize, depth: usize) -> bool {
         match (self, &nodes[id]) {
             (Sort(level), Node::Sort(actual)) => level == actual,
             (Var(slot), Node::Var(index)) => de_bruijn(*slot, depth) == Some(*index),
@@ -177,18 +206,28 @@ impl Family {
             .check(tables, &rec["type"], "eliminator type")?;
         let mut levels = vec![level];
         levels.extend(&self.levels);
-        let call = Const(self.rec, levels).apply(0..major);
         let mut rules = Vec::new();
-        for (index, ctor) in self.constructors.iter().enumerate() {
-            let minor = Var(motive + 1 + index).apply(major..major + ctor.fields.len());
-            let rhs = fold_recursive(&ctor.fields, major, minor, |rhs, slot| {
-                rhs.app(call.clone().app(Var(slot)))
-            });
-            let supplied = &rec["rules"][index]["rhs"];
-            rhs.lam(&self.fields(ctor))
-                .lam(&prefix)
-                .check(tables, supplied, "computation rule")?;
-            rules.push(json!({"ctor":ctor.name,"nfields":ctor.fields.len(),"rhs":supplied}));
+        for (position, ctor) in self.constructors.iter().enumerate() {
+            let fields: Vec<_> = self
+                .fields(ctor)
+                .into_iter()
+                .zip(ctor.fields.iter().map(|field| match field {
+                    Field::Parameter(_) => Argument::Plain,
+                    Field::Recursive => Argument::Direct {
+                        recursor: self.rec,
+                        levels: &levels,
+                    },
+                }))
+                .collect();
+            let branch = CheckedBranch {
+                constructor: ctor.name,
+                prefix: &prefix,
+                minor: motive + 1 + position,
+                fields: &fields,
+            };
+            let rule = &rec["rules"][position];
+            check_rule(tables, &branch, SuppliedRule::resolve(tables, rule)?)?;
+            rules.push(json!({"ctor":ctor.name,"nfields":ctor.fields.len(),"rhs":rule["rhs"]}));
         }
         let mut expected_params = vec![fresh];
         expected_params.extend(&self.universes);

@@ -1,6 +1,8 @@
-mod check;
+pub(crate) mod check;
+#[path = "../../src/export/inductive/equation.rs"]
+pub(crate) mod equation;
 mod field;
-mod input;
+pub(crate) mod input;
 
 use input::{Record, Tables, keys};
 use leanfish::CheckError::{self, Invalid, Malformed, Unsupported};
