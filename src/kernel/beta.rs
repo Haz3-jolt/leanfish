@@ -4,8 +4,10 @@ use crate::context::{BinderType, apply, instantiate};
 pub(super) struct Budget(usize);
 
 impl Budget {
+    pub(super) const LIMIT: usize = 4_000_000;
+
     pub(super) fn new() -> Self {
-        Self(4_000_000)
+        Self(Self::LIMIT)
     }
 
     pub(super) fn spend(&mut self, steps: usize) -> Result<(), CheckError> {
@@ -30,9 +32,8 @@ impl Inferred {
         }
     }
 
-    pub(super) fn apply(mut self, argument: Self, budget: &mut Budget) -> Result<Self, CheckError> {
+    pub(super) fn apply(mut self, argument: Self) -> Result<Self, CheckError> {
         use BinderType::{Arrow, Sort};
-        budget.spend(self.ty.len())?;
         let replacement = argument.body.filter(|_| argument.ty.len() == 1);
         if replacement.is_none()
             && let [domain @ Sort(_)] = argument.ty.as_slice()
@@ -100,7 +101,7 @@ fn verify_step<const SIZE: usize>(length: usize) {
     argument.ty.truncate(arity);
     let body = function.body;
     let replacement = argument.body.filter(|_| arity == 1);
-    let result = function.apply(argument, &mut Budget::new());
+    let result = function.apply(argument);
     if arity == 1
         && length >= 2
         && actual[0] == source[length - 1]

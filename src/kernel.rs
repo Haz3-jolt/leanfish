@@ -590,12 +590,13 @@ fn infer<const DEFINITION: bool>(
                     if inferred.ty.len() < 2 {
                         return Err(Invalid("expected a function"));
                     }
+                    simple.budget.spend(inferred.ty.len())?;
                     pending.push(Frame::Argument(inferred));
                     value = argument;
                     continue 'visit;
                 }
                 Frame::Argument(function) => {
-                    inferred = function.apply(inferred, &mut simple.budget)?;
+                    inferred = function.apply(inferred)?;
                     if matches!(inferred.ty[0], BinderType::Arrow(..)) {
                         expand_result(&mut inferred.ty)?;
                         inferred.body = None;
@@ -741,6 +742,49 @@ mod tests {
             assert_eq!(cached, fresh, "{theorem:?}");
             cached
         }
+    }
+
+    #[test]
+    fn pending_applications_charge_shared_spines_before_visiting_arguments() {
+        let binders = 64;
+        let applications = 8;
+        let mut terms = Terms::default();
+        let [domain, zero, _] = terms.primitives();
+        let mut function = zero;
+        for _ in 0..binders {
+            function = terms.add(Expr::Lam {
+                domain,
+                body: function,
+            });
+        }
+        let mut argument = zero;
+        for _ in 0..applications {
+            argument = terms.add(Expr::App { function, argument });
+        }
+        let check = |steps: usize, mut context| {
+            let declarations = Declarations::new();
+            let mut simple = Simple::new(&declarations, false);
+            simple.budget.spend(Budget::LIMIT - steps).unwrap();
+            let mut scope = Scope::new(&terms.arena.levels, &[]).unwrap();
+            infer::<false>(
+                &terms.arena,
+                argument,
+                &mut context,
+                &mut scope,
+                &mut simple,
+            )
+            .err()
+        };
+        let cost = applications * (1 + binders + 1);
+        assert_eq!(
+            check(cost - 1, vec![]),
+            Some(Unsupported("beta work limit"))
+        );
+        assert_eq!(check(cost, vec![]), Some(Invalid("unbound variable")));
+        assert_eq!(
+            check(cost, vec![BinderType::Sort(0)]),
+            Some(Invalid("argument type mismatch"))
+        );
     }
 
     #[test]
