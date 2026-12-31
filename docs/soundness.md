@@ -91,6 +91,10 @@ The [Lean comparison](../tests/fixtures/README.md) checks a real export.
 
 ## Typing rules in `src/kernel.rs`
 
+The rules below describe `check_simple`. Only its product-domain decline
+restarts the entire judgment under the [scoped product rules](products.md).
+That path does not reuse the prefix cache or a partial typing result.
+
 Contexts list binder types oldest first; `#0` is the newest variable. A
 stored type is relative to the context **before** its binder. The context is
 well formed if each entry is a scoped `Sort` or `Var(j)` referring in that
@@ -125,7 +129,7 @@ An index equal to `d` denotes the removed variable: replace it with `k + d`
 to avoid capture. Fail if this needs a missing variable, a proof as a type,
 or an overflowing index. A failed substitution discards the whole inference.
 
-`check_theorem` requires structural equality of the two complete vectors,
+`check_simple` requires structural equality of the two complete vectors,
 independent of names or `ExprId`. Both traversals are iterative; `infer`
 uses frames to return from lambda bodies and to visit both operands of an
 application in order. There is no judgment cache,
@@ -136,7 +140,7 @@ of `h` was stored as `Var(0)` and becomes `Var(1)` in the body.
 ### Paired binders (LEAN-5)
 
 The two walks would start empty. While the next product and lambda have
-the same domain ID, `check_theorem` validates or reuses that domain once before extending
+the same domain ID, `check_simple` validates or reuses that domain once before extending
 their common context. Inductively, both separate walks would see the same
 arena node in exactly this context and push the same entry. A failure here
 is the type walk's own error. No proof-only check moves ahead of formation.
@@ -221,12 +225,12 @@ bash scripts/check-proof.sh
 cargo test --locked lookup_lifts_dependent_binder
 ```
 
-The script checks the Kani version and runs five harnesses sequentially
-on `src/context.rs`, `src/level/atom.rs` and the library via `cargo kani`
+The script checks the Kani version and runs the harnesses sequentially
+on standalone modules and the library via `cargo kani`
 (4 GiB virtual memory per process, GNU `timeout` at 120 s
 per harness). Only the harnesses and arbitrary input generator need `cfg(kani)`;
 they call production code. Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
-failed checks and four satisfied covers per context and kernel harness, three for levels.
+failed checks and all reachable cover goals, including the [product harnesses](products.md).
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
@@ -304,9 +308,9 @@ sufficient memory. No consistency, resource bound or full Lean result follows.
 
 Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
-mutual groups, product domains, axioms, definitions, opaque declarations,
-quotients, inductives, recursors, applications in types, products as terms,
-computed types as `Sort` arguments, constants, lets, projections,
+mutual groups, axioms, definitions, opaque declarations,
+quotients, inductives, recursors, applications in types, products as terms and
+computed types as `Sort` arguments outside the scoped fragment, constants, lets, projections,
 literals and expression metadata. Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the
 tables so far, including nested inductive declarations and recursor rules.

@@ -4,6 +4,8 @@ use std::process::{Command, Stdio};
 
 #[path = "cli/inductives.rs"]
 mod inductives;
+#[path = "cli/products.rs"]
+mod products;
 
 const IDENTITY: &str = include_str!("fixtures/identity.ndjson");
 
@@ -533,12 +535,16 @@ fn polymorphic_constant_boundary() {
 #[test]
 fn unsupported_rules() {
     verdict(&mutated("\"all\":[1]", "\"all\":[1,2]"), "unsupported");
+}
+
+#[test]
+fn product_domain_mismatched_lambda() {
     verdict(
         &append(
             primitives(),
             &[binder(7, "forallE", 4, 4), theorem(1, 7, 6)],
         ),
-        "unsupported",
+        "invalid",
     );
 }
 

@@ -3,6 +3,8 @@ use crate::context::{BinderType, LocalContext, apply, lookup};
 use crate::level::{LevelId, Scope};
 use crate::term::{Arena, Expr, ExprId, Theorem};
 
+mod product;
+
 const PREFIX_LIMIT: usize = 1024;
 
 enum PrefixStep {
@@ -108,6 +110,17 @@ pub fn check_theorem(
     theorem: &Theorem,
     cache: &mut PrefixCache,
 ) -> Result<(), CheckError> {
+    match check_simple(arena, theorem, cache) {
+        Err(product::DOMAIN) => product::check(arena, theorem, true),
+        result => result,
+    }
+}
+
+fn check_simple(
+    arena: &Arena,
+    theorem: &Theorem,
+    cache: &mut PrefixCache,
+) -> Result<(), CheckError> {
     let mut scope = Scope::new(&arena.levels, &theorem.params)?;
     let mut prefix = 0;
     let mut local = (!theorem.params.is_empty() || cache.limit == 0).then(LocalContext::new);
@@ -200,7 +213,7 @@ fn check_domain(
             type_universe(context, index)?;
             Ok(BinderType::Var(index))
         }
-        Expr::Pi { .. } => Err(Unsupported("product as a binder domain")),
+        Expr::Pi { .. } => Err(product::DOMAIN),
         Expr::App { .. } => Err(Unsupported("application in a type")),
         Expr::Lam { .. } => Err(Invalid("lambda used as a type")),
     }
@@ -678,10 +691,11 @@ mod tests {
                     value,
                 };
                 assert_eq!(
-                    terms.compare(&mut cache, &theorem),
+                    check_simple(&terms.arena, &theorem, &mut cache),
                     separate(&terms.arena, &theorem),
                     "{theorem:?}"
                 );
+                let _ = terms.compare(&mut cache, &theorem);
             }
         }
     }
