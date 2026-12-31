@@ -6,6 +6,12 @@ Build an independent proof checker for Lean 4 and compete in the [Lean Kernel Ar
 
 Read a Lean export and check its declarations independently. Reject invalid proofs, accept valid proofs and check Mathlib with as little CPU time and memory as practical. Report unsupported inputs separately. A fast rejection of a valid proof is a correctness failure.
 
+## Formal verification objective
+
+Prove soundness of the optimized checker itself. For every input the implementation accepts, establish that its declarations satisfy the specified typing rules under the declared assumptions. Connect those rules to a consistency result and explicitly account for additional axioms. Every path to acceptance belongs in the proof, including cache reuse and specialized reductions.
+
+Track the scope of each theorem from the internal representation through parsing and the release executable. Document any trusted components and any gap between the code proved and the code shipped. The implementation has no verification claim yet.
+
 ## Evidence for a release
 
 - Pin the checker revision, the Arena revision and the Lean export format so another team can reproduce the run.
