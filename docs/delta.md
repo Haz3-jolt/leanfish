@@ -1,6 +1,6 @@
 # Checked definition heads (LEAN-26)
 
-**Prerequisite only.** Base `f95da56cb891` checks the first definition in
+**Prerequisite only.** Base `b37515c42d91` checks the first definition in
 both isolated exports and publishes its signature, not its body or commit
 ordinal. It resolves the constant and checks its universe arguments, but
 `kernel::type_head` declines both exports with `constant in a type`. The
@@ -64,8 +64,19 @@ companions the replay requires exit 1 and a kernel declaration type mismatch
 naming `deltaUse`, `loop_unfolded_once_bad` or `unfold_before_literal_bad`,
 respectively. A parser error does not count as a rejection. The locked release
 checker declined all seven. The script checks `lean --githash` next to the
-resolved `leanchecker-paranoid`, not a separate `lean` on `PATH`. If needed,
-with `elan` installed, expose the pinned toolchain in the replay shell:
+resolved `leanchecker-paranoid`, not a separate `lean` on `PATH`.
+
+If the Ubuntu reviewer image lacks `elan`, run this from the repository
+root to provision it under the ignored build directory without `sudo`:
+
+```sh
+mkdir -p target/lean-tools
+(cd target/lean-tools && apt download elan && dpkg-deb -x elan_*.deb .)
+export ELAN_HOME="$PWD/target/lean-tools/elan"
+export PATH="$PWD/target/lean-tools/usr/bin:$PATH"
+```
+
+With `elan` available, expose the pinned toolchain in the same shell:
 
 ```sh
 export ELAN_TOOLCHAIN=leanprover/lean4:v4.38.0-rc1
@@ -83,8 +94,16 @@ archive=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
 
 Test: `python3 scripts/check-delta.py --blocked "$head" "$archive"`
 
-AC-3: The local locked release pair versus `f95da56cb891` is unchanged on all 493
-downloadable cases: 32/258 valid accepted, 42/235 invalid rejected, 419 declines,
+On reviewed revision `998496f9606d`, the pinned replay recorded four Lean
+accepts, the three named type mismatches and seven leanfish declines
+(LEAN-26 P-5134). Factory C-20 changed from pending to passing at event
+15819 on that revision (P-5141). The hosted `check` job runs the full
+`scripts/check-proof.sh` suite via `scripts/test-kani-setup.sh`, including
+`checked_delta_step`. The seven-input Lean replay is separate from CI;
+repeat both checks after a refresh.
+
+AC-3: The local locked release pair versus `b37515c42d91` is unchanged on all 493
+downloadable cases: 33/258 valid accepted, 44/235 invalid rejected, 416 declines,
 zero gains, losses, wrong decisions or errors. Both accept `renovation/066_PBox`
 and `perf/level-max-imax`;
 `bash scripts/check-wide.sh "$archive"` also checks its invalid mutation against
