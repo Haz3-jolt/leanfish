@@ -24,6 +24,18 @@ fn imax_le_max() {
 }
 
 #[test]
+fn imax_order_across_mask_halves() {
+    let params: Vec<_> = (1..=128).map(NameId).collect();
+    let mut levels = Levels(vec![Param(params[63]), Param(params[127])]);
+    let guarded = push(&mut levels, IMax(FIRST, SECOND));
+    let maximum = push(&mut levels, Max(FIRST, SECOND));
+    let mut scope = Scope::new(&levels, &params).unwrap();
+    assert_eq!(scope.leq(guarded, maximum), Ok(true));
+    assert_eq!(scope.leq(SECOND, guarded), Ok(true));
+    assert_eq!(scope.leq(FIRST, guarded), Ok(false));
+}
+
+#[test]
 fn imax_not_ge_left() {
     let mut levels = Levels(PARAMS.map(Param).to_vec());
     let guarded = push(&mut levels, IMax(FIRST, SECOND));

@@ -19,15 +19,15 @@ fn guarded_order() {
         kani::assume(variable <= 2);
         let (mut atom, mut witness) = match variable {
             0 => (Atom::ONE, [0, 0]),
-            1 => (Atom::parameter(1), [3, 0]),
-            _ => (Atom::parameter(2), [0, 3]),
+            1 => (Atom::parameter(0), [3, 0]),
+            _ => (Atom::parameter(1), [0, 3]),
         };
         if kani::any() {
             atom = atom.successor().unwrap();
         }
         for (index, value) in witness.iter_mut().enumerate() {
             if kani::any() {
-                atom = atom.when_positive(Atom::parameter(1 << index));
+                atom = atom.when_positive(Atom::parameter(index));
                 *value = (*value).max(1);
             }
         }
