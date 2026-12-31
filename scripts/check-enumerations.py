@@ -112,7 +112,24 @@ def compare(binary):
     for name in ["VoidToken", "Signal", "ChoiceProof", "pickOn", "pickOff", "pickMiddle", "pickValue",
                  "forwardVoid", "forwardSwitch"]:
         check(binary, name, export(name), OK)
-    check_selection(binary, export("Switch"))
+    switch = export("Switch")
+    check_selection(binary, deepcopy(switch))
+    for renamed in [False, True]:
+        records = deepcopy(switch)
+        if renamed:
+            level, = records[-1]["inductive"]["recs"][0]["levelParams"]
+            param, = (row for row in records if row.get("in") == level)
+            param["str"]["str"] = "v"
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "Switch.ndjson"
+            path.write_text("".join(json.dumps(row) + "\n" for row in records))
+            result = subprocess.run(["leanchecker", "--from-export", path], capture_output=True, text=True)
+        if result.returncode != int(renamed) or (
+            renamed and "Invalid recursor Switch.rec" not in result.stdout + result.stderr
+        ):
+            raise SystemExit(f"unexpected pinned recursor outcome: {result}")
+        check(binary, "Switch.rec universe", records,
+              "invalid: incorrect enumeration recursor universe" if renamed else OK)
     for name in ["EmptySignature", "SwitchSignature", *CASES]:
         if name == "selectedOn":
             continue

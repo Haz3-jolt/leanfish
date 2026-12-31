@@ -612,7 +612,7 @@ impl<R: BufRead> Decoder<R> {
                 return Err(Malformed("duplicate declaration group member"));
             }
         }
-        if name == NameId(0) || !members.contains(&name) {
+        if !members.contains(&name) {
             return Err(Malformed("invalid declaration group"));
         }
         let params = decl
@@ -725,9 +725,6 @@ impl<R: BufRead> Decoder<R> {
                 constant: Object(constant),
             } => {
                 let name = self.name(constant.name)?;
-                if name == NameId(0) {
-                    return Err(Malformed("anonymous constant"));
-                }
                 let levels = constant
                     .us
                     .into_iter()

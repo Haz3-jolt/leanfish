@@ -22,6 +22,9 @@ identity, constructor ownership, tag positions, exact recursor name, arities,
 and rule membership. Require a single closed `T : Sort s` with zero or `n ≥ 2`
 nullary constructors. No term or universe parameters, indices, fields, mutual
 groups, unsafe declarations, recursion, K, eta or projections. Require each
+large eliminator to use Lean’s generated root universe name `u` because
+the family has no universe parameters. A consistent rename changes the
+exported recursor and fails the pinned differential. Require each
 constructor result to be exactly `T` with no universe arguments. In this
 fragment there is no recursive argument to justify by positivity.
 

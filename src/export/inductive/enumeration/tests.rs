@@ -40,6 +40,23 @@ fn empty_and_two_constructors() {
 }
 
 #[test]
+fn renamed_recursor_universe_cannot_publish() {
+    for pre in [0, 1] {
+        let input = edit(|record| {
+            if record["in"] == 5 {
+                record["str"] = json!({"pre": pre, "str": if pre == 0 { "v" } else { "u" }});
+            }
+        });
+        let mut declarations = Declarations::new();
+        assert_eq!(
+            publish(&input, &mut declarations),
+            Err(Invalid("incorrect enumeration recursor universe"))
+        );
+        assert!(declarations.is_empty());
+    }
+}
+
+#[test]
 fn constants_follow_the_export_decoder() {
     let legacy = SWITCH.replace("3.2.0", "3.1.0");
     let anonymous = edit(|record| {
@@ -49,7 +66,7 @@ fn constants_follow_the_export_decoder() {
     });
     for (input, expected) in [
         (legacy, Unsupported("3.1.0 constant")),
-        (anonymous, Malformed("anonymous constant")),
+        (anonymous, Invalid("incorrect enumeration motive or minor")),
     ] {
         let outcome = crate::check_export(input.as_bytes());
         assert_eq!(outcome, Err(expected));

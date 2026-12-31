@@ -67,6 +67,16 @@ pub(in crate::export) fn check<R: BufRead>(
     }
     let constructors: Vec<_> = signatures.iter().map(|ctor| ctor.name.0).collect();
     let universe = recursor.params.first().copied();
+    // These families declare no universe parameters, so Lean always generates
+    // the root name u when elimination introduces a motive universe.
+    if let Some(name) = universe
+        && decoder
+            .canonical
+            .get(&(NameId(0), Component::Str("u".into())))
+            != Some(&name)
+    {
+        return Err(Invalid("incorrect enumeration recursor universe"));
+    }
     let domain = |id| match *arena.get(id) {
         Expr::Pi { domain, body } if constant(domain) == Some(owner) => {
             let Expr::Sort(level) = arena.get(body) else {
