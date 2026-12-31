@@ -1,5 +1,5 @@
 use super::*;
-use crate::export::{Line, OtherExpr};
+use crate::export::Line;
 use serde_json::{Value, json};
 
 const SWITCH: &str = include_str!("../../../../tests/fixtures/enumeration.ndjson");
@@ -16,7 +16,6 @@ fn visit_groups(
 ) -> Vec<Result<(), CheckError>> {
     let mut decoder = Decoder::new(&[][..]);
     let mut arena = Arena::default();
-    let mut constants = Vec::new();
     let mut params = Vec::new();
     let mut results = Vec::new();
     for record in input.lines() {
@@ -25,41 +24,20 @@ fn visit_groups(
             Line::Inductive {
                 inductive: Object(group),
             } => {
-                let checked = check(
-                    &group,
-                    &decoder,
-                    &arena,
-                    declarations,
-                    |id| {
-                        constants
-                            .iter()
-                            .find_map(|&(key, name)| (id == key).then_some(name))
-                    },
-                    |id| {
-                        params
-                            .iter()
-                            .find_map(|&(key, name)| (id == key).then_some(name))
-                    },
-                );
+                let checked = check(&group, &decoder, &arena, declarations, |id| {
+                    params
+                        .iter()
+                        .find_map(|&(key, name)| (id == key).then_some(name))
+                });
                 results.push(checked.map(|members| receive(&members)));
-            }
-            Line::OtherExpr {
-                ie,
-                expr: OtherExpr::Const(Object(constant)),
-            } => {
-                let name = decoder.name(constant.name).unwrap();
-                for &level in &constant.us {
-                    arena.levels.resolve(level).unwrap();
-                }
-                let slot = arena.push(ie, Expr::BVar(usize::MAX)).unwrap();
-                if constant.us.is_empty() && name != NameId(0) {
-                    constants.push((slot, name));
-                }
             }
             Line::Definition { .. } | Line::Theorem { .. } => break,
             _ => {
                 decoder.input = record.as_bytes();
-                decoder.next_record(&mut arena).unwrap().unwrap();
+                if let Err(error) = decoder.next_record(&mut arena) {
+                    results.push(Err(error));
+                    break;
+                }
                 if let Line::Param { il, param } = line {
                     params.push((
                         arena.levels.resolve(il).unwrap(),
@@ -79,10 +57,28 @@ fn empty_and_two_constructors() {
     assert!(matches!(recursive, Err(Unsupported(_))));
     assert_eq!(prop, Ok(()));
     assert_eq!(groups(SWITCH), [Ok(())]);
-    assert!(matches!(
+    assert_eq!(
         crate::check_export(SWITCH.as_bytes()),
-        Err(Unsupported(_))
-    ));
+        Err(Unsupported("inductive semantics"))
+    );
+}
+
+#[test]
+fn constants_follow_the_export_decoder() {
+    let legacy = SWITCH.replace("3.2.0", "3.1.0");
+    let anonymous = edit(|record| {
+        if record["ie"] == 2 {
+            record["const"]["name"] = json!(0);
+        }
+    });
+    for (input, expected) in [
+        (legacy, Unsupported("3.1.0 constant")),
+        (anonymous, Malformed("anonymous constant")),
+    ] {
+        let outcome = crate::check_export(input.as_bytes());
+        assert_eq!(outcome, Err(expected));
+        assert_eq!(groups(&input), [outcome]);
+    }
 }
 
 fn edit(mut update: impl FnMut(&mut Value)) -> String {

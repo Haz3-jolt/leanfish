@@ -1,7 +1,8 @@
 # Empty types and enumerations: isolated prerequisite
 
-**No release authorization.** On the `32fa426` refresh of `8dbedd9c`, `const`
-still declines before the first inductive in these examples. After validating
+**No release authorization.** With LEAN-12 (`7a013c839447`), the release
+decoder reads 3.2.0 constants and checks group structure, but declines
+unresolved inductive semantics. In the isolated checker, after validating
 the last rule, `src/export/inductive/enumeration.rs` returns borrowed declaration
 records in family, constructor-tag, recursor order. These are test-only inputs
 for a future builder, not checked environment entries or permission to reduce.
@@ -56,10 +57,11 @@ the major/result check, general telescope induction, registration or consistency
 `tests/fixtures/enumeration.ndjson` is an independently written `Switch`
 example. The existing Lean export `inductives.ndjson` supplies `Hollow`,
 `Sprout` (unsupported) and `Truce`. Tests retain flags that the release
-decoder discards. To reserve expression IDs on this base, the fixture reader
-uses an out-of-scope variable for each constant and a separate ID-to-name
-lookup for bare constants only. Parameter lookup uses decoded `param` records.
-No variable alone can supply a constant. The reader stops at a definition or
+decoder discards. The fixture reader uses the shared decoder and arena.
+Only an `Expr::Const` with no level arguments can name a family or constructor.
+`constants_follow_the_export_decoder` checks that 3.1.0 constants still
+decline and anonymous constants are malformed. Parameter lookup uses decoded
+`param` records. The reader stops at a definition or
 theorem and is not a stream checker. `handoff_only_after_the_final_rule` tests
 the two- and four-member batches, reversed storage order, and that a forged
 last branch gives the consumer nothing.
@@ -108,9 +110,12 @@ export mutations, not Lean importing a forged recursor.
 CI runs this differential unconditionally with the pinned tools in a scratch
 directory. The separate `bash scripts/check-enumerations.sh --fixtures` replay
 passed on `Hollow`, `Truce`, the synthetic `Switch` and five mutations. It
-cannot substitute for the differential. The locked release declined all 11
-differential streams and all eight fixture probes with exit 2 and
-`unsupported: expression`, **not** matching semantic decisions.
+cannot substitute for the differential. On the LEAN-12 refresh (R-624), both
+checks passed. In each suite the locked release rejects `MissingBranch` with
+exit 1 and `malformed: inconsistent recursor parameters`. The other ten
+differential streams and seven fixture probes exit 2 with `unsupported: inductive
+semantics`. This includes both the correct and forged `Switch.on` rules. The
+structural rejection does not establish semantic validation.
 
 ## Public replay
 
@@ -128,7 +133,7 @@ for file in target/arena/{good/tutorial/{03[678],06[234]},bad/tutorial/073}_*.nd
 done
 ```
 
-| Tutorial | First release stop (line) | Isolated groups only |
+| Tutorial | First release stop before LEAN-12 (line) | Isolated groups only |
 | --- | --- | --- |
 | 036, 062 | `const` (10) | empty data passes |
 | 037, 063 | `const` (7) | two constructors pass |
@@ -164,12 +169,11 @@ locked-release replay on the refreshed checkout also returned 28 accepts,
 19 rejects and 446 declines, including all seven tutorial stops above. This
 is not an independent integrated pair or a gain in checked declarations.
 
-The refresh includes main but not LEAN-12's `Expr::Const` or LEAN-15's
-builder. The unlanded `7c7415035200` provider uses `[Signature; 3]`, not the
-`n+2` signatures required here. P-1820 holds further implementation and
-review until both providers land. Refresh against those providers first.
-Replace fixture lookups with the shared arena, retain flags in production,
-and feed only a successful batch to the shared `CheckedGroup` builder.
+The LEAN-12 refresh does not include LEAN-15's builder. The draft at
+`773207b16a36` uses `[Signature; 3]` and a single constructor, not the `n+2`
+signatures and distinct enumeration descriptor required here. After the
+shared provider lands, replace the fixture's parameter lookup, retain flags
+in production, and feed only a successful batch to `CheckedGroup`.
 Preflight all names before one atomic publication, including a collision on
 the last name. Do not add a second environment or enable application reduction
 without a checked major and the corresponding kernel proof.

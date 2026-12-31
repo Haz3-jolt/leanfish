@@ -1,6 +1,5 @@
 use super::*;
 use crate::level::{LevelId, Scope};
-use crate::term::ExprId;
 use rules::Domain;
 
 mod rules;
@@ -11,7 +10,6 @@ pub(super) fn check<'group, R: BufRead>(
     decoder: &Decoder<R>,
     arena: &Arena,
     declarations: &HashSet<NameId>,
-    constant: impl Fn(ExprId) -> Option<NameId>,
     parameter: impl Fn(LevelId) -> Option<NameId>,
 ) -> Result<Vec<&'group DeclRefs>, CheckError> {
     group.check_structure(decoder, arena)?;
@@ -60,6 +58,10 @@ pub(super) fn check<'group, R: BufRead>(
         return Err(Invalid("incorrect enumeration elimination"));
     }
     let owner = decoder.name(ty.decl.name)?;
+    let constant = |id| match arena.get(id) {
+        Expr::Const { name, levels } if levels.is_empty() => Some(*name),
+        _ => None,
+    };
     for Object(ctor) in &group.ctors {
         let result = arena.resolve(ctor.decl.r#type)?;
         if matches!(arena.get(result), Expr::App { .. }) {

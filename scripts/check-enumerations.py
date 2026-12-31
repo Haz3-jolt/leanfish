@@ -11,10 +11,11 @@ import tempfile
 FIXTURES = Path("tests/fixtures")
 PIN = "4b0b4e960f459d46bcc702df65fcda065cba602f"
 OK = "Ok(())"
+BAD_PARAMS = 'Err(Malformed("inconsistent recursor parameters"))'
 BAD_TYPE = 'Err(Invalid("incorrect enumeration motive or minor"))'
 BAD_BRANCH = 'Err(Invalid("incorrect enumeration branch"))'
 CASES = {
-    "MissingBranch": ("Switch.rec", 'Err(Malformed("inconsistent recursor parameters"))'),
+    "MissingBranch": ("Switch.rec", BAD_PARAMS),
     "SwappedTags": ("Switch.rec", BAD_TYPE),
     "WrongMotive": ("Switch.rec", BAD_TYPE),
     "LargeChoice": ("ChoiceProof.rec", BAD_TYPE),
@@ -32,9 +33,13 @@ def check(binary, label, records, expected):
     if actual != [f"isolated group: {expected}"]:
         raise SystemExit(f"{label}: expected {expected}, got {output}")
     release = subprocess.run([binary], input=data, capture_output=True, timeout=30)
-    if (release.returncode, release.stdout, release.stderr) != (2, b"", b"unsupported: expression\n"):
+    if expected == BAD_PARAMS:
+        status, message = 1, "malformed: inconsistent recursor parameters"
+    else:
+        status, message = 2, "unsupported: inductive semantics"
+    if (release.returncode, release.stdout, release.stderr) != (status, b"", f"{message}\n".encode()):
         raise SystemExit(f"{label}: unexpected release outcome {release}")
-    print(f"{label}: isolated {expected}; release declined at expression")
+    print(f"{label}: isolated {expected}; release {message}")
 
 
 def check_selection(binary, records):
@@ -120,7 +125,7 @@ def compare(binary):
         candidate = records.pop()["def"]
         expected = CASES[name][1] if name in CASES else OK
         check(binary, name, signature(records, candidate), expected)
-    print("Pinned Lean differential passed for isolated groups; release declined every stream")
+    print("Pinned Lean differential passed for isolated groups; release checked structure only")
 
 
 def replay(binary):
