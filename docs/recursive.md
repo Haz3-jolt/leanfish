@@ -105,16 +105,17 @@ composition against independently constructed syntax and Lean's actual IH.
 ## Reproduce
 
 With the pinned `lean` and `leanexport` on `PATH`, run
-`bash scripts/check-recursive-occurrence.sh` (optional archive argument).
+`bash scripts/check-recursive-occurrence.sh` (optional archive argument,
+then additional locked-release binaries for the three retention controls).
 It regenerates `Branch.ndjson`, `Sprout.ndjson` and `Grove.ndjson`, checks the separate
 negative Lean source and runs the focused Rust tests and release binaries.
 Lean rejects the negative declaration, so its stdin case is **synthetic**:
 replace `A → Branch A` with `Branch A → A` in the constructor only.
 
-R-385 local locked-release replay, **not** the published draft comparison:
+R-450 local locked-release replay, **not** the published draft comparison:
 
-* Base: `2181d3ce907755be703bd73575eca2a02f6b0d29` (`origin/main`).
-* Candidate: `73f628978e26bcea47e9375d658bdd492e1f5910` (provider merge,
+* Base: `74fd6f0b068da805deb7e387ddc551c0035cd406` (`origin/main`).
+* Candidate: `572eca0f1a560cb89057d66f31144708627fba72` (provider merge,
   with the base as its second parent). The probe is candidate-only.
 
 | Input | Lean 4.38.0-rc1 `leanchecker --from-export` | Release probe | Production stdin, both |
@@ -133,7 +134,7 @@ are also unmeasured.
 
 | cb9adefe public suite | Base | Candidate |
 |---|---|---|
-| 258 good | 29 accepted, 229 declined | 29 accepted, 229 declined |
+| 258 good | 30 accepted, 228 declined | 30 accepted, 228 declined |
 | 235 bad | 16 invalid, 4 malformed, 215 declined | 16 invalid, 4 malformed, 215 declined |
 
 All 493 transitions were unchanged: zero false accepts, false rejects, lost
@@ -144,27 +145,34 @@ progress only. Full Mathlib was not available locally.
 
 ### Integrated evidence gate (LEAN-35 AC-15/16)
 
-Neither P-1799 nor P-1993 measured an integrated head. Both used `49c2545fd073`,
-which contains neither `8dbedd9c043f` nor `2181d3ce9077`. Recheck both losses
-from P-1993 on the published pair. In the local pair, both binaries preserved
-Lean's rejection of `bad/bugs/open-term-cache-context` (exit 1, `invalid:
-product type mismatch`) and acceptance of `good/tutorial/029_defEqLambda`
-(exit 0). These are retained decisions, not gains.
+P-2132 retained 49 decisions on `2181d3ce9077` → `8bd8af14841d`, but predates
+C-22. Pairing the same head with the newer base (P-2376) lost
+`good/perf/level-max-imax`: the old binary declined with `unsupported: too
+many universe parameters`. Both local binaries now accept it and
+`good/tutorial/029_defEqLambda` (exit 0), and reject
+`bad/bugs/open-term-cache-context` (exit 1, `invalid: product type mismatch`),
+matching Lean's decisions. These are retained decisions, not gains.
 
-In a fresh checkout of the published head, check the report's full SHAs
-against the current refs before using the paired locked-release results:
+In a fresh checkout of the published head with both remote refs current,
+check the report's full SHAs before using the paired locked-release results.
+Keep the base binary separate from the candidate build directory.
 
 ```bash
 set -euo pipefail
 git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA"
 test "$BASE_SHA" = "$(git rev-parse origin/main)"
 test "$HEAD_SHA" = "$(git rev-parse HEAD)"
+test "$HEAD_SHA" = "$(git rev-parse origin/factory/lean-35)"
+bash scripts/check-recursive-occurrence.sh "$ARCHIVE" "$BASE_BIN"
+HEAD_BIN=${CARGO_TARGET_DIR:-target}/release/leanfish
 python3 scripts/check-arena.py "$ARCHIVE" "$BASE_BIN" "$HEAD_BIN"
 ```
 
 The public check cannot replace independent cb9adefe and full Mathlib reports
-on the draft. Require both for that exact pair, plus CI (including base and
-occurrence proofs) and independent review on the published head. Record each
+on the draft. Require both for that exact pair, plus CI (including
+`wide_parameter_rules`, `strictly_positive_function_fields` and
+`occurrence::higher_order_ih_preserves_bindings`) and independent review on
+the published head. Record each
 suite's decisions, declines, omissions, newly fully checked declarations and
 complete decision gains separately. Require zero wrong or lost decisions and
 zero execution errors. Refresh and repeat if either revision moves.

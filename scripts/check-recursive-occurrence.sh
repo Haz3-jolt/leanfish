@@ -41,7 +41,17 @@ grep -E '^(good|bad)/tutorial/(11[6-9]|12[0-2])_' "$work/members" >"$work/target
 if ! grep -E '^(good|bad)/corner-cases/positivity-whnf(\.ndjson)?$' "$work/members" >>"$work/targets"; then
     echo 'Missing frozen input: corner-cases/positivity-whnf (P-813)'
 fi
-tar -xzf "$archive" -C "$work" -T "$work/targets"
+negative_control=bad/bugs/open-term-cache-context.ndjson
+lambda_control=good/tutorial/029_defEqLambda.ndjson
+level_control=good/perf/level-max-imax.ndjson
+tar -xzf "$archive" -C "$work" -T "$work/targets" \
+    "$negative_control" "$lambda_control" "$level_control"
+for binary in "$release/leanfish" "${@:2}"; do
+    printf 'cb9adefe retention controls: %s\n' "$binary"
+    expect "$binary" "$work/$negative_control" 1 'invalid: product type mismatch'
+    expect "$binary" "$work/$lambda_control" 0 ''
+    expect "$binary" "$work/$level_control" 0 ''
+done
 while read -r member; do
     printf 'cb9adefe expected %s: ' "${member%%/*}"
     expect "$release/leanfish" "$work/$member" 2 'unsupported: expression'
