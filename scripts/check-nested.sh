@@ -30,4 +30,13 @@ release="${CARGO_TARGET_DIR:-target}/release"
 grep -F 'position: 0' "$work/tree.log"
 grep -F 'position: 1' "$work/grove.log"
 grep -Fq 'arguments: [Parameter(0), Recursive]' "$work/grove.log"
+python3 -B - "$release/leanfish" "$work/tree.ndjson" <<'PY'
+import runpy
+import sys
+
+checked_declarations = runpy.run_path("scripts/check-arena.py")["checked_declarations"]
+with open(sys.argv[2], "rb") as tree:
+    if checked_declarations(sys.argv[1], tree) != 4:
+        sys.exit("expected only Chain, its two constructors and its recursor")
+PY
 LEANFISH_TEST_BIN="$release/leanfish" cargo test --locked --test nested

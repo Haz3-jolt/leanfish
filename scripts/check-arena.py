@@ -31,10 +31,13 @@ def checked_declarations(binary, lines):
             if check(binary, prefix) == "accepted":
                 raise SystemExit(f"{binary}: cannot identify accepted declaration records")
             break
-        if "def" in record or "thm" in record:
+        if "def" in record or "thm" in record or "inductive" in record:
             if check(binary, prefix) != "accepted":
                 break
-            checked += 1
+            if "inductive" in record:
+                checked += sum(len(record["inductive"][key]) for key in ("types", "ctors", "recs"))
+            else:
+                checked += 1
     return checked
 
 

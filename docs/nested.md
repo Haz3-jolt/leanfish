@@ -51,8 +51,8 @@ all parameters; there are no residual indices. These IDs are local to the
 input; the report is not a transferable capability. The current group's
 recursors and ancillary flags are **not** verified. LEAN-44 still needs
 scoped auxiliary families and checked recursors, including rule bodies,
-before any registration. Production still stops on unsupported constants
-and independently declines nested recursors in the structural checker.
+before any registration. Production checks the direct `Chain` group and
+declines `Tree` at `unsupported: nested inductive recursors`.
 
 ## Lean and Rust controls
 
@@ -70,7 +70,9 @@ The script regenerates and compares `tests/fixtures/nested.ndjson` (unedited
 elaborate and pass `leanchecker --from-export`. The locked release probe
 finds `Chain (Tree α β)` at position 0 after one preceding field, and
 `Pairs α (Grove α)` at position 1 with a polymorphic universe. The
-production library and locked release stdin binary decline the first export.
+production library and locked release stdin binary decline the first export
+at the nested recursor guard. The prefix counter credits only `Chain`, its
+two constructors and its recursor, not `Tree` or its auxiliaries.
 
 `BadNested.lean` produces two elaborator parameter mismatches (`Twisted`
 and `Swapped`), a kernel non-positive occurrence (`Contra`), and two
@@ -102,11 +104,10 @@ Kani 0.69.0 checks the functions used by the probe in
 The direct classifier also has its own bounded proof. These are not proofs
 of decoding, extracting heads/uses, instantiation, walking all constructors,
 the full prior checker, or positivity in general. The proofs assume faithful
-translation to the bounded representations. R-562's local
-`bash scripts/test-kani-setup.sh` passed the concurrency check and all
-22 harnesses (65/65 covers), including both [3.1 profile harnesses](export31.md),
-`wide_parameter_rules`, the five [product harnesses](products.md) and both
-nested harnesses.
+translation to the bounded representations. Both the probe and the Kani
+harness import the same `src/export/recursive/field.rs` as production.
+`scripts/check-proof.sh` retains all baseline harnesses, including the
+[direct recursion checks](recursive.md), before the two nested harnesses.
 
 ## Frozen replay
 
@@ -147,11 +148,12 @@ for name in pi-closure-context closure-level-subst; do
         sed '/"const"/,$d' "$file" | "$binary"
         status=0; "$binary" <"$file" 2>"$base/reason" || status=$?
         test "$status" = 2
-        grep -Fx 'unsupported: expression' "$base/reason"
+        grep -Fx 'unsupported: 3.1.0 constant' "$base/reason"
     done
 done
 bash scripts/check-wide.sh "$ARCHIVE"
 for name in good/perf/level-max-imax good/tutorial/029_defEqLambda \
+            good/tutorial/044_natDef bad/tutorial/116_reflOccLeft bad/tutorial/117_reflOccInIndex \
             bad/bugs/open-term-cache-context; do
     file="$base/${name##*/}.ndjson"
     tar -xOf "$ARCHIVE" "$name.ndjson" >"$file"
@@ -176,49 +178,48 @@ diff -u <(awk -F '\t' '$2=="base" {print $1,$3,$4}' target/nested-pair.log) \
         <(awk -F '\t' '$2=="head" {print $1,$3,$4}' target/nested-pair.log)
 for name in pi-closure-context closure-level-subst; do
     for side in base head; do
-        grep -Fx "bad/bugs/$name.ndjson"$'\t'"$side"$'\tunsupported: expression\t1' target/nested-pair.log
+        grep -Fx "bad/bugs/$name.ndjson"$'\t'"$side"$'\tunsupported: 3.1.0 constant\t1' target/nested-pair.log
     done
 done
 ```
 
 `--counts` adds tab-separated input, side, whole-stream outcome and number
-of accepted `def`/`thm` prefixes. It replays the original bytes through
-each declaration until the first unsuccessful prefix. Only a successful
+of checked declarations. It replays the original bytes through each `def`,
+`thm` or `inductive` until the first unsuccessful prefix. A successful group
+counts its types, constructors and recursors together. Only a successful
 **whole** stream contributes to `completed` and `declarations`. These counts
 are per input, not deduplicated names. For a separate raw Mathlib stream,
 the runner can use `checked_declarations(binary, lines)` from the same
 script with a binary line iterator, alongside its independent whole-input
 run. The public archive does not include Mathlib.
 
-All four raw files: Lean rejects (1); production returns `unsupported:
-expression` (2) on the first `const`, **before** nested validation.
+All four raw files: Lean rejects (1); both production binaries return
+`unsupported` (2) on the first group, **before** nested validation.
 
-| Case | Lean kernel reason | First constant `ie` | Isolated probe only |
-| --- | --- | ---: | --- |
-| `nested-in-nonuniform` | `Box` parameters/levels | 1 | nonuniform container parameter |
-| `nested-negative` | negative domain in auxiliary `Fn` | 1 | declines earlier empty group |
-| `nested-in-prop-container` | mutual universe mismatch | 4 | declines `Sort u` parameter |
-| `nested-container-universe` | mutual universe mismatch | 4 | container universe mismatch |
+| Case | Lean kernel reason | Production first blocker | Isolated probe only |
+| --- | --- | --- | --- |
+| `nested-in-nonuniform` | `Box` parameters/levels | `Box`: structure elimination mode | nonuniform container parameter |
+| `nested-negative` | negative domain in auxiliary `Fn` | `False`: group size | declines earlier empty group |
+| `nested-in-prop-container` | mutual universe mismatch | `Nonempty`: structure elimination mode | declines `Sort u` parameter |
+| `nested-container-universe` | mutual universe mismatch | `Lift`: structure formation or field | container universe mismatch |
 
-## Integration report (R-562)
+## Integration report (R-768)
 
-Independent report P-3157 compared main `3357e9e31cf776a44a87d69b80680e2bfba63657`
-with `2525db25bc23b33ed6f0edfe51373816644d8d18`. Both had 50 correct
-decisions and 443 declines. Full Mathlib declined at expression handling;
-nine other large valid inputs were omitted. That head lacked LEAN-51's
-proof lock and concurrency test. P-3157 did not report declaration counts.
-
-Local replay compared the same main with the **provider merge**
-`d51fdb98eeb89db33579fbe18ed8cd19f0995558`. Main is its second parent.
-Production and Kani setup match main; `check-proof.sh` only appends the two
-nested harnesses. No per-input outcomes or first blockers changed. Both 3.1
-prefixes through `FalseTy` check, then `const` at `ie:3` blocks the full input.
-Neither is a new decision.
+P-4180 reported 24 lost decisions for a stale head against `f95da56c`.
+The local comparison here is between the pinned baseline
+`dfda29fef86cda9d0dbb0bf8c4755e3fc09623de` and its merge into
+`325a3f530d2f0352ec93ce37abc2e942bebf1087`. Production and Kani setup
+match the baseline; the separately built locked release binaries compare
+byte-for-byte equal. The two 3.1 prefixes through `FalseTy` check, then
+`const` at `ie:3` blocks the full input. Neither is a new decision.
 
 | Input | Lean | Main and merge |
 | --- | --- | --- |
-| `bugs/pi-closure-context` | rejects `bad` | `unsupported: expression` |
-| `bugs/closure-level-subst` | rejects `lower` | `unsupported: expression` |
+| `bugs/pi-closure-context` | rejects `bad` | `unsupported: 3.1.0 constant` |
+| `bugs/closure-level-subst` | rejects `lower` | `unsupported: 3.1.0 constant` |
+| `tutorial/044_natDef` | accepts | accepts |
+| `tutorial/116_reflOccLeft` | rejects negative occurrence | `malformed: inconsistent recursor parameters` |
+| `tutorial/117_reflOccInIndex` | rejects invalid occurrence | `malformed: inconsistent recursor parameters` |
 | `perf/level-max-imax` | accepts | accepts |
 | `bugs/open-term-cache-context` | application type mismatch at `f y` | `invalid: product type mismatch` |
 | `tutorial/029_defEqLambda` | accepts | accepts |
@@ -226,19 +227,17 @@ Neither is a new decision.
 Lean and the merged release also reject the first `imax` → `max` mutation
 of `level-max-imax` with a definition type mismatch.
 
-All 493 public inputs had identical outcomes and checked prefix counts on main and
-the merge: 30/258 valid accepted, 20/235 invalid rejected (16 invalid,
-4 malformed), 443 declined (441 expression, one axiom, one product requiring
-conversion), zero wrong or lost decisions, crashes, timeouts or other errors.
-Each side completed 30 valid streams with 30 checked definitions. Separately,
-replaying prefixes ending at each `def` or `thm` until the first failure
-found 34 successful declaration prefixes in declined streams and one in a
-rejected stream on each side. These are not completed inputs.
+All 493 public inputs had identical outcomes and counts: 33/258 valid
+accepted, 44/235 invalid rejected (21 invalid, 23 malformed), 416 declined,
+zero wrong or lost decisions, crashes, timeouts or other errors. Each side
+completed 33 valid streams with 40 checked declarations. Of 303 checked
+declarations across all prefixes, 248 were in declined streams and 15 in
+rejected streams. These partial checks are not completed inputs.
 **Zero additional fully checked declarations or completed inputs.**
 
 This local run excluded full Mathlib and the nine large valid inputs. Per
-P-3159 and P-3243, AC-13/15 remain on hold for independent cb9adefe and full
-Mathlib results on the **published post-R-562 C-39 snapshot**, not the provider merge.
+P-4184, AC-13/15 remain on hold for independent cb9adefe and full Mathlib
+results on the **published C-39 revision** against current main.
 Record both SHAs, omissions, checked declarations and completed inputs on
 each side, per-input decisions and reason changes including both 3.1 cases.
 Require zero wrong or lost decisions or errors, passing CI with all proof

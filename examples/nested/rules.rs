@@ -1,7 +1,7 @@
 #[cfg(not(kani))]
 use super::field;
 #[cfg(kani)]
-#[path = "../recursive/field.rs"]
+#[path = "../../src/export/recursive/field.rs"]
 pub mod field;
 
 use self::field::{Field, Head, classify};

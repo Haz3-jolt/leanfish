@@ -212,10 +212,10 @@ fn probe_size_precedes_utf8_decoding() {
 #[test]
 fn classification_never_authorizes_acceptance() {
     assert!(validate(EXPORT.as_bytes()).is_ok());
-    assert!(matches!(
+    assert_eq!(
         leanfish::check_export(EXPORT.as_bytes()),
-        Err(Unsupported(_))
-    ));
+        Err(Unsupported("nested inductive recursors"))
+    );
     let binary = std::env::var_os("LEANFISH_TEST_BIN")
         .unwrap_or_else(|| env!("CARGO_BIN_EXE_leanfish").into());
     let mut child = Command::new(binary)
@@ -232,5 +232,5 @@ fn classification_never_authorizes_acceptance() {
         .unwrap();
     let output = child.wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(2));
-    assert!(output.stderr.starts_with(b"unsupported:"));
+    assert_eq!(output.stderr, b"unsupported: nested inductive recursors\n");
 }
