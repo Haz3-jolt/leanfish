@@ -2,6 +2,8 @@ use serde_json::{Value, json};
 use std::io::Write;
 use std::process::{Command, Stdio};
 
+#[path = "cli/beta.rs"]
+mod beta;
 #[path = "cli/inductives.rs"]
 mod inductives;
 
@@ -233,7 +235,7 @@ fn application_operands() {
         (7, 2, "invalid"),
         (7, 6, "invalid"),
         (7, 10, "invalid"),
-        (6, 10, "unsupported"),
+        (6, 10, "invalid"),
         (6, 4, "unsupported"),
     ] {
         let stream = append(
@@ -478,7 +480,7 @@ fn universe_application() {
         (1, 10, ""),
         (2, 10, "invalid"),
         (2, 0, "invalid"),
-        (3, 0, "unsupported"),
+        (3, 0, "invalid"),
     ] {
         verdict(
             &append(

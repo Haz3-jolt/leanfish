@@ -16,26 +16,34 @@ pub fn lookup(context: &[BinderType], index: usize) -> Option<BinderType> {
     })
 }
 
+pub fn instantiate(
+    component: BinderType,
+    depth: usize,
+    replacement: Option<BinderType>,
+) -> Option<BinderType> {
+    use BinderType::{Sort, Var};
+    Some(match component {
+        Var(index) if index == depth => match replacement? {
+            Var(actual) => Var(actual.checked_add(depth)?),
+            Sort(level) => Sort(level),
+        },
+        Var(index) if index > depth => Var(index - 1),
+        other => other,
+    })
+}
+
 pub fn apply(
     function: &mut [BinderType],
     argument: &[BinderType],
-    variable: Option<usize>,
+    replacement: Option<BinderType>,
 ) -> Option<usize> {
     let (domain, codomain) = function.split_last_mut()?;
     if codomain.is_empty() || argument != [*domain] {
         return None;
     }
+    let actual = replacement.filter(|_| matches!(domain, BinderType::Sort(_)));
     for (depth, component) in codomain.iter_mut().rev().enumerate() {
-        if let BinderType::Var(index) = component {
-            if *index == depth {
-                if !matches!(domain, BinderType::Sort(_)) {
-                    return None;
-                }
-                *index = variable?.checked_add(depth)?;
-            } else if *index > depth {
-                *index -= 1;
-            }
-        }
+        *component = instantiate(*component, depth, actual)?;
     }
     Some(codomain.len())
 }
@@ -93,9 +101,9 @@ fn application_and_substitution() {
     let length: usize = kani::any();
     let arity: usize = kani::any();
     kani::assume(length <= source.len() && arity <= argument.len());
-    let variable: Option<usize> = kani::any();
+    let replacement: Option<BinderType> = kani::any();
     let mut function = source;
-    let result = apply(&mut function[..length], &argument[..arity], variable);
+    let result = apply(&mut function[..length], &argument[..arity], replacement);
     if length < 2 || arity != 1 || argument[0] != source[length - 1] {
         kani::cover!(length == 2 && arity == 1 && argument[0] != source[1]);
         assert_eq!(result, None);
@@ -116,8 +124,12 @@ fn application_and_substitution() {
                 lowered = true;
                 Var(index - 1)
             }
+            Var(_) if matches!(argument[0], Sort(_)) && matches!(replacement, Some(Sort(_))) => {
+                kani::cover!(depth >= 2);
+                replacement.unwrap()
+            }
             Var(_) => {
-                let (Sort(_), Some(index)) = (argument[0], variable) else {
+                let (Sort(_), Some(Var(index))) = (argument[0], replacement) else {
                     assert_eq!(result, None);
                     return;
                 };
@@ -136,6 +148,6 @@ fn application_and_substitution() {
         }
     }
     kani::cover!(substituted && lowered && preserved);
-    kani::cover!(matches!(argument[0], Var(_)) && lowered && variable.is_none());
+    kani::cover!(matches!(argument[0], Var(_)) && lowered && replacement.is_none());
     assert_eq!(result, Some(length - 1));
 }

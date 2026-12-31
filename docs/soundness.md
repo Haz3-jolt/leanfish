@@ -2,7 +2,7 @@
 
 **Target, not a proved theorem:** exit 0 implies a completely decoded stream
 and a derivation for every declaration, in its actual context, with no imported
-axioms. Only the bounded lookup, application, level and prefix lemmas below are machine-checked.
+axioms. Only the bounded lookup, application, beta, level and prefix lemmas below are machine-checked.
 The rest of this document describes the implementation and its test obligations.
 
 ## From bytes to declarations
@@ -115,21 +115,23 @@ prefix to a variable of some sort. The empty context is well formed.
   `apply` in `src/context.rs` requires a nonempty codomain and compares the
   entire argument type with `[A]` before substituting. Return `B[a/x]` by
   truncating the updated vector to the length returned on success. For a
-  `Sort` domain the argument must be a type variable `#k` of that same sort.
+  `Sort` domain the argument must reduce to a variable or sort of that type.
   For a `Var(j)` domain it can be a term: no type in this fragment can
   mention that term, but removing the binder still changes indices.
 
 At depth `d` under the removed binder (zero at the next domain), sorts
 and indices below `d` are unchanged. Indices above `d` decrease by one.
-An index equal to `d` denotes the removed variable: replace it with `k + d`
-to avoid capture. Fail if this needs a missing variable, a proof as a type,
+An index equal to `d` denotes the removed variable: insert a sort unchanged
+or `k + d` for argument `#k` to avoid capture. Fail on a missing replacement,
+a proof used as a type,
 or an overflowing index. A failed substitution discards the whole inference.
 
 `check_theorem` requires structural equality of the two complete vectors,
 independent of names or `ExprId`. Both traversals are iterative; `infer`
 uses frames to return from lambda bodies and to visit both operands of an
 application in order. There is no judgment cache,
-conversion oracle, reduction or implicit axiom. For example expression 1 in
+conversion oracle or implicit axiom. See [head beta](beta.md) for checked
+applications in domains and conclusions. For example expression 1 in
 the fixture denotes `P` in the inner annotation but `h` in the body. The type
 of `h` was stored as `Var(0)` and becomes `Var(1)` in the body.
 
@@ -221,12 +223,12 @@ bash scripts/check-proof.sh
 cargo test --locked lookup_lifts_dependent_binder
 ```
 
-The script checks the Kani version and runs five harnesses sequentially
-on `src/context.rs`, `src/level/atom.rs` and the library via `cargo kani`
+The script checks the Kani version and runs the harnesses sequentially
+on standalone modules and the library via `cargo kani`
 (4 GiB virtual memory per process, GNU `timeout` at 120 s
 per harness). Only the harnesses and arbitrary input generator need `cfg(kani)`;
 they call production code. Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
-failed checks and four satisfied covers per context and kernel harness, three for levels.
+failed checks and all cover properties satisfied.
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
@@ -249,7 +251,7 @@ regression (stored `Var(0)` instead of `Var(1)` immediately after introduction).
 ### `application_and_substitution`
 
 For all function type lengths `0..=5`, argument type lengths `0..=2` and
-optional variable indices, including arbitrary `BinderType` entries and
+optional variable or sort replacements, including arbitrary `BinderType` entries and
 all 64-bit payloads, `apply` returns `None` for a missing domain or codomain,
 a non-singleton or mismatched argument type, or a substitution failure as
 defined above. Otherwise it returns the old length minus one, and every
@@ -257,8 +259,9 @@ component of that prefix equals the specified substitution. The harness
 checks positions from the result outward, computing depth from position
 and checking the lifted sum in `u128`. It uses unwind bound 6. Covers
 witness mismatch, overflow, simultaneous lifting under at least two binders
-with lowering and preservation, and lowering for a non-variable proof.
+with lowering and preservation, sort insertion, and lowering with no replacement.
 Neither harness's length bounds are imposed by the executable.
+The [head-step proof](beta.md) also checks substitution into the body.
 
 ### `guarded_level_rules`
 
@@ -295,7 +298,7 @@ lifetime, eligibility dispatch or allocation behavior.
 The proof assumes valid Rust slices and enum representations and trusts Kani's
 Rust translation, its toolchain, CBMC and solver. It is not a proof about
 optimized machine code. The application lemma assumes supplied type vectors
-and a supplied variable index; it does not establish that inference computes
+and a supplied replacement; it does not establish that inference computes
 these correctly. Larger lengths, context construction, decoding, arena IDs,
 declaration handling, formation, inference frames, vector truncation and the
 final comparison are not verified. We rely on the stated rules matching Lean,
@@ -305,8 +308,8 @@ sufficient memory. No consistency, resource bound or full Lean result follows.
 Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
 mutual groups, product domains, axioms, definitions, opaque declarations,
-quotients, inductives, recursors, applications in types, products as terms,
-computed types as `Sort` arguments, constants, lets, projections,
+quotients, inductives, recursors, beta work limits, products as terms,
+constants, lets, projections,
 literals and expression metadata. Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the
 tables so far, including nested inductive declarations and recursor rules.
@@ -315,7 +318,7 @@ additional checks on the decline path; no group is registered or accepted.
 `bad_references` mutates these fields independently. A decline does not imply
 that non-reference fields, group semantics or typing were validated. Unknown
 record shapes are malformed. There is no support
-yet for global dependencies, general term substitution, reduction or general
+yet for global dependencies, general term substitution, unfolding or general
 definitional equality.
 
 ## Paired Arena replay (LEAN-9)

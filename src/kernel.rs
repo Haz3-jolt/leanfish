@@ -1,7 +1,10 @@
+mod beta;
+
 use crate::CheckError::{self, Invalid, Unsupported};
-use crate::context::{BinderType, LocalContext, apply, lookup};
+use crate::context::{BinderType, LocalContext, lookup};
 use crate::level::{LevelId, Scope};
 use crate::term::{Arena, Expr, ExprId, Theorem};
+use beta::{Budget, Inferred};
 
 const PREFIX_LIMIT: usize = 1024;
 
@@ -109,6 +112,7 @@ pub fn check_theorem(
     cache: &mut PrefixCache,
 ) -> Result<(), CheckError> {
     let mut scope = Scope::new(&arena.levels, &theorem.params)?;
+    let mut budget = Budget::new();
     let mut prefix = 0;
     let mut local = (!theorem.params.is_empty() || cache.limit == 0).then(LocalContext::new);
     let mut ty = theorem.ty;
@@ -129,7 +133,8 @@ pub fn check_theorem(
             prefix += 1;
         } else {
             let context = local.get_or_insert_with(|| cache.replay(prefix));
-            context.push(check_domain(context, expr, |id| scope.sort(id))?);
+            let entry = checked_domain(arena, domain, context, &mut scope, &mut budget)?;
+            context.push(entry);
         }
         ty = body;
         value = proof;
@@ -144,8 +149,8 @@ pub fn check_theorem(
         return check_variable_tail(&cache.rows[..prefix], goal, proof);
     }
     let mut context = local.unwrap_or_else(|| cache.replay(prefix));
-    let expected = check_prop(arena, ty, &mut context, &mut scope)?;
-    if infer(arena, value, context, &mut scope)? != expected {
+    let expected = check_prop(arena, ty, &mut context, &mut scope, &mut budget)?;
+    if infer(arena, value, &mut context, &mut scope, &mut budget)?.ty != expected {
         return Err(Invalid("proof type mismatch"));
     }
     Ok(())
@@ -271,90 +276,114 @@ fn borrowed_tail_checks_both_variables() {
     );
 }
 
+fn checked_domain(
+    arena: &Arena,
+    domain: ExprId,
+    context: &mut LocalContext,
+    scope: &mut Scope,
+    budget: &mut Budget,
+) -> Result<BinderType, CheckError> {
+    match arena.get(domain) {
+        Expr::App { .. } => infer(arena, domain, context, scope, budget)?.as_type(),
+        expr => check_domain(context, expr, |id| scope.sort(id)),
+    }
+}
+
 fn check_prop(
     arena: &Arena,
     mut ty: ExprId,
     context: &mut LocalContext,
     scope: &mut Scope,
+    budget: &mut Budget,
 ) -> Result<Vec<BinderType>, CheckError> {
     let prefix = context.len();
-    loop {
+    let goal = loop {
         match *arena.get(ty) {
             Expr::Pi { domain, body } => {
-                let expr = arena.get(domain);
-                context.push(check_domain(context, expr, |id| scope.sort(id))?);
+                let entry = checked_domain(arena, domain, context, scope, budget)?;
+                context.push(entry);
                 ty = body;
             }
-            Expr::BVar(index) => {
-                context.push(check_goal(context, index)?);
-                return Ok(context.drain(prefix..).rev().collect());
+            Expr::BVar(index) => break check_goal(context, index)?,
+            Expr::App { .. } => {
+                let goal = infer(arena, ty, context, scope, budget)?;
+                if goal.ty != [BinderType::Sort(0)] {
+                    return Err(Invalid("expected a proposition"));
+                }
+                break goal.body;
             }
-            Expr::App { .. } => return Err(Unsupported("application in a type")),
             _ => return Err(Invalid("expected a proposition")),
         }
-    }
+    };
+    context.push(goal);
+    Ok(context.drain(prefix..).rev().collect())
 }
 
 fn infer(
     arena: &Arena,
     mut value: ExprId,
-    mut context: LocalContext,
+    context: &mut LocalContext,
     scope: &mut Scope,
-) -> Result<Vec<BinderType>, CheckError> {
+    budget: &mut Budget,
+) -> Result<Inferred, CheckError> {
     enum Frame {
+        Annotation(ExprId),
         Lambda,
         Function(ExprId),
-        Argument(Vec<BinderType>, Option<usize>),
+        Argument(Inferred),
     }
     let mut pending = Vec::new();
     'visit: loop {
-        let mut ty = match *arena.get(value) {
+        let mut inferred = match *arena.get(value) {
             Expr::Lam { domain, body } => {
                 let expr = arena.get(domain);
-                context.push(check_domain(&context, expr, |id| scope.sort(id))?);
+                if matches!(expr, Expr::App { .. }) {
+                    pending.push(Frame::Annotation(body));
+                    value = domain;
+                    continue;
+                }
+                context.push(check_domain(context, expr, |id| scope.sort(id))?);
                 pending.push(Frame::Lambda);
                 value = body;
                 continue;
             }
             Expr::App { function, argument } => {
+                budget.spend(1)?;
                 pending.push(Frame::Function(argument));
                 value = function;
                 continue;
             }
-            Expr::BVar(index) => vec![infer_variable(&context, index)?],
+            Expr::BVar(index) => Inferred {
+                ty: vec![infer_variable(context, index)?],
+                body: BinderType::Var(index),
+            },
             Expr::Pi { .. } => return Err(Unsupported("product as a term")),
-            Expr::Sort(level) => vec![BinderType::Sort(scope.sort_type(level)?)],
+            Expr::Sort(level) => Inferred {
+                ty: vec![BinderType::Sort(scope.sort_type(level)?)],
+                body: BinderType::Sort(scope.sort(level)?),
+            },
         };
         while let Some(frame) = pending.pop() {
             match frame {
-                Frame::Lambda => ty.push(context.pop().expect("lambda binder")),
+                Frame::Annotation(body) => {
+                    context.push(inferred.as_type()?);
+                    pending.push(Frame::Lambda);
+                    value = body;
+                    continue 'visit;
+                }
+                Frame::Lambda => inferred.ty.push(context.pop().expect("lambda binder")),
                 Frame::Function(argument) => {
-                    if ty.len() < 2 {
+                    if inferred.ty.len() < 2 {
                         return Err(Invalid("expected a function"));
                     }
-                    let variable = match *arena.get(argument) {
-                        Expr::BVar(index) => Some(index),
-                        _ => None,
-                    };
-                    pending.push(Frame::Argument(ty, variable));
+                    pending.push(Frame::Argument(inferred));
                     value = argument;
                     continue 'visit;
                 }
-                Frame::Argument(mut function, variable) => {
-                    if let [domain @ BinderType::Sort(_)] = ty.as_slice()
-                        && function.last() == Some(domain)
-                        && variable.is_none()
-                    {
-                        return Err(Unsupported("computed type argument"));
-                    }
-                    let length = apply(&mut function, &ty, variable)
-                        .ok_or(Invalid("argument type mismatch"))?;
-                    function.truncate(length);
-                    ty = function;
-                }
+                Frame::Argument(function) => inferred = function.apply(inferred, budget)?,
             }
         }
-        return Ok(ty);
+        return Ok(inferred);
     }
 }
 
@@ -622,8 +651,10 @@ mod tests {
 
     fn separate(arena: &Arena, theorem: &Theorem) -> Result<(), CheckError> {
         let mut scope = Scope::new(&arena.levels, &theorem.params)?;
-        let expected = check_prop(arena, theorem.ty, &mut LocalContext::new(), &mut scope)?;
-        if infer(arena, theorem.value, LocalContext::new(), &mut scope)? != expected {
+        let mut budget = Budget::new();
+        let mut context = LocalContext::new();
+        let expected = check_prop(arena, theorem.ty, &mut context, &mut scope, &mut budget)?;
+        if infer(arena, theorem.value, &mut context, &mut scope, &mut budget)?.ty != expected {
             return Err(Invalid("proof type mismatch"));
         }
         Ok(())
