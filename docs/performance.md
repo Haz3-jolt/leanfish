@@ -140,3 +140,41 @@ hashed separate frozen release rebuilds using the same collector recipe,
 not the measured binaries or the local builds above. Any later revision,
 including a documentation-only update, needs fresh automatic VF-6, VF-9
 and VF-8 reports against the pinned base, passing CI and independent review.
+
+# LEAN-5: paired theorem and proof binders
+
+The merged dependent-application baseline
+`9cbe48d8f25a3d7a0008c2501ed7ee215dfcb263` calls `check_domain` twice per
+matching position, not three times: once during formation and once during
+lambda inference. A test-only counter at `check_domain` entry measured these
+calls through `check_export` on the fixture and the unchanged local
+[v1.0.0 streams](../bench/README.md). Release builds have no counter.
+
+| Input | Separate | Paired | Removed |
+| --- | ---: | ---: | ---: |
+| Identity | 4 | 2 | 2 |
+| Local projections | 1,464,320 | 732,160 | 732,160 |
+| Local shared | 765,952 | 382,976 | 382,976 |
+
+For each frozen workload, the 71,680 matching positions reported in LEAN-3
+P-103 imply 143,360 → 71,680 domain checks for those binders. This is a
+deduction, not a measurement of instructions or an estimate of speedup.
+
+AC-2: Compare [paired and separate walks](soundness.md#paired-binders-lean-5)
+and check the fixture count. Test: `cargo test --locked --lib kernel::tests`
+
+AC-3: Apply the [matched-head guard](#ac-3-matched-head-instruction-guard)
+to **this PR only**. On `item:LEAN-5` check the operator's VF-6 on the exact
+head and VF-9 and VF-8 against its immediate pinned base. Require the same
+VM, frozen release recipe, workload and protocol hashes for the two respective
+4,096-theorem inputs, 12 alternating observations per arm per workload and
+all six controls on each arm. Record both instruction medians and percentage
+change, time and peak RSS separately for each workload. Recheck coverage,
+adversarial verdicts, implementation proofs and CI. A change to either commit
+invalidates the comparison. Test: LEAN-5 matched-head instruction guard
+
+AC-4: Retain only if AC-3 passes, VF-9 shows a clear gain and VF-8 shows no
+supported regression. Never pool results or substitute elapsed time. Hold
+for missing evidence and report inconclusive results separately. For a
+measured loss or demonstrated lack of benefit, discard the change and keep
+the conclusion on the board. Test: LEAN-5 independent VF-9/VF-8 retention review

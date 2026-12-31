@@ -57,11 +57,11 @@ a variable of type `Prop`. The empty context is well formed.
 - **Domains.** `check_domain` admits `Prop` as a type (assuming the usual
   `Sort 0 : Sort 1` rule), or `#j` when `check_prop_var` finds `Prop` by
   lookup. Neither a proof variable nor a lambda is a type here.
-- **Propositions.** `check_prop` starts empty. A variable is a proposition
+- **Propositions.** In `check_prop`, a variable is a proposition
   precisely when lookup gives `Prop`. A product `∀ x : A, B` is a proposition
   when `A` is an admitted domain and `B` is a proposition after adding `A`
   (impredicative product formation). `Prop` itself is not a proposition.
-- **Variable.** `infer` starts in the empty context after formation succeeds.
+- **Variable.** `infer` starts in the shared context after formation succeeds.
   The type of `#i` is exactly the result of lifted lookup; absence is invalid.
 - **Introduction.** For `fun x : A => t`, check `A` in the old context,
   extend by `A` and infer `t : B`. Restore the old context and return
@@ -89,6 +89,29 @@ application in order. There is no judgment cache,
 conversion oracle, reduction or implicit axiom. For example expression 1 in
 the fixture denotes `P` in the inner annotation but `h` in the body. The type
 of `h` was stored as `Var(0)` and becomes `Var(1)` in the body.
+
+### Paired binders (LEAN-5)
+
+The two walks would start empty. While the next product and lambda have
+the same domain ID, `check_theorem` checks that domain once before extending
+their common context. Inductively, both separate walks would see the same
+arena node in exactly this context and push the same entry. A failure here
+is the type walk's own error. No proof-only check moves ahead of formation.
+
+At the first mismatch or other shape, `check_prop` checks the entire remaining
+type, returning only the reversed suffix and restoring the shared context.
+`infer` checks the remaining proof there, including any applications. The
+full vectors would append the same reversed prefix to both results, so
+comparing the residual vectors is equivalent. Different IDs can still give
+equal types. No context survives the theorem.
+
+`paired_binders_match_separate_walks` compares exact results against starting
+both walks separately on 4,096 combinations of domains and tails, including
+distinct IDs for `#0`, scope errors, applications and unsupported products.
+This is a differential test, not a formal proof of the traversal.
+
+AC-1: Check shared domains once and preserve formation, inference, diagnostics
+and stream validation. Test: `cargo test --locked --workspace`
 
 ## Machine-checked obligations
 
