@@ -112,10 +112,10 @@ negative Lean source and runs the focused Rust tests and release binaries.
 Lean rejects the negative declaration, so its stdin case is **synthetic**:
 replace `A → Branch A` with `Branch A → A` in the constructor only.
 
-R-450 local locked-release replay, **not** the published draft comparison:
+R-503 local locked-release replay, **not** the published draft comparison:
 
-* Base: `74fd6f0b068da805deb7e387ddc551c0035cd406` (`origin/main`).
-* Candidate: `572eca0f1a560cb89057d66f31144708627fba72` (provider merge,
+* Base: `de714fd3c34bfc644faa40b6a7260a2e9f0c1d8d` (`origin/main`).
+* Candidate: `8eeefab0e9805aaacdf59829308aae66d6afd330` (provider merge,
   with the base as its second parent). The probe is candidate-only.
 
 | Input | Lean 4.38.0-rc1 `leanchecker --from-export` | Release probe | Production stdin, both |
@@ -141,7 +141,11 @@ All 493 transitions were unchanged: zero false accepts, false rejects, lost
 decisions, crashes, timeouts or other errors. The independently built local
 production binaries were byte-identical: **0 newly fully checked declarations,
 0 complete decision gains**. The function-field and IH checks are standalone
-progress only. Full Mathlib was not available locally.
+progress only. Of 443 declines on each side, 441 stopped at expression
+decoding, one at an axiom and one at product conversion. Both
+`bad/bugs/pi-closure-context` and `bad/bugs/closure-level-subst` now stop at
+expression decoding on both sides. The format declines on the older head in
+P-2722 predate the export 3.1 merge. Full Mathlib was not available locally.
 
 ### Integrated evidence gate (LEAN-35 AC-15/16)
 
@@ -153,29 +157,29 @@ many universe parameters`. Both local binaries now accept it and
 `bad/bugs/open-term-cache-context` (exit 1, `invalid: product type mismatch`),
 matching Lean's decisions. These are retained decisions, not gains.
 
-In a fresh checkout of the published head with both remote refs current,
-check the report's full SHAs before using the paired locked-release results.
-Keep the base binary separate from the candidate build directory.
+P-2595 retained all 50 decisions, but its base predates export 3.1. P-2722
+paired `de714fd3c34b` with `ed06aedeb0f4`, which lacks that ancestor. Neither
+report establishes freshness for the next published head.
+
+In a clean, full checkout of the published head with both remote-tracking
+refs refreshed, use the report's full SHAs. The script checks the refs,
+checkout and ancestry before and after replay, builds the base from its Git
+archive in a separate target directory, runs the three controls on both
+binaries and compares all public inputs with `scripts/check-arena.py`.
 
 ```bash
-set -euo pipefail
-git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA"
-test "$BASE_SHA" = "$(git rev-parse origin/main)"
-test "$HEAD_SHA" = "$(git rev-parse HEAD)"
-test "$HEAD_SHA" = "$(git rev-parse origin/factory/lean-35)"
-bash scripts/check-recursive-occurrence.sh "$ARCHIVE" "$BASE_BIN"
-HEAD_BIN=${CARGO_TARGET_DIR:-target}/release/leanfish
-python3 scripts/check-arena.py "$ARCHIVE" "$BASE_BIN" "$HEAD_BIN"
+bash scripts/check-recursive-occurrence.sh --published-pair "$BASE_SHA" "$HEAD_SHA" "$ARCHIVE"
 ```
 
 The public check cannot replace independent cb9adefe and full Mathlib reports
 on the draft. Require both for that exact pair, plus CI (including
-`wide_parameter_rules`, `strictly_positive_function_fields` and
-`occurrence::higher_order_ih_preserves_bindings`) and independent review on
-the published head. Record each
+`export::v31::proofs::{exact_version,polymorphic_values}`, `wide_parameter_rules`,
+`strictly_positive_function_fields` and `occurrence::higher_order_ih_preserves_bindings`)
+and independent review on the published head. Record each
 suite's decisions, declines, omissions, newly fully checked declarations and
 complete decision gains separately. Require zero wrong or lost decisions and
-zero execution errors. Refresh and repeat if either revision moves.
+zero execution errors. Refresh both refs again at review and repeat the
+comparisons if either revision moves.
 
 ### Original direct-recursion replay (LEAN-18)
 

@@ -1,8 +1,31 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
-archive=${1:-/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+verify_pair() {
+    if [[ $base_sha != "$(git rev-parse origin/main)" ||
+          $head_sha != "$(git rev-parse origin/factory/lean-35)" ||
+          $head_sha != "$(git rev-parse HEAD)" ]] ||
+        ! git merge-base --is-ancestor "$base_sha" "$head_sha"; then
+        echo 'Stale or unpublished LEAN-35 pair; refresh and remeasure' >&2
+        exit 1
+    fi
+    git diff --quiet HEAD -- || { echo 'Expected a clean checkout' >&2; exit 1; }
+}
+pair_bin=
+if [[ ${1:-} == --published-pair ]]; then
+    [[ $# == 4 ]] || { echo 'Expected --published-pair BASE_SHA HEAD_SHA ARCHIVE' >&2; exit 1; }
+    base_sha=$2
+    head_sha=$3
+    verify_pair
+    mkdir "$work/base"
+    git archive "$base_sha" | tar -x -C "$work/base"
+    cargo build --locked --release --bin leanfish --manifest-path "$work/base/Cargo.toml" \
+        --target-dir "$work/build"
+    pair_bin=$work/build/release/leanfish
+    set -- "$4" "$pair_bin"
+fi
+archive=${1:-/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz}
 lean --version | grep -F '4b0b4e960f459d46bcc702df65fcda065cba602f'
 lean -R tests/fixtures -o "$work/RecursiveOccurrence.olean" tests/fixtures/RecursiveOccurrence.lean
 for family in Branch Sprout Grove; do
@@ -56,3 +79,8 @@ while read -r member; do
     printf 'cb9adefe expected %s: ' "${member%%/*}"
     expect "$release/leanfish" "$work/$member" 2 'unsupported: expression'
 done <"$work/targets"
+if [[ -n $pair_bin ]]; then
+    python3 scripts/check-arena.py "$archive" "$pair_bin" "$release/leanfish"
+    verify_pair
+    printf 'cb9adefe public cross-check: base %s head %s\n' "$base_sha" "$head_sha"
+fi
