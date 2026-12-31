@@ -1,10 +1,10 @@
 # Checked definition heads (LEAN-26)
 
-**Prerequisite only.** Base `a27137e` has neither LEAN-12's `Expr::Const`
-and `Scope::with_arguments` nor LEAN-14's definition checker. The delta
-module is compiled for tests and Kani only. The executable still declines
-both isolated exports at the first `def`; it cannot claim a conversion
-decision. No additional axiom or acceptance path is enabled.
+**Prerequisite only.** Base `f12a9b2ba103` checks the first definition in
+both isolated exports (LEAN-14), but retains only the checked name. It lacks
+LEAN-12's `Expr::Const` and `Scope::with_arguments`. The executable declines
+both exports at `const`, before conversion. The delta module is compiled for
+tests and Kani only. No additional axiom or acceptance path is enabled.
 
 ## Rule and handoff
 
@@ -56,8 +56,10 @@ With the pinned Lean v4.38.0-rc1 `leanchecker-paranoid` on PATH, compare the
 same exports against Lean and the locked release binary. The replay also
 checks the five frozen perf inputs. Use `--blocked` on this base; omit it
 after integration to require actual acceptance and typing rejection on the
-isolated pair, and update `tests/cli/delta.rs` accordingly. Lean replay is
-pending operator provisioning. From the repository root set:
+isolated pair, and update `tests/cli/delta.rs` accordingly. In local replay
+Lean accepted the valid alias and three valid perf exports and rejected all
+three invalid companions with declaration type mismatches. The locked release
+checker declined all seven. From the repository root set:
 
 ```sh
 cargo build --release --locked
@@ -67,8 +69,8 @@ archive=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
 
 Test: `python3 scripts/check-delta.py --blocked "$head" "$archive"`
 
-AC-3: The local locked release pair versus `a27137e` is unchanged on all 493
-downloadable cases: 0/258 valid accepted, 8/235 invalid rejected, 485 declines,
+AC-3: The local locked release pair versus `f12a9b2ba103` is unchanged on all 493
+downloadable cases: 28/258 valid accepted, 19/235 invalid rejected, 446 declines,
 zero gains, losses, wrong decisions or errors. All five perf inputs stop at
 `const` (`unsupported: expression`). This does not measure the nine omitted
 large cases or Mathlib. Require independent replay on the integrated revision,

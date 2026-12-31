@@ -52,6 +52,19 @@ struct Normal(Vec<Atom>);
 
 const LIMIT: CheckError = Unsupported("universe normalization limit");
 
+fn product<Universe: Clone>(
+    forms: &[&Universe],
+    domains: &[usize],
+    body: usize,
+    mut imax: impl FnMut(&Universe, &Universe) -> Result<Universe, CheckError>,
+) -> Result<Universe, CheckError> {
+    let mut result = forms[body].clone();
+    for &domain in domains.iter().rev() {
+        result = imax(forms[domain], &result)?;
+    }
+    Ok(result)
+}
+
 impl Normal {
     fn insert(&mut self, atom: Atom, budget: &mut usize) -> Result<(), CheckError> {
         *budget = budget.checked_sub(self.0.len() + 1).ok_or(LIMIT)?;
@@ -189,6 +202,18 @@ impl<'a> Scope<'a> {
         Ok(self.intern(successor))
     }
 
+    pub fn product_sort(&mut self, domains: &[usize], body: usize) -> Result<usize, CheckError> {
+        let zero = Normal::default();
+        let mut forms = vec![&zero; self.sorts.len() + 1];
+        for (normal, &index) in &self.sorts {
+            forms[index] = normal;
+        }
+        let result = product(&forms, domains, body, |domain, result| {
+            domain.join(result, true, &mut self.budget)
+        })?;
+        Ok(self.intern(result))
+    }
+
     fn intern(&mut self, normal: Normal) -> usize {
         if normal.0.is_empty() {
             return 0;
@@ -196,4 +221,28 @@ impl<'a> Scope<'a> {
         let next = self.sorts.len() + 1;
         *self.sorts.entry(normal).or_insert(next)
     }
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(5)]
+fn product_universes() {
+    let levels: [u32; 3] = kani::any();
+    let forms = [&levels[0], &levels[1], &levels[2]];
+    let domains: [usize; 4] = kani::any();
+    let count: usize = kani::any();
+    let body: usize = kani::any();
+    kani::assume(count <= domains.len() && body < levels.len());
+    let mut maximum = levels[body];
+    for &domain in &domains[..count] {
+        kani::assume(domain < levels.len());
+        maximum = maximum.max(levels[domain]);
+    }
+    let result = product(&forms, &domains[..count], body, |&left, &right| {
+        Ok(if right == 0 { 0 } else { left.max(right) })
+    })
+    .unwrap();
+    assert_eq!(result, if levels[body] == 0 { 0 } else { maximum });
+    kani::cover!(count == 4 && maximum > 0 && result == 0);
+    kani::cover!(count == 4 && result > levels[body]);
 }
