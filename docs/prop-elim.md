@@ -34,8 +34,13 @@ requires a false large flag, the inherited levels in order and codomain Prop.
 Large elimination requires permission, a true flag, a fresh leading level
 followed by those same levels and a codomain at that fresh level. Neither
 the prefix nor the flag grants permission. A consistent smaller choice is
-legal. An unresolved telescope, absent group facts or missing sorts/indices
-decline; there is no fallback from unknown to small elimination.
+legal. Missing prerequisites decline; there is no fallback from unknown to
+small elimination. The adapter checks the motive shape before eligibility:
+a fixed positive codomain is neither Prop nor a fresh level, so it is
+`Invalid` even if the family sort is unresolved. With a Prop codomain the
+same missing sort yields `Unsupported`. The lower-level `check_motive` takes
+an already classified view and checks eligibility first, so a direct call
+with an unresolved family sort returns `Unsupported` before comparing claims.
 
 The borrowed view is an assumption boundary, not a certificate. The caller
 must supply **the same** structurally matched group, canonical scoped levels,
@@ -47,7 +52,7 @@ other flags, full recursor typing or computation rules follow from this check.
 LEAN-12's constant support and the LEAN-15/16/21 checked-group consumers are
 not present on this base. Integration and atomic publication remain separate.
 
-## Differential (R-293)
+## Differential (R-293, repeated in R-565)
 
 Use Rust 1.100.0, Python 3 and the bundled `lean`, `leanexport` and `leanchecker`
 from Lean 4.38.0-rc1 (`4b0b4e960f459d46bcc702df65fcda065cba602f`) on PATH:
@@ -84,6 +89,10 @@ elimination. Lean rejects it for impredicativity, not a parser error.
 | bad/bugs/large-elim-index-occurs | 1 | 2 / const line 9 | invalid |
 | bad/bugs/large-elim-param | 1 | 2 / const line 30 | invalid |
 
+R-565 reproduced these outcomes with the pinned toolchain. The release
+diagnostic is `unsupported: expression`; the first `const` record identifies
+the more specific blocker on these streams, not on every expression decline.
+
 The last column is **not** an export verdict. In `elim/tests.rs` the script's
 additional tests project constants to placeholders, retain Pi edges and
 levels, check the final group's structure and supply independently specified
@@ -94,8 +103,9 @@ with enough structure to reach the semantic boundary still declines.
 
 ## Implementation proofs and gates
 
-In R-293, `bash scripts/check-proof.sh` passed all 12 then-registered harnesses with Kani 0.69.0.
-Both new harnesses use unwind 3, including unwinding assertions:
+In R-565, `bash scripts/check-proof.sh` passed all 22 registered harnesses
+with Kani 0.69.0 (65/65 covers). Both elimination harnesses use unwind 3,
+including unwinding assertions:
 
 - `prop_elimination_scope` compares `eligibility` with a case table on zero,
   one or two constructors (same telescope for the pair), zero or one uniform
@@ -113,14 +123,29 @@ Both new harnesses use unwind 3, including unwinding assertions:
 These are bounded implementation checks, not proofs of the adapter, decoder,
 universe normalization, unknown-input handling, arbitrary sizes or consistency.
 
-With locked binaries built before and after this change on the same base,
-`python3 -B scripts/check-arena.py "$ARCHIVE" "$BASE_BIN" "$HEAD_BIN"`
-found no transitions in the 493 public cases: 28 accepts and 230 declines on
-good inputs; 15 invalid, 4 malformed and 216 declines on bad inputs. Zero
-wrong or lost decisions, crashes, timeouts or other execution errors. **Zero
-new fully checked declarations or complete decisions.** This is local evidence
-only. Factory CI, independent review and independent paired cb9adefe and full
-Mathlib measurements on the refreshed integrated revision and matching base
-remain open gates. Full Mathlib was not mounted here; repeat after integration
-or any base change, recording both pins, first blockers, checked counts,
-transitions and errors before considering authorization.
+## Paired replay (R-565)
+
+Factory integrated `3357e9e31cf776a44a87d69b80680e2bfba63657` as the second
+parent of `b3ccda1d31ceade2653995fde0909314ae0f869f`. The local locked
+release comparison (`python3 -B scripts/check-arena.py "$ARCHIVE" "$BASE_BIN" "$HEAD_BIN"`)
+used that base and the refreshed checkout (only tests and docs changed after
+the merge). All 493 public cb9adefe outcomes and first blockers were unchanged:
+
+| Inputs | Decisions on both | First declines on both |
+|---|---|---|
+| 258 good | 30 accepted | 227 expression, 1 product requires conversion |
+| 235 bad | 16 invalid, 4 malformed | 214 expression, 1 axiom |
+
+Zero wrong or lost decisions, crashes, timeouts or other execution errors.
+**Zero new fully checked declarations or complete decisions.** Full Mathlib
+was not mounted. P-3048's independent comparison used the same base but
+the earlier `b9ff8971f0764ac5dab0a4410e3240605c6d9909` head, which had not
+integrated it. Its unchanged Mathlib expression decline is not clearance.
+
+**AC-14 remains open.** Per P-3350, pin the published C-41 `head_sha` after
+T-217, not the pre-snapshot merge, and the integrated base above, not a
+floating main. On another refresh, recompute the merge base and repeat.
+Record both full revisions, transitions, first blockers and execution errors
+for independent cb9adefe and full Mathlib runs on the item board. Require
+zero wrong or lost decisions and zero errors, passing CI and independent
+review on that same head. Release remains disabled.

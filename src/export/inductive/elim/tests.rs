@@ -260,9 +260,22 @@ fn projected_check(records: &str, family: &CheckedFamily<'_>) -> Result<(), Chec
 fn structurally_valid_recursors_still_require_semantic_checks() {
     let source = include_str!("../../../../tests/fixtures/inductives.ndjson");
     let family = singleton(&[EMPTY, EMPTY]);
+    let unresolved = CheckedFamily {
+        sort: None,
+        ..family
+    };
+    assert!(matches!(
+        projected_check(source, &unresolved),
+        Err(Unsupported("unresolved elimination universe"))
+    ));
+    assert!(matches!(
+        check_motive(&unresolved, &motive(&[], Positive, false)),
+        Err(Unsupported("unresolved elimination universe"))
+    ));
+    let fixed_positive_sort = 0;
     for large in [true, false] {
         for fresh in [true, false] {
-            for body in [60, 2, 0, 61] {
+            for body in [60, 2, fixed_positive_sort, 61] {
                 let mut records = String::new();
                 for line in source.lines() {
                     let mut record: Value = serde_json::from_str(line).unwrap();
@@ -283,6 +296,12 @@ fn structurally_valid_recursors_still_require_semantic_checks() {
                     records.push('\n');
                 }
                 let result = projected_check(&records, &family);
+                if body == fixed_positive_sort {
+                    assert!(matches!(
+                        projected_check(&records, &unresolved),
+                        Err(Invalid("expected Prop or fresh motive sort"))
+                    ));
+                }
                 match (large, fresh, body) {
                     (false, false, 60) => result.unwrap(),
                     (_, _, 61) => assert!(matches!(result, Err(Unsupported(_)))),
