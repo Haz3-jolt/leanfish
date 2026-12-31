@@ -35,9 +35,7 @@ fn lift(
         .ok_or(Unsupported("eta lift limit"))?;
     let expr = ctx.view(term);
     let lifted = match expr {
-        #[cfg(test)]
-        Expr::Const { .. } => return Ok(term),
-        Expr::Sort(_) => return Ok(term),
+        Expr::Sort(_) | Expr::Const { .. } => return Ok(term),
         Expr::BVar(index) => Expr::BVar(lift_index(index, cutoff)?),
         Expr::App { function, argument } => Expr::App {
             function: lift(ctx, function, cutoff, remaining)?,

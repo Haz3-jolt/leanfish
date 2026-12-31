@@ -7,12 +7,8 @@ const BOX: &str = include_str!("../tests/fixtures/nbox.ndjson");
 const MAGMA: &str = include_str!("../tests/fixtures/magma.ndjson");
 const STRUCTURES: &str = include_str!("../tests/fixtures/structures.ndjson");
 
-fn measure<R: BufRead>(
-    input: R,
-    structures: bool,
-) -> (Result<(), CheckError>, export::Decoder<R>, Declarations) {
+fn measure<R: BufRead>(input: R) -> (Result<(), CheckError>, export::Decoder<R>, Declarations) {
     let mut decoder = export::Decoder::new(input);
-    decoder.structures = structures;
     let mut declarations = Declarations::new();
     let result = check_records(
         &mut decoder,
@@ -23,7 +19,7 @@ fn measure<R: BufRead>(
 }
 
 fn run(input: &str) -> (Result<(), CheckError>, usize, Declarations) {
-    let (result, decoder, declarations) = measure(input.as_bytes(), true);
+    let (result, decoder, declarations) = measure(input.as_bytes());
     (result, decoder.decoded, declarations)
 }
 
@@ -41,51 +37,50 @@ fn stop_record<R: BufRead>(decoder: &export::Decoder<R>) -> (usize, String, Valu
 fn v31_decline_before_decode() {
     let identity = include_str!("../tests/fixtures/identity31.ndjson");
     let input = format!(r#"{identity}{{"inductive":{{"types":[],"ctors":[],"recs":[]}}}}"#);
-    for structures in [false, true] {
-        let (result, decoder, declarations) = measure(input.as_bytes(), structures);
-        assert_eq!(result, Err(Unsupported("3.1.0 record")));
-        assert_eq!((decoder.decoded, declarations.len()), (12, 1));
-        let (position, tag, _) = stop_record(&decoder);
-        assert_eq!((position, tag.as_str()), (13, "inductive"));
-    }
+    let (result, decoder, declarations) = measure(input.as_bytes());
+    assert_eq!(result, Err(Unsupported("3.1.0 record")));
+    assert_eq!((decoder.decoded, declarations.len()), (12, 1));
+    let (position, tag, _) = stop_record(&decoder);
+    assert_eq!((position, tag.as_str()), (13, "inductive"));
 }
 
 #[test]
-#[ignore = "requires the unpacked cb9adefe suite"]
+#[ignore = "requires paths to exports on stdin"]
 fn frozen_progress() {
     let paths = std::io::stdin()
         .lines()
         .collect::<Result<Vec<_>, _>>()
         .unwrap();
-    assert_eq!(paths.len(), 493);
-    for structures in [false, true] {
-        let mut parsed = 0;
-        let mut verified = 0;
-        let mut groups = 0;
-        let mut stops = std::collections::BTreeMap::new();
-        for path in &paths {
-            let reader = std::io::BufReader::new(std::fs::File::open(path).unwrap());
-            let (result, decoder, declarations) = measure(reader, structures);
-            parsed += decoder.decoded;
-            verified += declarations.len();
-            groups += declarations
-                .values()
-                .filter(|sig| sig.recursor.is_some())
-                .count();
-            if let Err(Unsupported(reason)) = result {
-                let (position, tag, _) = stop_record(&decoder);
-                *stops.entry(tag.clone()).or_insert(0) += 1;
-                println!(
-                    "structures={structures} {path}: first unsupported {position} {tag}: {reason}"
-                );
-            } else {
-                println!("structures={structures} {path}: {result:?}");
-            }
+    assert!(!paths.is_empty());
+    let mut parsed = 0;
+    let mut verified = 0;
+    let mut groups = 0;
+    let mut stops = std::collections::BTreeMap::new();
+    for path in &paths {
+        let reader = std::io::BufReader::new(std::fs::File::open(path).unwrap());
+        let (result, decoder, declarations) = measure(reader);
+        parsed += decoder.decoded;
+        verified += declarations.len();
+        groups += declarations
+            .values()
+            .filter(|sig| sig.recursor.is_some())
+            .count();
+        if let Err(Unsupported(reason)) = result {
+            let (position, tag, _) = stop_record(&decoder);
+            *stops.entry(tag.clone()).or_insert(0) += 1;
+            println!(
+                "{path}: parsed={} verified={} first unsupported {position} {tag}: {reason}",
+                decoder.decoded,
+                declarations.len()
+            );
+        } else {
+            println!("{path}: {result:?}");
         }
-        println!(
-            "structures={structures} parsed={parsed} verified={verified} groups={groups} stops={stops:?}"
-        );
     }
+    println!(
+        "inputs={} parsed={parsed} verified={verified} groups={groups} stops={stops:?}",
+        paths.len()
+    );
 }
 
 #[test]
@@ -101,32 +96,25 @@ fn semantic_frontier() {
             result.unwrap();
             assert_eq!(decoded, record);
             assert_eq!(declarations.len(), if record == 43 { 3 } else { 6 });
-            println!(
-                "structures=true parsed={decoded} verified={}",
-                declarations.len()
-            );
+            println!("parsed={decoded} verified={}", declarations.len());
             published = declarations;
         }
     }
-    for structures in [false, true] {
-        let (result, decoder, declarations) = measure(&fixture[..], structures);
-        let decoded = decoder.decoded;
-        let Err(Unsupported(reason)) = result else {
-            panic!("expected decline after {decoded} records: {result:?}");
-        };
-        let (position, tag, payload) = stop_record(&decoder);
-        println!(
-            "structures={structures} parsed={decoded} verified={} first_unsupported={position} variant={tag} reason={reason}",
-            declarations.len()
-        );
-        if structures {
-            assert_eq!((decoded, position), (122, 122));
-            assert_eq!(tag, "inductive");
-            assert_eq!(payload["types"][0]["numIndices"], 1);
-            assert_eq!(reason, "structure shape");
-            assert_eq!(declarations, published);
-        }
-    }
+    let (result, decoder, declarations) = measure(&fixture[..]);
+    let decoded = decoder.decoded;
+    let Err(Unsupported(reason)) = result else {
+        panic!("expected decline after {decoded} records: {result:?}");
+    };
+    let (position, tag, payload) = stop_record(&decoder);
+    println!(
+        "parsed={decoded} verified={} first_unsupported={position} variant={tag} reason={reason}",
+        declarations.len()
+    );
+    assert_eq!((decoded, position), (122, 122));
+    assert_eq!(tag, "inductive");
+    assert_eq!(payload["types"][0]["numIndices"], 1);
+    assert_eq!(reason, "structure shape");
+    assert_eq!(declarations, published);
 }
 
 fn change(input: &str, from: &str, to: &str) -> String {
@@ -238,6 +226,21 @@ fn invalid_downstream_terms_do_not_publish() {
 }
 
 #[test]
+fn family_reference_requires_a_published_group() {
+    let (prefix, group) = BOX.split_once(r#"{"inductive""#).unwrap();
+    let reference = r#"{"in":10,"str":{"pre":0,"str":"alias"}}
+{"def":{"all":[10],"hints":"opaque","levelParams":[],"name":10,"safety":"safe","type":1,"value":3}}
+"#;
+    let (result, _, entries) = run(&format!("{prefix}{reference}{{\"inductive\"{group}"));
+    assert_eq!(result, Err(Invalid("unknown constant")));
+    assert!(entries.is_empty());
+    let (result, _, entries) = run(&format!("{BOX}{reference}"));
+    result.unwrap();
+    assert_eq!(entries.len(), 4);
+    assert!(entries[&NameId(10)].recursor.is_none());
+}
+
+#[test]
 fn shared_namespace_preflights_every_member() {
     let (prefix, group) = BOX.split_once(r#"{"inductive""#).unwrap();
     for name in [1, 3, 5] {
@@ -250,6 +253,13 @@ fn shared_namespace_preflights_every_member() {
         let (result, _, after) = run(&format!("{input}{{\"inductive\"{group}"));
         assert_eq!(result, Err(Invalid("duplicate declaration name")));
         assert_eq!(after, before);
+        if name == 5 {
+            let alias = format!("{input}{{\"in\":10,\"str\":{{\"pre\":1,\"str\":\"rec\"}}}}\n");
+            let group = change(group, r#""name":5"#, r#""name":10"#);
+            let (result, _, after) = run(&format!("{alias}{{\"inductive\"{group}"));
+            assert_eq!(result, Err(Invalid("duplicate declaration name")));
+            assert_eq!(after, before);
+        }
         let reversed = format!("{BOX}{}", &input[prefix.len()..]);
         assert_eq!(run(&reversed).0, Err(Invalid("duplicate declaration name")));
     }

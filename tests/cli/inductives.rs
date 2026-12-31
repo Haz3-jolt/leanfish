@@ -3,6 +3,27 @@ use serde_json::{Value, json};
 
 const EXPORT: &str = include_str!("../fixtures/inductives.ndjson");
 
+#[test]
+fn checked_structure_stream() {
+    let input = include_str!("../fixtures/structures.ndjson");
+    verdict(input, "");
+    for (from, to, expected) in [
+        (r#""rhs":55"#, r#""rhs":54"#, "invalid"),
+        (r#""us":[1,4]"#, r#""us":[4,1]"#, "invalid"),
+        (r#""isUnsafe":false"#, r#""isUnsafe":true"#, "unsupported"),
+        (r#""isRec":false"#, r#""isRec":true"#, "unsupported"),
+        (r#""rhs":27"#, r#""rhs":1000"#, "malformed"),
+        (
+            r#""body":66,"name":21"#,
+            r#""body":63,"name":21"#,
+            "unsupported",
+        ),
+    ] {
+        verdict(&input.replacen(from, to, 1), expected);
+    }
+    verdict(&format!("{input}{{}}\n"), "malformed");
+}
+
 fn group_inputs(export: &str, project: bool) -> Vec<(String, Value)> {
     let mut prefix = String::new();
     let mut groups = Vec::new();
@@ -30,10 +51,7 @@ fn group_inputs(export: &str, project: bool) -> Vec<(String, Value)> {
 
 fn structural_pass(prefix: &str, group: &Value) {
     let input = append(prefix, std::slice::from_ref(group));
-    assert_eq!(
-        verdict(&input, "unsupported"),
-        "unsupported: inductive semantics\n"
-    );
+    assert_eq!(verdict(&input, "unsupported"), "unsupported: group size\n");
 }
 
 #[test]

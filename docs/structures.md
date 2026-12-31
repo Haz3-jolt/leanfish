@@ -1,10 +1,9 @@
-# One-field structures: test-only integration
+# One-field structures in 3.2.0
 
-**Release authorization is disabled.** P-3414 and P-3558 keep T-222 prerequisite-only.
-Provider merge `b0cdd7504996` includes `3357e9e31cf7` but not landed LEAN-12
-constants or scoped substitution. The wire checks run in the default decoder;
-structure semantics and publication remain test-only. There is no CLI flag,
-input metadata or runtime environment setting to authorize a structure.
+**Release authorization remains disabled pending independent verification.**
+The integrated draft uses LEAN-12's production constant decoder and scoped
+substitution. The CLI and tests run the same group checks and publication
+path. No flag, input metadata or environment setting selects the rule.
 
 - AC-1: `cargo test --locked --lib structures::` exercises the typed decoder,
   semantic checks, shared declaration table, rollback and clean EOF.
@@ -20,7 +19,7 @@ rule objects. Missing, null, duplicate, unknown or mistyped fields are malformed
 `hasEta` and `hasProjections` are required booleans, not evidence of formation
 or elimination. The rollback test mutates each object of the second group and
 compares the entire declaration table with the first group's checked prefix.
-The projected CLI cases also exercise this boundary without enabling constants.
+The CLI tests exercise both unmodified exports and malformed variants.
 
 Require LEAN-11's `Inductive::check_structure` first, including ownership,
 nonanonymous canonical names, telescope lengths, level lists, rule count and
@@ -53,7 +52,7 @@ then discarded. It cannot install arbitrary reduction code.
 
 ## Publication and downstream use
 
-The decoder retains safety, recursion and elimination flags. The test path
+The decoder retains safety, recursion and elimination flags. The 3.2 decoder
 resolves constant names and universe arguments into the arena. `check_structure`
 validates group relationships before `check_semantics` derives the rule.
 Only then does the decoder return a `CheckedGroup`. Its `publish` preflights
@@ -61,10 +60,12 @@ all three canonical names against the same `Declarations` used by definitions
 and theorems in `check_records`, then extends it once. A failed check or
 collision cannot leave a member behind. This assumes ordinary infallible
 map insertion after preflight, not recovery from allocation failure. Member
-types are arena references, not invented theorem proofs.
+types are arena references, not invented theorem proofs. Ordinary declarations
+publish only their checked signature. A reference to a family before its group
+is rejected at use; the same definition after the group can check.
 
 Only a checked recursor signature carries the family, constructor and field
-arity. The test-only definition path in `kernel::infer` consumes exactly four
+arity. The definition path in `kernel::infer` consumes exactly four
 arguments for the following restricted application, with `A` and `B` local
 type variables, `A : Type u`, `B : Sort v`, and a **direct** field (`n = 0`):
 
@@ -73,11 +74,12 @@ rec.{v,u} A (fun (_ : T.{u} A) => B) minor (make.{u} A payload) : B
 ```
 
 The monomorphic case omits the family level and uses `u = 0`. The caller's
-`Scope` checks both sorts, including the successor on the parameter. The two
+`Scope` checks both actual levels in the caller after checking arity, including
+the successor on the parameter. The two
 instances must have the certified heads, identical universe argument IDs
 and the same parameter variable. This may decline equivalent level syntax.
 Ordinary inference independently checks `minor : A → B` and `payload : A`;
-neither can recursively invoke this special case. The motive's result index
+neither can recursively invoke this special case (`infer::<false>`). The motive's result index
 is lowered by one outside its lambda. The existing definition checker compares
 the whole inferred signature with the declared type before publication.
 This does not implement general dependent application, delta/iota reduction,
@@ -85,7 +87,7 @@ projection, recursive or indexed groups, or unrestricted constant references.
 
 ## Evidence and limits
 
-R-554 ran `bash scripts/check-structures.sh` on the refreshed checkout.
+R-625 ran `bash scripts/check-structures.sh` on the integrated checkout.
 It passed with Lean v4.38.0-rc1 (`4b0b4e96`,
 lean4export 3.2.0). The CI `check` job installs this toolchain with elan
 and runs the no-argument script in addition to the optimized fixture tests.
@@ -122,99 +124,73 @@ arbitrary graph shapes or consistency. All earlier proof gates remain required.
 
 ## Frozen comparison and hold
 
-R-554 compared separate locked release builds of base
-`3357e9e31cf776a44a87d69b80680e2bfba63657` and the working tree on provider
-merge `b0cdd7504996bd1200ede4a091f343ae53cbbdc7` with the test-only counter
-fix. The merge includes that base, unlike the earlier P-3075 comparison.
-These are **local prerequisite results**, not independent measurements of
-an integrated LEAN-12 base or the next published SHA.
+R-625 compared locked release builds of pinned `7a013c839447beb596f80df88437d1ad099d280f`
+and its integration into `773207b16a36` in the scratch merge. These are local
+measurements, not independent evidence on the published merge tip.
 
 | cb9adefe, 493 inputs | Valid accepted / 258 | Invalid rejected / 235 | Declines | Gained / lost / wrong / errors |
 | --- | ---: | ---: | ---: | ---: |
-| Base `3357e9e31cf7` | 30 | 20 | 443 | — |
-| R-554 release vs base | 30 | 20 | 443 | 0 / 0 / 0 / 0 |
-| R-554 test-only vs release | 31 | 39 | 423 | 20 / 0 / 0 / 0 |
+| Pinned base | 31 | 42 | 420 | — |
+| Integrated draft | 32 | 42 | 419 | 1 / 0 / 0 / 0 |
 
-All release outcome categories matched. Test-only gains include one
-valid structure and 19 rejections by existing group validation now reachable
-past constants. They are **not** additional release decisions.
+`good/renovation/066_PBox.ndjson` moved from decline to acceptance. No earlier
+decision was lost. The 23 losses seen comparing the pre-integration branch
+against landed constants did not persist. Nine other large valid cases were
+not available. No submission was made.
 
-`frozen_progress` counts successfully decoded typed lines separately from
-entries actually published. A group contributes three declarations, not one.
-Each input starts empty. The one-based physical position advances on read,
-even when the version decoder declines before producing a typed line.
-`v31_decline_before_decode` checks that a 3.1 inductive after the identity
-theorem stops at record 13 with 12 parsed records and one verified declaration.
+The following **diagnostic** counts are separate from executable verdicts.
+The base used an instrumented copy counting typed decodes and successful map
+insertions. The integrated `structures::frozen_progress` reads the decoder's
+typed count and final map size, starting empty for each export. Each complete
+group adds three signatures. Physical positions count lines read even when
+the version decoder declines before returning a typed record: the 3.1
+regression stops at 13 `inductive` with 12 parsed and one verified.
 
-| Mode | Parsed lines | Verified declarations | Of which structure members | First unsupported record tags |
-| --- | ---: | ---: | ---: | --- |
-| Base and R-554 release (each) | 7,170 | 65 | 0 | 438 const, 3 letE, 1 def, 1 axiom |
-| R-554 test-only | 21,222 | 79 | 12 | 398 inductive, 14 def, 4 thm, 3 letE, 2 axiom, 1 natVal, 1 proj |
+| Diagnostic | Parsed | Verified declarations | Of which structure members |
+| --- | ---: | ---: | ---: |
+| Base, 493 inputs | 21,066 | 66 | 0 |
+| Integrated, 493 inputs | 21,206 | 78 | 12 |
 
-First unsupported positions range from 5 to 115 by default and 5 to 204
-in test-only mode. To cross-check the default counts, R-554 also replayed
-successive prefixes against each release binary until its first error other
-than `no checked declaration`. Count only accepted `def` and `thm` prefixes
-as verified, and exclude unreadable or unparseable lines from parsed counts.
-Neither binary reached a successful group. To reproduce the paired verdicts
-and the refreshed head's counters, supply the two release executables and the
-frozen archive. The diagnostic prints each first unsupported record and tag.
+The draft's first unsupported variants were 398 `inductive`, 11 `def`, 3
+`letE`, 2 `axiom`, 2 `const`, and one each `natVal`, `proj`, `thm`. The
+diagnostic lists the physical first stop per declined export.
 
-```sh
-python3 scripts/check-arena.py "$archive" "$base" "$head"
-mkdir -p target/frozen
-tar xzf "$archive" -C target/frozen
-find target/frozen -name '*.ndjson' -type f | cargo test --locked --lib structures::frozen_progress -- --ignored --exact --nocapture
-```
+**Full Mathlib was not mounted.** These separate measurements use only the
+regenerated Lean `zero-add-eq.ndjson` fixture:
 
-P-3412 independently compared the same base with published prerequisite head
-`cc4d649832188848d66d0b5edaf639c6a07e1cba`. R-602 reproduced the results with
-locked release builds of those revisions: 30 valid accepts, 20 invalid rejects,
-443 declines and zero gains, losses, wrong answers or errors across 493 cases.
-The separate local `frozen_progress` test reproduced the two counter rows
-above. These are not counters reported by either release executable.
-
-**Full Mathlib was not mounted in R-602.** P-3412 reported an expression
-decline for both revisions, not a record number, variant, parsed count or
-verified count. The following R-554 measurements are only for the regenerated
-Lean export `zero-add-eq.ndjson`:
-
-| Mode | Parsed records | Verified declarations | First unsupported record and variant |
+| Build | Parsed (diagnostic) | Verified (diagnostic) | First unsupported (release prefix probe) |
 | --- | ---: | ---: | --- |
-| Both release binaries | 12 | 0 | 12 `const` |
-| Test-only | 122 | 6 | 122 `inductive` (indexed Eq) |
+| Pinned base | 43 | 0 | 43 `inductive` |
+| Integrated | 122 | 6 | 122 `inductive` (indexed Eq) |
 
-Neither release binary reaches Zero or Add: each reports no checked
-declaration through record 11 and declines the expression at 12.
-`semantic_frontier` reads the actual stop tag. The prerequisite path checks three
-members at 43 (Zero), six at 81 (Add), then checks that the indexed group
-leaves all six signatures unchanged. No benchmark names enter the checker.
+The release probe accepted prefixes through Zero at 43 and Add at 81.
+`semantic_frontier` verifies that the indexed group leaves the six entries
+unchanged. No benchmark names or positions enter the checker.
 
-## Operator replay after integration
+## Independent operator replay
 
-Wait for LEAN-12 to land and the provider to refresh #19. After production
-integration, record the exact published base and head SHAs and use their
-separate release executables for the independent paired replay:
+Record both published SHAs. Use their separate locked release binaries as
+`base` and `head`, the frozen archive as `archive` and the full Mathlib
+NDJSON as `mathlib`. Run the counter diagnostics from the integrated revision.
 
 ```sh
 python3 scripts/check-arena.py "$archive" "$base" "$head"
 bash scripts/check-structures.sh --frontier "$mathlib" "$base"
 bash scripts/check-structures.sh --frontier "$mathlib" "$head"
+mkdir -p target/frozen
+tar xzf "$archive" -C target/frozen
+counts() { cargo test --release --locked --lib structures::frozen_progress -- --ignored --exact --nocapture; }
+find target/frozen -name '*.ndjson' -type f | counts
+printf '%s\n' "$mathlib" | counts
 ```
 
-`--frontier` runs only the supplied executable on successive physical prefixes
-of the export. It continues past silent success and the EOF-only `malformed:
-no checked declaration` response. It reports accepted inductive prefix
-positions and the first unsupported record (one-based), variant and reason.
-Rejections, unexpected exits and timeouts fail the probe. Use this for early
-stops, not timing: each prefix is checked from scratch. On the regenerated
-fixture both R-602 binaries stopped at 12 `const`. The separate 3.1 regression
-stops at 13 `inductive` even though the typed decoder parsed only 12 records.
-
-The CLI exposes neither typed decode counts nor the declaration table, so
-the probe prints `parsed=unavailable verified=unavailable`. Do not substitute
-prefix lengths or group sizes for these counts. The integrated replay still
-needs production counters, actual Zero/Add progress on full Mathlib and all
-four decision deltas. Nine other large valid inputs remain unmeasured. Keep
-authorization off pending integration, independent review, paired evidence,
-proofs, Lean differentials and CI.
+`--frontier` runs only the supplied executable on successive physical prefixes.
+It continues past silent success and the EOF-only `malformed: no checked
+declaration` response. It reports accepted inductive prefixes and the first
+unsupported record (one-based), variant and reason. Rejections, unexpected
+exits and timeouts fail the probe. Use this for early stops, not timing.
+The CLI does not expose counters, so the probe prints `parsed=unavailable
+verified=unavailable`. Never substitute prefix lengths or estimated group
+sizes. Report diagnostics separately, including unavailable base counters.
+Record all gains, losses, wrong answers and errors. Keep release authorization
+off pending independent replay, review, proof checks, Lean differentials and CI.

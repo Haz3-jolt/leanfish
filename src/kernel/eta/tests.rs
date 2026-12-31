@@ -1,6 +1,6 @@
 use super::*;
 use crate::CheckError::Unsupported;
-use crate::level::LevelId;
+use crate::level::{Level, LevelId};
 use crate::term::{Arena, Expr, ExprId, NameId};
 
 #[derive(Default)]
@@ -16,8 +16,10 @@ impl Premises {
         if let Some(index) = self.nodes.iter().position(|node| *node == expr) {
             return self.arena.resolve(index as u32).unwrap();
         }
-        let index = self.nodes.len() as u32;
-        let id = self.arena.push(index, expr.clone()).unwrap();
+        let id = self
+            .arena
+            .push(self.nodes.len() as u32, expr.clone())
+            .unwrap();
         self.nodes.push(expr);
         id
     }
@@ -174,23 +176,28 @@ fn missing_or_incompatible_types_cannot_authorize_eta() {
 }
 
 #[test]
-fn weakening_preserves_constant_and_shifts_argument() {
+fn weakening_preserves_constant_universe_arguments() {
     let mut ctx = Premises::default();
-    let function = ctx.term(Expr::Const {
-        name: NameId(1),
-        levels: Box::new([LevelId::ZERO]),
-    });
+    let param = ctx.arena.levels.push(1, Level::Param(NameId(1))).unwrap();
+    let constant = |levels: [LevelId; 2]| Expr::Const {
+        name: NameId(2),
+        levels: Box::new(levels),
+    };
+    let original = ctx.term(constant([param, LevelId::ZERO]));
+    let swapped = ctx.term(constant([LevelId::ZERO, param]));
     let zero = ctx.term(Expr::BVar(0));
     let one = ctx.term(Expr::BVar(1));
     let application = ctx.term(Expr::App {
-        function,
+        function: original,
         argument: zero,
     });
-    let expected = ctx.term(Expr::App {
+    let lifted = lift(&mut ctx, application, 0, &mut 3).unwrap();
+    let applied_to_one = |function| Expr::App {
         function,
         argument: one,
-    });
-    assert_eq!(lift(&mut ctx, application, 0, &mut 3), Ok(expected));
+    };
+    assert_eq!(ctx.view(lifted), applied_to_one(original));
+    assert_ne!(ctx.view(lifted), applied_to_one(swapped));
 }
 
 #[test]

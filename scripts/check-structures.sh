@@ -9,7 +9,12 @@ if [[ ${1:-} == --fixtures ]]; then
     probe() {
         bash scripts/check-structures.sh --frontier "$1" "$binary"
     }
-    probe tests/fixtures/zero-add-eq.ndjson | grep -F 'parsed=unavailable verified=unavailable first_unsupported=12 variant=const reason=expression'
+    frontier=$(probe tests/fixtures/zero-add-eq.ndjson)
+    grep -F 'accepted_inductive_prefix=43' <<< "$frontier"
+    grep -F 'accepted_inductive_prefix=81' <<< "$frontier"
+    grep -F 'parsed=unavailable verified=unavailable first_unsupported=122 variant=inductive reason=structure shape' <<< "$frontier"
+    "$binary" < tests/fixtures/structures.ndjson
+    "$binary" < tests/fixtures/nbox.ndjson
     {
         cat tests/fixtures/identity31.ndjson
         echo '{"inductive":{"types":[],"ctors":[],"recs":[]}}'

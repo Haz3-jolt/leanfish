@@ -11,11 +11,11 @@ fn result_type(
         .then_some(Var(result))
 }
 
-#[cfg(test)]
 pub(super) fn eliminate(
     arena: &crate::term::Arena,
     context: &[BinderType],
     scope: &mut crate::level::Scope,
+    simple: &mut super::Simple,
     recursor: &crate::term::Recursor,
     levels: &[crate::level::LevelId],
     [parameter, motive, minor, major]: [crate::term::ExprId; 4],
@@ -68,8 +68,8 @@ pub(super) fn eliminate(
         return Err(Unsupported("structure major"));
     };
     check_instance(function, recursor.constructor)?;
-    let minor = infer::<true>(arena, minor, context.to_vec(), scope, None)?;
-    let field = infer::<true>(arena, argument, context.to_vec(), scope, None)?;
+    let minor = infer::<false>(arena, minor, context.to_vec(), scope, simple)?;
+    let field = infer::<false>(arena, argument, context.to_vec(), scope, simple)?;
     result_type(input, output, &minor, &field).ok_or(Invalid("structure branch or payload"))
 }
 

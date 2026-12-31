@@ -38,35 +38,34 @@ fn check_records<R: BufRead>(
 ) -> Result<(), CheckError> {
     let mut arena = term::Arena::default();
     while let Some(record) = decoder.next_record(&mut arena)? {
-        let is_definition = matches!(record, export::Record::Definition(_));
-        let declaration = match record {
+        let (declaration, judgment) = match record {
             export::Record::Metadata
             | export::Record::Name(_)
             | export::Record::Expr(_)
             | export::Record::Level(_) => continue,
-            #[cfg(test)]
             export::Record::Structure(group) => {
                 group.publish(declarations)?;
                 continue;
             }
-            export::Record::Theorem(decl) | export::Record::Definition(decl) => decl,
+            export::Record::Theorem(decl) => (decl, kernel::Judgment::Theorem(cache)),
+            export::Record::Definition(decl) => (decl, kernel::Judgment::Definition),
         };
         if declarations.contains_key(&declaration.name) {
             return Err(CheckError::Invalid("duplicate declaration name"));
         }
-        match (is_definition, decoder.allows_scoped_products(&declaration)) {
-            (true, true) => kernel::check_definition(&arena, &declaration, declarations),
-            (true, false) => kernel::check_simple_definition(&arena, &declaration, declarations),
-            (false, true) => kernel::check_theorem(&arena, &declaration, cache),
-            (false, false) => kernel::check_simple(&arena, &declaration, cache),
-        }?;
+        kernel::check_declaration(
+            &arena,
+            &declaration,
+            declarations,
+            judgment,
+            decoder.allows_scoped_products(&declaration),
+        )?;
         declarations.insert(
             declaration.name,
             term::Signature {
                 name: declaration.name,
                 params: declaration.params,
                 ty: declaration.ty,
-                #[cfg(test)]
                 recursor: None,
             },
         );
@@ -100,7 +99,8 @@ fn read_error_after_valid() {
     }
     let theorem = include_str!("../tests/fixtures/identity.ndjson");
     let definition = theorem.replace(r#""thm":{"#, r#""def":{"safety":"safe","hints":"opaque","#);
-    for valid in [theorem, &definition] {
+    let structure = include_str!("../tests/fixtures/nbox.ndjson");
+    for valid in [theorem, &definition, structure] {
         check_export(valid.as_bytes()).unwrap();
         let input = io::BufReader::new(valid.as_bytes().chain(Failed));
         assert_eq!(

@@ -10,7 +10,6 @@ use std::collections::HashMap;
 use std::io::BufRead;
 
 mod inductive;
-#[cfg(test)]
 mod structure;
 mod v31;
 
@@ -177,7 +176,6 @@ struct MetadataExpr {
 }
 
 enum OtherExpr {
-    Const(Object<Constant>),
     LetE(Object<Let>),
     Proj(Object<Projection>),
     Mdata(Object<MetadataExpr>),
@@ -244,7 +242,6 @@ struct Inductive {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-#[cfg_attr(not(test), allow(dead_code))]
 struct InductiveType {
     is_unsafe: bool,
     is_rec: bool,
@@ -266,7 +263,6 @@ struct InductiveType {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-#[cfg_attr(not(test), allow(dead_code))]
 struct Constructor {
     is_unsafe: bool,
     #[serde(flatten)]
@@ -279,7 +275,6 @@ struct Constructor {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-#[cfg_attr(not(test), allow(dead_code))]
 struct Recursor {
     is_unsafe: bool,
     k: bool,
@@ -342,6 +337,7 @@ enum Line {
     Pi { ie: u32, forall_e: Object<Binder> },
     Lam { ie: u32, lam: Object<Binder> },
     App { ie: u32, app: Object<App> },
+    Const { ie: u32, constant: Object<Constant> },
     Theorem { thm: Object<Thm> },
     Axiom { axiom: Object<Axiom> },
     Succ { il: u32, succ: u32 },
@@ -470,6 +466,7 @@ impl Line {
             (Field::Ie(ie), Field::ForallE(forall_e)) => Self::Pi { ie, forall_e },
             (Field::Ie(ie), Field::Lam(lam)) => Self::Lam { ie, lam },
             (Field::Ie(ie), Field::App(app)) => Self::App { ie, app },
+            (Field::Ie(ie), Field::Const(constant)) => Self::Const { ie, constant },
             (Field::Il(il), Field::Succ(succ)) => Self::Succ { il, succ },
             (Field::Il(il), Field::Max(max)) => Self::Max { il, max },
             (Field::Il(il), Field::Imax(imax)) => Self::Imax { il, imax },
@@ -477,7 +474,6 @@ impl Line {
             (Field::Ie(ie), field) => Self::OtherExpr {
                 ie,
                 expr: match field {
-                    Field::Const(value) => OtherExpr::Const(value),
                     Field::LetE(value) => OtherExpr::LetE(value),
                     Field::Proj(value) => OtherExpr::Proj(value),
                     Field::Mdata(value) => OtherExpr::Mdata(value),
@@ -504,13 +500,10 @@ pub enum Record {
     Expr(ExprId),
     Theorem(Theorem),
     Definition(Theorem),
-    #[cfg(test)]
     Structure(structure::CheckedGroup),
 }
 
 pub struct Decoder<R> {
-    #[cfg(test)]
-    pub structures: bool,
     #[cfg(test)]
     pub decoded: usize,
     #[cfg(test)]
@@ -535,8 +528,6 @@ impl<R: BufRead> Decoder<R> {
 
     pub fn new(input: R) -> Self {
         Self {
-            #[cfg(test)]
-            structures: false,
             #[cfg(test)]
             decoded: 0,
             #[cfg(test)]
@@ -587,12 +578,6 @@ impl<R: BufRead> Decoder<R> {
 
     fn expr_refs(&self, arena: &Arena, expr: OtherExpr) -> Result<(), CheckError> {
         match expr {
-            OtherExpr::Const(Object(constant)) => {
-                self.name(constant.name)?;
-                for level in constant.us {
-                    arena.levels.resolve(level)?;
-                }
-            }
             OtherExpr::LetE(Object(binding)) => {
                 self.name(binding.name)?;
                 arena.resolve(binding.r#type)?;
@@ -723,6 +708,25 @@ impl<R: BufRead> Decoder<R> {
                 let argument = arena.resolve(app.arg)?;
                 Record::Expr(arena.push(ie, Expr::App { function, argument })?)
             }
+            Line::Const {
+                ie,
+                constant: Object(constant),
+            } => {
+                let name = self.name(constant.name)?;
+                if name == NameId(0) {
+                    return Err(Malformed("anonymous constant"));
+                }
+                let levels = constant
+                    .us
+                    .into_iter()
+                    .map(|level| arena.levels.resolve(level))
+                    .collect::<Result<_, _>>()?;
+                if self.version == Some(Version::V31) {
+                    arena.check_next(ie)?;
+                    return Err(Unsupported("3.1.0 constant"));
+                }
+                Record::Expr(arena.push(ie, Expr::Const { name, levels })?)
+            }
             Line::Theorem { thm: Object(thm) } => Record::Theorem(self.single(arena, thm)?),
             Line::Definition { def: Object(def) } => {
                 let declaration = self.single(
@@ -775,22 +779,6 @@ impl<R: BufRead> Decoder<R> {
             Line::Param { il, param } => {
                 Record::Level(arena.levels.push(il, Level::Param(self.name(param)?))?)
             }
-            #[cfg(test)]
-            Line::OtherExpr {
-                ie,
-                expr: OtherExpr::Const(Object(constant)),
-            } if self.structures => {
-                let name = self.name(constant.name)?;
-                if name == NameId(0) {
-                    return Err(Malformed("anonymous constant"));
-                }
-                let levels = constant
-                    .us
-                    .into_iter()
-                    .map(|id| arena.levels.resolve(id))
-                    .collect::<Result<_, _>>()?;
-                Record::Expr(arena.push(ie, Expr::Const { name, levels })?)
-            }
             Line::OtherExpr { ie, expr } => {
                 arena.check_next(ie)?;
                 self.expr_refs(arena, expr)?;
@@ -812,11 +800,7 @@ impl<R: BufRead> Decoder<R> {
                 inductive: Object(group),
             } => {
                 group.check_structure(self, arena)?;
-                #[cfg(test)]
-                if self.structures {
-                    return Ok(Some(Record::Structure(group.check_semantics(self, arena)?)));
-                }
-                return Err(Unsupported("inductive semantics"));
+                Record::Structure(group.check_semantics(self, arena)?)
             }
         };
         Ok(Some(record))

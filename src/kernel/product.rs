@@ -1,3 +1,4 @@
+use super::{Declarations, with_constant};
 use crate::CheckError::{self, Invalid, Unsupported};
 use crate::level::Scope;
 use crate::term::{Arena, Expr, ExprId, Theorem};
@@ -106,6 +107,7 @@ impl Edit {
 
 struct Checker<'a> {
     arena: &'a Arena,
+    declarations: &'a Declarations,
     scope: Scope<'a>,
     nodes: Vec<Node>,
     ids: HashMap<Node, Id>,
@@ -161,8 +163,6 @@ impl Checker<'_> {
     fn infer(&mut self, expr: ExprId, fuel: usize) -> Checked<(Id, Id)> {
         let fuel = self.step(fuel)?;
         let (term, ty) = match *self.arena.get(expr) {
-            #[cfg(test)]
-            Expr::Const { .. } => return Err(Unsupported("constant reference")),
             Expr::Sort(level) => {
                 let sort = self.scope.sort(level)?;
                 let successor = self.scope.sort_type(level)?;
@@ -174,6 +174,11 @@ impl Checker<'_> {
                     Node::Var(index),
                     self.rewrite(stored, Edit::Lift(shift), 0, DEPTH)?,
                 )
+            }
+            Expr::Const { name, ref levels } => {
+                return with_constant(self.declarations, name, levels, &mut self.scope, |_, _| {
+                    Err(Unsupported("constant in scoped product"))
+                });
             }
             ref binder @ (Expr::Pi { domain, body } | Expr::Lam { domain, body }) => {
                 let (domain, ty) = self.infer(domain, fuel)?;
@@ -205,9 +210,15 @@ impl Checker<'_> {
     }
 }
 
-pub(super) fn check(arena: &Arena, declaration: &Theorem, theorem: bool) -> Checked<()> {
+pub(super) fn check(
+    arena: &Arena,
+    declaration: &Theorem,
+    declarations: &Declarations,
+    theorem: bool,
+) -> Checked<()> {
     let mut checker = Checker {
         arena,
+        declarations,
         scope: Scope::new(&arena.levels, &declaration.params)?,
         nodes: Vec::new(),
         ids: HashMap::new(),
