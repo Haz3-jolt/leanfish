@@ -15,6 +15,10 @@ pub enum CheckError {
 }
 
 pub fn check_export<R: BufRead>(input: R) -> Result<(), CheckError> {
+    check_stream(input, &mut kernel::PrefixCache::default())
+}
+
+fn check_stream<R: BufRead>(input: R, cache: &mut kernel::PrefixCache) -> Result<(), CheckError> {
     let mut decoder = export::Decoder::new(input);
     let mut arena = term::Arena::default();
     let mut declarations = HashSet::new();
@@ -32,7 +36,7 @@ pub fn check_export<R: BufRead>(input: R) -> Result<(), CheckError> {
         if matches!(record, export::Record::Definition(_)) {
             kernel::check_definition(&arena, declaration)?;
         } else {
-            kernel::check_theorem(&arena, declaration)?;
+            kernel::check_theorem(&arena, declaration, cache)?;
         }
         declarations.insert(declaration.name);
     }
@@ -40,6 +44,18 @@ pub fn check_export<R: BufRead>(input: R) -> Result<(), CheckError> {
         return Err(CheckError::Malformed("no checked declaration"));
     }
     Ok(())
+}
+
+#[test]
+fn prefix_cache_cross_export_isolation() {
+    let valid = include_str!("../tests/fixtures/identity.ndjson");
+    let invalid = valid.replace(r#""bvar":0"#, r#""bvar":1"#);
+    check_export(valid.as_bytes()).unwrap();
+    assert_eq!(
+        check_export(invalid.as_bytes()),
+        Err(CheckError::Invalid("unbound proposition variable"))
+    );
+    check_export(valid.as_bytes()).unwrap();
 }
 
 #[test]

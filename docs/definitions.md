@@ -58,8 +58,8 @@ inference, publication and EOF handling remain outside these proofs.
 
 Use Lean 4.38.0-rc1 (`4b0b4e960f459d46bcc702df65fcda065cba602f`) with its
 `leanexport` on `PATH`. From the repository root, set `BASE` to the absolute
-path of a separately built `059fd5c8e953` release binary. With the default
-Cargo target directory:
+path of a separately built `a27137ea968c` release binary (or `059fd5c8e953`
+for the original baseline). With the default Cargo target directory:
 
 ```sh
 cargo build --release --locked
@@ -76,14 +76,16 @@ and value of `propAtType` and `sortAtSucc` must fail in Lean and produce
 `invalid:` for the corresponding mutated exports. Neither Lean nor the test
 runner participates in checker decisions.
 
-Local public replay against `059fd5c8e953`: valid accepts 0 → 28 of 258,
-invalid rejections 5 → 16 of 235 (10 new typing rejections, one new malformed
+Local `cb9adefe` replay against `a27137ea968c`: valid accepts 0 → 28 of 258,
+invalid rejections 8 → 19 of 235 (10 new typing rejections, one new malformed
 parameter list). This includes accepting `001_basicDef` and rejecting
-`002_badDef` and `129_dup_defs`. No lost decisions, wrong verdicts, crashes
-or timeouts. Of 449 remaining declines, 436 stop at expressions (433 `const`,
-three `letE`), six at product domains, three at inductives, two at format,
-one at an axiom and one at the universe parameter limit. A later stop is not
-a completed check. This is not an official or full-suite report.
+`002_badDef` and `129_dup_defs`. Compared with `059fd5c8e953` there are also
+three inductive rejections (`047`–`049`) already present on `a27137ea968c`.
+Neither comparison lost decisions or produced wrong verdicts, crashes or
+timeouts. Of 446 remaining declines, 436 stop at expressions (433 `const`,
+three `letE`), six at product domains, two at format, one at an axiom and one
+at the universe parameter limit. A later stop is not a completed check.
+This is not an official or full-suite report.
 
 AC-3: Require the Lean differential and paired public and full Mathlib operator
 reports on the published revisions before review; these remain pending on the

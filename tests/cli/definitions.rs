@@ -174,7 +174,12 @@ fn checked_declaration_eof() {
         &append(&valid, &[definition(2, 4, 6), theorem(3, 4, 6)]),
         "",
     );
-    verdict(&append(IDENTITY, &[definition(2, 4, 6)]), "");
+    let mixed = append(IDENTITY, &[definition(2, 4, 6)]);
+    verdict(&mixed, "");
+    verdict(&append(&mixed, &[theorem(3, 4, 6)]), "");
+    let wrong_tail = append(&mixed, &[binder(7, "lam", 1, 2), binder(8, "lam", 0, 7)]);
+    verdict(&append(&wrong_tail, &[theorem(3, 4, 8)]), "invalid");
+    verdict(&append(&wrong_tail, &[definition(3, 4, 8)]), "invalid");
     for decl in [
         theorem(1, 4, 6),
         definition(1, 4, 6),

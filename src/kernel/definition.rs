@@ -9,10 +9,11 @@ pub fn check_definition(arena: &Arena, declaration: &Theorem) -> Result<(), Chec
     let mut declared = LocalContext::new();
     let mut ty = declaration.ty;
     while let Expr::Pi { domain, body } = *arena.get(ty) {
-        declared.push(check_domain(&declared, arena.get(domain), &mut scope)?);
+        let expr = arena.get(domain);
+        declared.push(check_domain(&declared, expr, |id| scope.sort(id))?);
         ty = body;
     }
-    declared.push(check_domain(&declared, arena.get(ty), &mut scope)?);
+    declared.push(check_domain(&declared, arena.get(ty), |id| scope.sort(id))?);
     let inferred = infer::<true>(arena, declaration.value, LocalContext::new(), &mut scope)?;
     compare(&declared, &inferred)
 }
@@ -57,7 +58,7 @@ pub(super) fn product_sort(
             Expr::Pi { domain, body } => (arena.get(domain), Some(body)),
             _ => (arena.get(ty), None),
         };
-        let entry = check_domain(context, component, scope)?;
+        let entry = check_domain(context, component, |id| scope.sort(id))?;
         let universe = match *component {
             Expr::Sort(level) => scope.sort_type(level)?,
             Expr::BVar(index) => type_universe(context, index)?,

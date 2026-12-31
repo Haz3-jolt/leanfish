@@ -9,6 +9,8 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::BufRead;
 
+mod inductive;
+
 struct Object<T>(T);
 
 impl<'de, T: Deserialize<'de>> Deserialize<'de> for Object<T> {
@@ -210,31 +212,46 @@ struct Inductive {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct InductiveType {
     #[serde(flatten)]
     decl: DeclRefs,
     all: Vec<u32>,
     ctors: Vec<u32>,
+    num_params: u32,
+    num_indices: u32,
+    num_nested: u32,
+    has_large_elim: bool,
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Constructor {
     #[serde(flatten)]
     decl: DeclRefs,
     induct: u32,
+    cidx: u32,
+    num_params: u32,
+    num_fields: u32,
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Recursor {
     #[serde(flatten)]
     decl: DeclRefs,
     all: Vec<u32>,
     rules: Vec<Object<RecursorRule>>,
+    num_params: u32,
+    num_indices: u32,
+    num_motives: u32,
+    num_minors: u32,
 }
 
 #[derive(Deserialize)]
 struct RecursorRule {
     ctor: u32,
+    nfields: u32,
     rhs: u32,
     #[serde(flatten)]
     _extra: IgnoredAny,
@@ -568,27 +585,6 @@ impl<R: BufRead> Decoder<R> {
         self.names(decl.level_params)
     }
 
-    fn inductive_refs(&self, arena: &Arena, group: Inductive) -> Result<(), CheckError> {
-        for Object(ty) in group.types {
-            self.decl_refs(arena, ty.decl)?;
-            self.names(ty.all)?;
-            self.names(ty.ctors)?;
-        }
-        for Object(ctor) in group.ctors {
-            self.decl_refs(arena, ctor.decl)?;
-            self.name(ctor.induct)?;
-        }
-        for Object(rec) in group.recs {
-            self.decl_refs(arena, rec.decl)?;
-            self.names(rec.all)?;
-            for Object(rule) in rec.rules {
-                self.name(rule.ctor)?;
-                arena.resolve(rule.rhs)?;
-            }
-        }
-        Ok(())
-    }
-
     pub fn next_record(&mut self, arena: &mut Arena) -> Result<Option<Record>, CheckError> {
         self.line.clear();
         if self
@@ -723,8 +719,8 @@ impl<R: BufRead> Decoder<R> {
             Line::Inductive {
                 inductive: Object(group),
             } => {
-                self.inductive_refs(arena, group)?;
-                return Err(Unsupported("declaration"));
+                group.check_structure(self, arena)?;
+                return Err(Unsupported("inductive semantics"));
             }
         };
         Ok(Some(record))
