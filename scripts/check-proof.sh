@@ -15,3 +15,6 @@ for harness in kernel::prefix_reuse_matches_validation kernel::borrowed_tail_che
                kernel::definition::complete_signature level::product_universes; do
     timeout -k 10s 120s cargo kani --lib --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
+for harness in only_uniform_direct_fields recursive_calls_in_field_order; do
+    timeout -k 10s 120s kani examples/recursive/field.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
+done
