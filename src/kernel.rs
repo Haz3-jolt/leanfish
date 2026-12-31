@@ -5,6 +5,8 @@ use crate::term::{Arena, Expr, ExprId, Theorem};
 
 mod definition;
 #[cfg(any(test, kani))]
+mod eta;
+#[cfg(any(test, kani))]
 pub(crate) mod unit_like;
 #[cfg(test)]
 #[path = "kernel/unit_like/tests.rs"]
