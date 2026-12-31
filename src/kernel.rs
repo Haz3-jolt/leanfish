@@ -4,6 +4,8 @@ use crate::level::{LevelId, Scope};
 use crate::term::{Arena, Expr, ExprId, Theorem};
 
 mod definition;
+#[cfg(any(test, kani))]
+mod eta;
 mod product;
 
 const PREFIX_LIMIT: usize = 1024;
