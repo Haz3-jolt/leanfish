@@ -1,5 +1,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/kani-lock.sh
 sysroot=$(rustc --print sysroot)
 cargo install kani-verifier --version 0.69.0 --locked --root "$PWD/target/kani"
 
