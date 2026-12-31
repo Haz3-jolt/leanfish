@@ -60,6 +60,21 @@ fn wide_universe_domains() {
     compare(&fixture(128, 128, 64), "invalid", 1);
     compare(&fixture(129, 129, 129), "unsupported", 0);
 
+    for (codomain, category, lean_exit) in [(135, "", 0), (136, "invalid", 1)] {
+        let definition = append(
+            &prefix,
+            &[
+                json!({"ie":7,"sort":132}),
+                json!({"ie":8,"sort":codomain}),
+                binder(9, "forallE", 7, 8),
+                binder(10, "lam", 7, 1),
+                json!({"def":{"all":[1],"name":1,"type":9,"value":10,"safety":"safe",
+                              "hints":"abbrev","levelParams":(4..104).collect::<Vec<_>>()}}),
+            ],
+        );
+        compare(&definition, category, lean_exit);
+    }
+
     let mut arguments: Vec<_> = (1..=100).collect();
     for lean_exit in [0, 1] {
         let mut instance = theorem(2, 9, 11);

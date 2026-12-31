@@ -41,20 +41,22 @@ tar xOf "$archive" good/perf/level-max-imax.ndjson | "$head"
 tar xOf "$archive" good/perf/level-max-imax.ndjson | leanchecker --from-export /dev/stdin
 ```
 
-On the author checkout based on `a27137ea`, both checkers accept a 65-slot
+On the merge with `f12a9b2ba103`, both checkers accept a 65-slot
 identity and the 100-slot distribution of `imax (max u63 u65) (max u64 u99)`.
-Both reject seven mismatches or unbound parameters. Lean accepts 129 slots;
+Both reject seven theorem mismatches or unbound parameters. A separate
+100-slot identity definition checks with the distributed codomain; both
+reject replacing `imax` with `max` there. Lean accepts 129 slots;
 Rust declines. Referencing the same theorem with identity arguments succeeds
 in Lean, while swapping slots 64 and 65 fails. Both references decline here
 before constant lookup. The Rust unit test checks the two corresponding
 substitutions internally against explicit level expressions.
 
-The original frozen **definition** passes Lean but still declines with
-`unsupported: declaration` before scope construction on this base. As a
-separate diagnostic, use the two sort roots (299, 498) as the domain and
-lambda annotation of the extra binder around the identity fixture, retaining
-the level DAG and parameter order. Lean and this release accept that theorem
-and reject replacing the first `imax` with `max`; the base declines both.
-This is not an Arena gain. Local paired replay of 493 public streams found
-eight unchanged rejections and 485 unchanged declines. Full Mathlib and the
-integrated definition verdict require a fresh independent run.
+The original frozen **definition** now passes both Lean and the locked
+release. Changing the first `imax` level to `max` makes both reject the
+definition with a type mismatch. The pinned base declines both streams
+with `unsupported: too many universe parameters`.
+
+Local paired replay of 493 public streams against `f12a9b2ba103` found
+one new acceptance (28 → 29), 19 unchanged rejections and 445 unchanged
+declines, with no wrong or lost decisions or errors. The mutation is not
+counted. Independent paired Arena and full Mathlib checks remain pending.
