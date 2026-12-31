@@ -3,6 +3,27 @@ use serde_json::{Value, json};
 
 const EXPORT: &str = include_str!("../fixtures/inductives.ndjson");
 
+#[test]
+fn checked_structure_stream() {
+    let input = include_str!("../fixtures/structures.ndjson");
+    verdict(input, "");
+    for (from, to, expected) in [
+        (r#""rhs":55"#, r#""rhs":54"#, "invalid"),
+        (r#""us":[1,4]"#, r#""us":[4,1]"#, "invalid"),
+        (r#""isUnsafe":false"#, r#""isUnsafe":true"#, "unsupported"),
+        (r#""isRec":false"#, r#""isRec":true"#, "unsupported"),
+        (r#""rhs":27"#, r#""rhs":1000"#, "malformed"),
+        (
+            r#""body":66,"name":21"#,
+            r#""body":63,"name":21"#,
+            "unsupported",
+        ),
+    ] {
+        verdict(&input.replacen(from, to, 1), expected);
+    }
+    verdict(&format!("{input}{{}}\n"), "malformed");
+}
+
 fn group_inputs(export: &str, project: bool) -> Vec<(String, Value)> {
     let mut prefix = String::new();
     let mut groups = Vec::new();
@@ -28,11 +49,11 @@ fn group_inputs(export: &str, project: bool) -> Vec<(String, Value)> {
     groups
 }
 
-fn structural_pass(prefix: &str, group: &Value) {
+fn structural_pass(prefix: &str, group: &Value, reason: &str) {
     let input = append(prefix, std::slice::from_ref(group));
     assert_eq!(
         verdict(&input, "unsupported"),
-        "unsupported: inductive semantics\n"
+        format!("unsupported: {reason}\n")
     );
 }
 
@@ -41,8 +62,9 @@ fn lean_inductive_differentials() {
     verdict(EXPORT, "unsupported");
     let groups = group_inputs(EXPORT, true);
     assert_eq!(groups.len(), 3);
-    for (prefix, group) in &groups {
-        structural_pass(prefix, group);
+    let reasons = ["group size", "inductive semantics", "group size"];
+    for ((prefix, group), reason) in groups.iter().zip(reasons) {
+        structural_pass(prefix, group, reason);
     }
 
     let (prefix, hollow) = &groups[0];
@@ -61,9 +83,9 @@ fn lean_inductive_differentials() {
 }
 
 #[test]
-fn structural_success_never_authorizes_recursion() {
+fn recursive_sprout_requires_semantic_validation() {
     let (prefix, sprout) = &group_inputs(EXPORT, false)[1];
-    verdict(&append(prefix, std::slice::from_ref(sprout)), "unsupported");
+    verdict(&append(prefix, std::slice::from_ref(sprout)), "");
     let mut negative = sprout.clone();
     negative["inductive"]["ctors"][1]["type"] = json!(61);
     negative["inductive"]["types"][0]["isRec"] = json!(false);
@@ -77,7 +99,7 @@ fn structural_success_never_authorizes_recursion() {
     );
     verdict(&input, "unsupported");
     let (projected, negative) = &group_inputs(&input, true)[0];
-    structural_pass(projected, negative);
+    structural_pass(projected, negative, "group size");
 }
 
 #[test]
@@ -90,6 +112,8 @@ fn inductive_relationships() {
         ("/types/0/all", json!([1])),
         ("/types/0/ctors", json!([8, 8])),
         ("/types/0/ctors", json!([8])),
+        ("/types/0/hasEta", json!("true")),
+        ("/types/0/hasProjections", Value::Null),
         ("/ctors", json!([])),
         ("/ctors/0/name", json!(6)),
         ("/ctors/0/induct", json!(1)),
@@ -116,6 +140,13 @@ fn inductive_relationships() {
         verdict(&append(prefix, &[bad]), "malformed");
     }
 
+    let mut missing = sprout.clone();
+    missing["inductive"]["types"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("hasEta");
+    verdict(&append(prefix, &[missing]), "malformed");
+
     let aliases = append(
         prefix,
         &[
@@ -125,7 +156,7 @@ fn inductive_relationships() {
     );
     let mut aliased = sprout.clone();
     aliased["inductive"]["ctors"][0]["induct"] = json!(17);
-    structural_pass(&aliases, &aliased);
+    structural_pass(&aliases, &aliased, "inductive semantics");
     aliased["inductive"]["types"][0]["levelParams"] = json!([3, 18]);
     verdict(&append(&aliases, &[aliased]), "invalid");
 
@@ -175,7 +206,7 @@ fn mutual_ownership_is_independent_of_recursor_order() {
         rec["numMotives"] = json!(2);
         rec["rules"] = json!([{"ctor":ctor,"rhs":0,"nfields":0}]);
     }
-    structural_pass(&prefix, &pair);
+    structural_pass(&prefix, &pair, "group size");
     for (path, value) in [
         ("/types/1/all", json!([1])),
         ("/types/1/name", json!(17)),
