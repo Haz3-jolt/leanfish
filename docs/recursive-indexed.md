@@ -108,36 +108,43 @@ evidence in place of those checks.
 
 ### Paired replay
 
-P-1905 compared main `2181d3ce907755be703bd73575eca2a02f6b0d29` with
-`05d102d06032cd7f02cf9005742c89bfa2f4b4d3`, which lacked main's product
-support. Correct decisions fell from 49 to 47; both declined Mathlib at an
-expression. The provider merged those revisions as
-`0dbad743c8bee47f7dcdc99d4e4a7940493e147d`, retaining the five product
-harnesses and both indexed harnesses in `scripts/check-proof.sh`.
+P-2290 compared main `74fd6f0b068da805deb7e387ddc551c0035cd406` with
+`7fa218b4ef5a32bf9746f5207aef09348e936e4e`. The latter contained the product
+support missing in P-1905, but not main's wide universe support. Correct
+decisions fell from 50 to 49. Both declined full Mathlib at an expression.
 
-R-413 replayed the two losses on identical stdin with Lean and locked builds:
+R-460 compared locked release builds of both parents and their provider merge
+`f501110de5bed1535dc74d26a2c480b12bf6edcd` on identical cb9adefe stdin.
+Lean agreed with main and the merge on all three prior losses:
 
-| cb9adefe input | `05d102d0` | `2181d3ce`, provider merge and Lean |
+| cb9adefe input | `7fa218b4` | `74fd6f0b`, provider merge and Lean |
 | --- | --- | --- |
-| `bad/bugs/open-term-cache-context` | unsupported product domain | reject type mismatch |
-| `good/tutorial/029_defEqLambda` | unsupported product domain | accept |
+| `good/perf/level-max-imax` | unsupported: too many universe parameters | accept |
+| `bad/bugs/open-term-cache-context` | reject type mismatch | reject type mismatch |
+| `good/tutorial/029_defEqLambda` | accept | accept |
 
-The local base and merge release binaries were byte-identical. All 493 public
-verdicts and first blockers were unchanged: 29 good accepted, 16 bad invalid,
-4 bad malformed, 229 good and 215 bad unsupported. **Zero fully checked gains**,
-lost decisions, wrong answers or execution errors. The two restored decisions
-belong to product support, not the isolated constructor rule.
+The only transition from `7fa218b4` was the restored wide universe decision.
+Lean and the merge both rejected replacing the first `imax` with `max`.
+Against main the release binaries were byte-identical. All 493 public verdicts
+and first blockers were unchanged: 30 good accepted, 16 bad invalid, 4 bad
+malformed, 228 good and 215 bad unsupported. **Zero fully checked gains**,
+lost decisions, wrong answers or execution errors. The constructor probe
+does not account for any production decision.
 
-Before comparing locked binaries built from `origin/main` and `HEAD` respectively,
-check that the candidate contains the measured base:
+With current refs and locked binaries `BASE` and `HEAD` built from `origin/main`
+and the candidate checkout respectively, check ancestry before replay. Run the
+wide universe regression and its negative control as well as the product tests:
 
 ```bash
+set -e
 git rev-parse origin/main HEAD
-git merge-base --is-ancestor origin/main HEAD &&
-  python3 scripts/check-arena.py "$archive" "$BASE" "$HEAD"
+git merge-base --is-ancestor origin/main HEAD
+bash scripts/check-wide.sh "$archive"
+bash scripts/check-products.sh
+python3 scripts/check-arena.py "$archive" "$BASE" "$HEAD"
 ```
 
-This local check excludes Mathlib. P-2162 requests independent replay of all
+This local check excludes Mathlib. P-2459 requests independent replay of all
 493 cases and full Mathlib separately on the **published** C-37 snapshot, not
 the temporary merge. Record both full SHAs and transitions on the LEAN-47
 board. AC-15 and AC-17 also require passing proofs, CI and independent review
