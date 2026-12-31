@@ -1,6 +1,31 @@
 use super::{app, append, binder, definitions::definition, json, primitives, theorem, verdict};
 
 #[test]
+fn arrow_binder_then_quantified_argument() {
+    for (codomain, expected) in [(2, ""), (1, "invalid")] {
+        let prefix = append(
+            primitives(),
+            &[
+                json!({"ie":7,"bvar":2}),
+                binder(8, "forallE", 2, 7),
+                binder(9, "forallE", 3, 8),
+                binder(10, "forallE", 0, 9),
+                binder(11, "forallE", 1, codomain),
+                binder(12, "forallE", 0, 11),
+                binder(13, "lam", 0, 2),
+                app(14, 13, 12),
+                binder(15, "lam", 2, 14),
+                binder(16, "lam", 3, 15),
+                binder(17, "lam", 0, 16),
+            ],
+        );
+        for declaration in [theorem(1, 10, 17), definition(1, 10, 17)] {
+            verdict(&append(&prefix, &[declaration]), expected);
+        }
+    }
+}
+
+#[test]
 fn safe_product_definition() {
     let prefix = append(
         primitives(),
@@ -18,6 +43,38 @@ fn safe_product_definition() {
     let mut partial = definition(1, 8, 9);
     partial["def"]["safety"] = json!("partial");
     verdict(&append(&prefix, &[partial]), "unsupported");
+}
+
+#[test]
+fn product_fallback_checks_constant_arguments() {
+    let mut source = definition(1, 8, 9);
+    source["def"]["levelParams"] = json!([2]);
+    let prefix = append(
+        primitives(),
+        &[
+            json!({"il":1,"param":2}),
+            binder(7, "forallE", 0, 0),
+            binder(8, "forallE", 7, 7),
+            binder(9, "lam", 7, 1),
+            source,
+        ],
+    );
+    for (name, levels, category, reason) in [
+        (1, json!([0]), "unsupported", "constant in scoped product"),
+        (3, json!([0]), "invalid", "unknown constant"),
+        (1, json!([]), "invalid", "universe arity mismatch"),
+        (1, json!([0, 0]), "invalid", "universe arity mismatch"),
+        (1, json!([1]), "invalid", "unbound universe parameter"),
+    ] {
+        let stream = append(
+            &prefix,
+            &[
+                json!({"ie":10,"const":{"name":name,"us":levels}}),
+                definition(3, 8, 10),
+            ],
+        );
+        assert!(verdict(&stream, category).contains(reason));
+    }
 }
 
 #[test]
