@@ -10,6 +10,8 @@ mod inductives;
 mod products;
 #[path = "cli/safety.rs"]
 mod safety;
+#[path = "cli/v31.rs"]
+mod v31;
 #[path = "cli/wide.rs"]
 mod wide;
 
@@ -712,7 +714,7 @@ fn invalid_header() {
     verdict(
         &mutated(
             "\"format\":{\"version\":\"3.2.0\"",
-            "\"format\":{\"version\":\"3.1.0\"",
+            "\"format\":{\"version\":\"3.1.1\"",
         ),
         "unsupported",
     );
