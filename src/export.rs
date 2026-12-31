@@ -1,7 +1,9 @@
 use crate::CheckError::{self, Malformed, Unsupported};
 use crate::term::{Arena, Expr, ExprId, LevelId, NameId, Theorem};
 use serde::Deserialize;
-use serde::de::{Deserializer, IgnoredAny, MapAccess, Visitor, value::MapAccessDeserializer};
+use serde::de::{
+    Deserializer, Error, IgnoredAny, MapAccess, Visitor, value::MapAccessDeserializer,
+};
 use std::collections::HashMap;
 use std::io::BufRead;
 
@@ -114,6 +116,8 @@ struct App {
 struct Constant {
     name: u32,
     us: Vec<u32>,
+    #[serde(flatten)]
+    _extra: IgnoredAny,
 }
 
 #[derive(Deserialize)]
@@ -122,6 +126,8 @@ struct Let {
     r#type: u32,
     value: u32,
     body: u32,
+    #[serde(flatten)]
+    _extra: IgnoredAny,
 }
 
 #[derive(Deserialize)]
@@ -129,22 +135,23 @@ struct Let {
 struct Projection {
     type_name: u32,
     r#struct: u32,
+    #[serde(flatten)]
+    _extra: IgnoredAny,
 }
 
 #[derive(Deserialize)]
 struct MetadataExpr {
     expr: u32,
+    #[serde(flatten)]
+    _extra: IgnoredAny,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
 enum OtherExpr {
     Const(Object<Constant>),
     LetE(Object<Let>),
     Proj(Object<Projection>),
     Mdata(Object<MetadataExpr>),
-    #[serde(rename = "natVal", alias = "strVal", alias = "byteArrayVal")]
-    Literal(IgnoredAny),
+    Literal,
 }
 
 #[derive(Deserialize)]
@@ -153,6 +160,8 @@ struct DeclRefs {
     name: u32,
     level_params: Vec<u32>,
     r#type: u32,
+    #[serde(flatten)]
+    _extra: IgnoredAny,
 }
 
 #[derive(Deserialize)]
@@ -168,6 +177,8 @@ struct Inductive {
     types: Vec<Object<InductiveType>>,
     ctors: Vec<Object<Constructor>>,
     recs: Vec<Object<Recursor>>,
+    #[serde(flatten)]
+    _extra: IgnoredAny,
 }
 
 #[derive(Deserialize)]
@@ -197,76 +208,130 @@ struct Recursor {
 struct RecursorRule {
     ctor: u32,
     rhs: u32,
+    #[serde(flatten)]
+    _extra: IgnoredAny,
 }
 
 #[derive(Deserialize)]
-#[serde(untagged, deny_unknown_fields, rename_all_fields = "camelCase")]
+#[serde(rename_all = "camelCase")]
+enum Field {
+    In(u32),
+    Ie(u32),
+    Il(u32),
+    Meta(Object<Metadata>),
+    Str(Object<StrName>),
+    Num(Object<NumName>),
+    Sort(u32),
+    Bvar(u32),
+    ForallE(Object<Binder>),
+    Lam(Object<Binder>),
+    App(Object<App>),
+    Thm(Object<Thm>),
+    Axiom(Object<Axiom>),
+    Succ(u32),
+    #[serde(alias = "imax")]
+    Max([u32; 2]),
+    Param(u32),
+    Const(Object<Constant>),
+    LetE(Object<Let>),
+    Proj(Object<Projection>),
+    Mdata(Object<MetadataExpr>),
+    #[serde(rename = "natVal", alias = "strVal", alias = "byteArrayVal")]
+    Literal(serde_json::Value),
+    #[serde(alias = "opaque")]
+    Def(Object<Definition>),
+    Quot(Object<DeclRefs>),
+    Inductive(Object<Inductive>),
+}
+
 enum Line {
-    Header {
-        meta: Object<Metadata>,
-    },
-    Str {
-        r#in: u32,
-        str: Object<StrName>,
-    },
-    Num {
-        r#in: u32,
-        num: Object<NumName>,
-    },
-    Sort {
-        ie: u32,
-        sort: u32,
-    },
-    BVar {
-        ie: u32,
-        bvar: u32,
-    },
-    Pi {
-        ie: u32,
-        forall_e: Object<Binder>,
-    },
-    Lam {
-        ie: u32,
-        lam: Object<Binder>,
-    },
-    App {
-        ie: u32,
-        app: Object<App>,
-    },
-    Theorem {
-        thm: Object<Thm>,
-    },
-    Axiom {
-        axiom: Object<Axiom>,
-    },
-    Succ {
-        il: u32,
-        succ: u32,
-    },
-    Max {
-        il: u32,
-        #[serde(alias = "imax")]
-        max: [u32; 2],
-    },
-    Param {
-        il: u32,
-        param: u32,
-    },
-    OtherExpr {
-        ie: u32,
-        #[serde(flatten)]
-        expr: OtherExpr,
-    },
-    Definition {
-        #[serde(alias = "opaque")]
-        def: Object<Definition>,
-    },
-    Quot {
-        quot: Object<DeclRefs>,
-    },
-    Inductive {
-        inductive: Object<Inductive>,
-    },
+    Header { meta: Object<Metadata> },
+    Str { r#in: u32, str: Object<StrName> },
+    Num { r#in: u32, num: Object<NumName> },
+    Sort { ie: u32, sort: u32 },
+    BVar { ie: u32, bvar: u32 },
+    Pi { ie: u32, forall_e: Object<Binder> },
+    Lam { ie: u32, lam: Object<Binder> },
+    App { ie: u32, app: Object<App> },
+    Theorem { thm: Object<Thm> },
+    Axiom { axiom: Object<Axiom> },
+    Succ { il: u32, succ: u32 },
+    Max { il: u32, max: [u32; 2] },
+    Param { il: u32, param: u32 },
+    OtherExpr { ie: u32, expr: OtherExpr },
+    Definition { def: Object<Definition> },
+    Quot { quot: Object<DeclRefs> },
+    Inductive { inductive: Object<Inductive> },
+}
+
+impl<'de> Deserialize<'de> for Line {
+    fn deserialize<D: Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
+        struct RecordVisitor;
+
+        impl<'de> Visitor<'de> for RecordVisitor {
+            type Value = Line;
+
+            fn expecting(&self, fmt: &mut std::fmt::Formatter) -> std::fmt::Result {
+                fmt.write_str("an export record")
+            }
+
+            fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Line, M::Error> {
+                let first = Field::deserialize(MapAccessDeserializer::new(&mut map))?;
+                let line = match first {
+                    Field::Meta(meta) => Line::Header { meta },
+                    Field::Thm(thm) => Line::Theorem { thm },
+                    Field::Axiom(axiom) => Line::Axiom { axiom },
+                    Field::Def(def) => Line::Definition { def },
+                    Field::Quot(quot) => Line::Quot { quot },
+                    Field::Inductive(inductive) => Line::Inductive { inductive },
+                    _ => {
+                        let second = Field::deserialize(MapAccessDeserializer::new(&mut map))?;
+                        Line::indexed(first, second)
+                            .ok_or_else(|| M::Error::custom("invalid index"))?
+                    }
+                };
+                if map.next_key::<IgnoredAny>()?.is_some() {
+                    return Err(M::Error::custom("extra record field"));
+                }
+                Ok(line)
+            }
+        }
+
+        input.deserialize_map(RecordVisitor)
+    }
+}
+
+impl Line {
+    fn indexed(first: Field, second: Field) -> Option<Self> {
+        let pair = match first {
+            Field::In(_) | Field::Ie(_) | Field::Il(_) => (first, second),
+            _ => (second, first),
+        };
+        Some(match pair {
+            (Field::In(r#in), Field::Str(str)) => Self::Str { r#in, str },
+            (Field::In(r#in), Field::Num(num)) => Self::Num { r#in, num },
+            (Field::Ie(ie), Field::Sort(sort)) => Self::Sort { ie, sort },
+            (Field::Ie(ie), Field::Bvar(bvar)) => Self::BVar { ie, bvar },
+            (Field::Ie(ie), Field::ForallE(forall_e)) => Self::Pi { ie, forall_e },
+            (Field::Ie(ie), Field::Lam(lam)) => Self::Lam { ie, lam },
+            (Field::Ie(ie), Field::App(app)) => Self::App { ie, app },
+            (Field::Il(il), Field::Succ(succ)) => Self::Succ { il, succ },
+            (Field::Il(il), Field::Max(max)) => Self::Max { il, max },
+            (Field::Il(il), Field::Param(param)) => Self::Param { il, param },
+            (Field::Ie(ie), field) => Self::OtherExpr {
+                ie,
+                expr: match field {
+                    Field::Const(value) => OtherExpr::Const(value),
+                    Field::LetE(value) => OtherExpr::LetE(value),
+                    Field::Proj(value) => OtherExpr::Proj(value),
+                    Field::Mdata(value) => OtherExpr::Mdata(value),
+                    Field::Literal(_value) => OtherExpr::Literal,
+                    _ => return None,
+                },
+            },
+            _ => return None,
+        })
+    }
 }
 
 #[derive(Hash, PartialEq, Eq)]
@@ -359,7 +424,7 @@ impl<R: BufRead> Decoder<R> {
             OtherExpr::Mdata(Object(metadata)) => {
                 arena.resolve(metadata.expr)?;
             }
-            OtherExpr::Literal(_) => {}
+            OtherExpr::Literal => {}
         }
         Ok(())
     }
