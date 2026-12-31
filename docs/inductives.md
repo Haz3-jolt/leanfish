@@ -2,8 +2,10 @@
 
 `Inductive::check_structure` in `src/export/inductive.rs` borrows the decoder
 and expression arena. It cannot install a declaration. Publication requires
-a separate semantic check for [one-field structures](structures.md) or
-[directly recursive families](recursive.md), followed by `CheckedGroup::publish`.
+a separate semantic check for [one-field structures](structures.md),
+[empty types and enumerations](enumerations.md),
+[indexed reflexivity families](indexed.md) or [direct recursion](recursive.md),
+followed by `CheckedGroup::publish`.
 
 - AC-1: Check nonempty, non-nested groups, including mutual groups, by canonical
   name, not raw index. Test: `cargo test --locked --test cli inductives`
