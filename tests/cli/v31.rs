@@ -72,6 +72,25 @@ fn outside_profile_never_counts_as_checked() {
 }
 
 #[test]
+fn scoped_product_retry_depends_on_profile_and_parameters() {
+    for (stream, polymorphic) in [(OLD, "unsupported"), (IDENTITY, "")] {
+        let prefix = stream.split_once(r#"{"thm""#).unwrap().0;
+        let product = append(
+            prefix,
+            &[binder(7, "forallE", 4, 4), binder(8, "lam", 4, 1)],
+        );
+        for (params, category) in [(vec![], ""), (vec![2], polymorphic)] {
+            let mut declaration = super::theorem(1, 7, 8);
+            declaration["thm"]["levelParams"] = json!(params);
+            verdict(&append(&product, &[declaration]), category);
+            let definition = json!({"def":{"name":1,"levelParams":params,"type":7,"value":8,
+                "all":[1],"safety":"safe","hints":{"regular":1}}});
+            verdict(&append(&product, &[definition]), category);
+        }
+    }
+}
+
+#[test]
 fn implicit_imax_is_not_portable() {
     for (stream, expected) in [(OLD, "unsupported"), (IDENTITY, "")] {
         let prefix = stream.split_once(r#"{"ie":0"#).unwrap().0;

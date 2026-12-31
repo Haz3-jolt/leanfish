@@ -41,9 +41,18 @@ where `max u v` is declared. Both pass in 4.38.0-rc1 and fail declaration
 type comparison in 4.37.1. Therefore 3.1.0 declines explicit `imax` and
 restricts polymorphic definition values to lambdas ending in a sort or
 variable (including zero lambdas). This also declines applications that
-could hide a product. Monomorphic products use concrete levels. Theorem
-inference already declines products as terms. This is not a proof of kernel
-equivalence across releases.
+could hide a product. Monomorphic products use concrete levels.
+
+For both polymorphic theorems and definitions in 3.1.0, `check_stream` uses
+only the simple checker. A product domain still declines rather than retrying
+with [scoped products](products.md). Otherwise a product passed to a function
+could trigger the same incompatible `imax` comparison inside a theorem type.
+`Scoped31.lean` exports `T (B → B)` with `B : Sort (max u v)` and
+`T : Sort (max u v) → Prop`. Changing the shared arrow domain from `B` to
+`_A : Sort u` gives `T (_A → B)`. Lean 4.37.1 rejects that application;
+4.38.0-rc1 accepts it. The 3.1.0 checker conservatively declines both this
+mutation and its valid control. This is not a proof of kernel equivalence
+across releases.
 
 ## Checks and limits
 
@@ -64,7 +73,8 @@ both checker paths reject it. The final two negative replays use 4.37.1's
 records to isolate the kernel differences, not to validate format selection.
 
 Kani checks the production selector on all byte strings of length 0 through 6
-(three covers) and `simple_value` against a bottom-up classification of four
+and its scoped product permission for arbitrary parameter counts (three
+covers), and `simple_value` against a bottom-up classification of four
 backward-linked nodes (sort zero, arbitrary variables, lambdas, products and
 applications; two covers). These proofs do not cover Serde, arbitrary graph
 sizes, the entire translation, typing or the executable. The paired graph test
@@ -86,5 +96,6 @@ conversion checks remain prerequisites; neither closure bug is resolved here.
 - AC-2: genuine Lean differentials and implementation bounds. Test: `bash scripts/check-export31.sh "$OLD_BIN" "$NEW_BIN" && bash scripts/check-proof.sh`
 - AC-3: require independent per-input public and full Mathlib comparisons on
   the published integrated revision, no wrong or lost decisions or errors,
-  CI and review. Mathlib is not in the public archive; the operator report is
-  pending. Test: operator matched-revision Mathlib replay and `python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD"`
+  CI and review. Mathlib is not in the public archive. Operator results
+  apply only to the measured pair, not to subsequent merges. Test: operator
+  matched-revision Mathlib replay and `python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD"`

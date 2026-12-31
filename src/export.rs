@@ -19,6 +19,13 @@ enum Version {
 }
 
 impl Version {
+    fn allows_scoped_products(self, parameter_count: usize) -> bool {
+        match self {
+            Self::V31 => parameter_count == 0,
+            Self::V32 => true,
+        }
+    }
+
     fn parse(bytes: &[u8]) -> Result<Self, CheckError> {
         match bytes {
             b"3.1.0" => Ok(Self::V31),
@@ -489,6 +496,11 @@ pub struct Decoder<R> {
 }
 
 impl<R: BufRead> Decoder<R> {
+    pub(super) fn allows_scoped_products(&self, declaration: &Theorem) -> bool {
+        self.version
+            .is_some_and(|version| version.allows_scoped_products(declaration.params.len()))
+    }
+
     pub fn new(input: R) -> Self {
         Self {
             input,

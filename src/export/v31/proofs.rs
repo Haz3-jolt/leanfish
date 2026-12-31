@@ -10,6 +10,7 @@ fn exact_version() {
     let length: usize = kani::any();
     kani::assume(length <= bytes.len());
     let version = Version::parse(&bytes[..length]);
+    let parameter_count: usize = kani::any();
     let pattern =
         length == 5 && bytes[0] == b'3' && bytes[1] == b'.' && bytes[3] == b'.' && bytes[4] == b'0';
     match version {
@@ -20,6 +21,12 @@ fn exact_version() {
             assert!(length != 0 && !(pattern && matches!(bytes[2], b'1' | b'2')))
         }
         _ => unreachable!(),
+    }
+    if let Ok(profile) = version {
+        assert_eq!(
+            profile.allows_scoped_products(parameter_count),
+            bytes[2] == b'2' || parameter_count == 0
+        );
     }
     kani::cover!(version == Ok(Version::V31));
     kani::cover!(version == Ok(Version::V32));
