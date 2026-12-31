@@ -22,6 +22,8 @@ for harness in export::projection::parameter_selection_and_lift export::projecti
                kernel::prefix_reuse_matches_validation kernel::borrowed_tail_checks_both_variables \
                export::v31::proofs::exact_version export::v31::proofs::polymorphic_values \
                export::recursive::direct_call_operand \
+               export::inductive::motive_universes \
+               export::structure::singleton::singleton_elimination \
                kernel::eta::proofs::fresh_index kernel::eta::proofs::typed_expansion \
                kernel::definition::complete_signature level::product_universes \
                nat_eligibility::proof::{addition_and_scope,multiplication_dependency,ordered_equality} \

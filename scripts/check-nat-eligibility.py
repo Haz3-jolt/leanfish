@@ -128,16 +128,19 @@ def replay(archive, binary):
         print(f"{case}: leanfish unsupported: {reason}; {declarations[-1][1]} line {stop + 1}")
 
     frontier("controls", differential(), [("inductive", "Nat"), ("def", "Control.add")], "constant in a type")
-    through_true = ([("inductive", name) for name in ("False", "Eq", "Nat", "True")], "structure shape")
+    through_is_zero = (
+        [("inductive", name) for name in ("False", "Eq", "Nat", "True")] + [("def", "isZero")],
+        "constant in a type",
+    )
     through_intro = (
         [("inductive", name) for name in ("Eq", "Bool", "Nat")]
         + [("def", name) for name in ("False", "True", "True.intro")],
         "constant in a type",
     )
     cases = [
-        ("nat-add-native", through_true),
+        ("nat-add-native", through_is_zero),
         ("forged-nat-mul-false", through_intro),
-        ("nat-lor-sampled", through_true),
+        ("nat-lor-sampled", through_is_zero),
         ("forged-bool-swapped-beq-false", through_intro),
     ]
     with tarfile.open(archive) as inputs:
