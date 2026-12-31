@@ -1,18 +1,23 @@
+type Mask = u128;
+
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct Atom {
-    guard: u64,
-    variable: u64,
+    guard: Mask,
+    variable: Mask,
     offset: u32,
 }
 
 impl Atom {
+    pub const PARAMETERS: usize = Mask::BITS as usize;
+
     pub const ONE: Self = Self {
         guard: 0,
         variable: 0,
         offset: 1,
     };
 
-    pub fn parameter(bit: u64) -> Self {
+    pub fn parameter(slot: usize) -> Self {
+        let bit: Mask = 1 << slot;
         Self {
             guard: bit,
             variable: bit,
@@ -47,7 +52,7 @@ impl Atom {
 
     #[cfg(any(test, kani))]
     pub fn eval(self, values: [u32; 2]) -> u64 {
-        let active = u64::from(values[0] != 0) | (u64::from(values[1] != 0) << 1);
+        let active = Mask::from(values[0] != 0) | (Mask::from(values[1] != 0) << 1);
         if self.guard & !active != 0 {
             return 0;
         }
@@ -63,10 +68,36 @@ impl Atom {
 
 #[cfg(kani)]
 #[kani::proof]
+fn wide_parameter_rules() {
+    let first: usize = kani::any();
+    let second: usize = kani::any();
+    let probe: usize = kani::any();
+    kani::assume(first < Atom::PARAMETERS && second < Atom::PARAMETERS && probe < Atom::PARAMETERS);
+    let left = Atom::parameter(first);
+    let right = Atom::parameter(second);
+    let guarded = left.when_positive(right);
+    kani::cover!(first == 64 && second == 0 && probe == 64);
+    kani::cover!(first == 99 && second == 127 && probe == 127);
+    assert_eq!(left.variable >> probe & 1 != 0, probe == first);
+    assert_eq!(left.guard, left.variable);
+    assert_eq!(left.offset, 0);
+    assert_eq!(left.dominates(right), first == second);
+    assert_eq!(
+        guarded.guard >> probe & 1 != 0,
+        probe == first || probe == second
+    );
+    assert_eq!(guarded.variable, left.variable);
+    assert_eq!(guarded.offset, 0);
+    assert!(left.dominates(guarded));
+    assert_eq!(guarded.dominates(left), first == second);
+}
+
+#[cfg(kani)]
+#[kani::proof]
 fn guarded_level_rules() {
     fn arbitrary() -> Atom {
-        let guard: u64 = kani::any();
-        let variable: u64 = kani::any();
+        let guard: Mask = kani::any();
+        let variable: Mask = kani::any();
         let offset: u32 = kani::any();
         kani::assume(guard < 4 && variable <= 2 && variable & !guard == 0);
         kani::assume(variable != 0 || offset > 0);
