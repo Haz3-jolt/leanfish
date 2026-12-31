@@ -1,21 +1,43 @@
-use super::{check_domain, infer, type_universe};
+use super::{
+    Declarations, Simple, check_domain, check_simple_domain, infer, type_head, type_universe,
+};
 use crate::CheckError::{self, Invalid};
 use crate::context::{BinderType, LocalContext};
 use crate::level::Scope;
 use crate::term::{Arena, Expr, ExprId, Theorem};
 
-pub fn check_definition(arena: &Arena, declaration: &Theorem) -> Result<(), CheckError> {
+pub(super) fn check_definition(
+    arena: &Arena,
+    declaration: &Theorem,
+    simple: &mut Simple,
+) -> Result<(), CheckError> {
     let mut scope = Scope::new(&arena.levels, &declaration.params)?;
+    let declared = signature(arena, declaration.ty, &mut scope, simple)?;
+    let inferred = infer::<true>(
+        arena,
+        declaration.value,
+        LocalContext::new(),
+        &mut scope,
+        simple,
+    )?;
+    compare(&declared, &inferred)
+}
+
+pub(super) fn signature(
+    arena: &Arena,
+    mut ty: ExprId,
+    scope: &mut Scope,
+    simple: &mut Simple,
+) -> Result<LocalContext, CheckError> {
     let mut declared = LocalContext::new();
-    let mut ty = declaration.ty;
     while let Expr::Pi { domain, body } = *arena.get(ty) {
-        let expr = arena.get(domain);
-        declared.push(check_domain(&declared, expr, |id| scope.sort(id))?);
+        let binder = simple.binder(arena, &mut declared, domain, scope)?;
+        declared.push(binder);
         ty = body;
     }
-    declared.push(check_domain(&declared, arena.get(ty), |id| scope.sort(id))?);
-    let inferred = infer::<true>(arena, declaration.value, LocalContext::new(), &mut scope)?;
-    compare(&declared, &inferred)
+    let result = check_domain(arena, &mut declared, ty, scope, simple.declarations)?;
+    declared.push(result);
+    Ok(declared)
 }
 
 fn compare(declared: &[BinderType], inferred: &[BinderType]) -> Result<(), CheckError> {
@@ -50,15 +72,17 @@ pub(super) fn product_sort(
     mut ty: ExprId,
     context: &mut LocalContext,
     scope: &mut Scope,
+    declarations: &Declarations,
 ) -> Result<usize, CheckError> {
     let prefix = context.len();
     let mut domains = Vec::new();
     loop {
         let (component, next) = match *arena.get(ty) {
-            Expr::Pi { domain, body } => (arena.get(domain), Some(body)),
-            _ => (arena.get(ty), None),
+            Expr::Pi { domain, body } => (domain, Some(body)),
+            _ => (ty, None),
         };
-        let entry = check_domain(context, component, |id| scope.sort(id))?;
+        let component = type_head(arena, component, scope, declarations)?;
+        let entry = check_simple_domain(context, component, |id| scope.sort(id))?;
         let universe = match *component {
             Expr::Sort(level) => scope.sort_type(level)?,
             Expr::BVar(index) => type_universe(context, index)?,
