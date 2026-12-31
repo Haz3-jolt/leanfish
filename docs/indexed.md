@@ -57,7 +57,8 @@ these isolated results for a verdict until the complete stream is checked.
 
 Use x86-64 Linux, Rust 1.100.0 and Lean 4.38.0-rc1 (commit
 `4b0b4e960f459d46bcc702df65fcda065cba602f`, bundled leanexport 3.2.0).
-From the repo root, with the Lean release's `bin` directory on `PATH`.
+From the repo root, with the Lean release's `bin` directory on `PATH` and
+`OLD_BIN` pointing to Lean 4.37.1's `bin` for the export 3.1 differential.
 The CI regression `test-kani-setup.sh` makes a temporary default rustup home
 read-only, runs `setup-kani.sh` and the **entire** `check-proof.sh` suite,
 then checks the original sysroot and workspace. It installs Kani 0.69.0 and
@@ -82,11 +83,13 @@ python3 scripts/check-definitions.py target/release/leanfish
 bash scripts/check-products.sh
 bash scripts/check-eta.sh target/release/leanfish "$archive"
 bash scripts/check-wide.sh "$archive"
+bash scripts/check-export31.sh "$OLD_BIN" "$(lean --print-prefix)/bin"
 bash scripts/test-kani-setup.sh 2>&1 | tee target/check-proof.log
-test "$(grep '^Checking harness ' target/check-proof.log | sort -u | wc -l)" -ge 21
+test "$(grep '^Checking harness ' target/check-proof.log | sort -u | wc -l)" -ge 23
 awk '/cover properties satisfied/ { covered += $2; total += $4 }
-     END { exit !(covered == total && total >= 60) }' target/check-proof.log
+     END { exit !(covered == total && total >= 65) }' target/check-proof.log
 for harness in kernel::product::proofs::{formation,scoped_lookup,application,binder_cutoffs,variable_edits} \
+               export::v31::proofs::{exact_version,polymorphic_values} \
                wide_parameter_rules kernel::eta::proofs::{fresh_index,typed_expansion} \
                only_uniform_direct_fields recursive_calls_in_field_order \
                proof::indexed_{constructor,elimination,computation}; do
@@ -123,27 +126,40 @@ substitution, general inductives or kernel consistency.
 
 ## Decisions and gates
 
-Factory merged `74fd6f0b068d` (LEAN-29, including LEAN-22) into the reviewed
-`59321cbea12e` to produce `33209932665a`. The workflow, checkout-local Kani
+Factory merged `de714fd3c34b` (including LEAN-49) into the reviewed
+`ea5898bb50c2` to produce `b440dd66b8bf`. The workflow, checkout-local Kani
 environment, setup and read-only regression match main. The only addition
 to the proof script relative to main is the three indexed harnesses. On this
-merge the pinned indexed, product, wide, definition and eta differentials,
+merge the pinned indexed, product, wide, definition, eta and export 3.1 differentials,
 the [recursive replay](recursive.md#reproduce), formatting, strict Clippy,
-workspace tests (86 passed, one ignored diagnostic passed separately),
-locked release CLI (49 tests) and release path checks passed locally.
-The read-only rustup setup regression verified all 21 harnesses with 60/60
-covers satisfied, including all five scoped product harnesses (15 covers),
-the wide parameter harness (two) and all three indexed harnesses (seven).
+workspace tests (93 passed, one ignored diagnostic passed separately),
+locked release CLI (55 tests) and release path checks passed locally.
+The read-only rustup setup regression verified all 23 harnesses with 65/65
+covers satisfied, including the five product harnesses (15 covers), the wide
+parameter harness (two), both export 3.1 harnesses (five) and all three
+indexed harnesses (seven).
 
 Replay the **local** comparison in a checkout containing both pins, with the
 frozen public archive (digest in `docs/soundness.md`). For the published
-docs-only recheck, set `head` to the published SHA instead and first verify
-`git diff --exit-code 33209932665a "$head" -- . ':!docs/indexed.md'`.
+docs-only recheck, replace the `b440dd66b8bf` assignment with the published
+SHA and verify before building:
+`git diff --exit-code b440dd66b8bf "$head" -- . ':!docs/indexed.md'`.
+To replay the older P-2620 pins locally instead, set `PAIR=P-2620` first.
 
 ```bash
 set -euo pipefail
-base=74fd6f0b068da805deb7e387ddc551c0035cd406
-head=33209932665abcc0318d6063091027ab30b6d333
+if [[ ${PAIR:-} == P-2620 ]]; then
+  base=74fd6f0b068da805deb7e387ddc551c0035cd406
+  head=ea5898bb50c2ec82050f41e58b7703cc27f4814a
+  git diff --exit-code 33209932665a "$head" -- . ':!docs/indexed.md'
+  expected_defs=61
+  closure_reason='export format version'
+else
+  base=de714fd3c34bfc644faa40b6a7260a2e9f0c1d8d
+  head=b440dd66b8bfe080dafa83763b997d8d947d59bb
+  expected_defs=63
+  closure_reason=expression
+fi
 archive=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
 git merge-base --is-ancestor 2181d3ce907755be703bd73575eca2a02f6b0d29 "$base"
 git merge-base --is-ancestor "$base" "$head"
@@ -161,11 +177,11 @@ bins=("$pair/$base/target/release/leanfish" "$pair/$head/target/release/leanfish
 python3 scripts/check-arena.py "$archive" "${bins[@]}"
 ```
 
-| Public replay / local probes | `74fd6f0b068d` | `33209932665a` |
+| Public replay / local probes | `de714fd3c34b` | `b440dd66b8bf` |
 | --- | ---: | ---: |
 | Indexed schemas exercised in isolation | 0 | 2 |
 | Indexed groups registered by the checker | 0 | 0 |
-| Verified public declaration occurrences | 63 | 63 |
+| Verified public declaration occurrences | 65 | 65 |
 | Valid files accepted | 30/258 | 30/258 |
 | Invalid files rejected (typing + malformed) | 16 + 4 of 235 | 16 + 4 of 235 |
 | Completed correct decisions | 50 | 50 |
@@ -173,28 +189,33 @@ python3 scripts/check-arena.py "$archive" "${bins[@]}"
 | First public expression → declaration | `const Eq.{u_1}` → `Eq.refl` | `const Eq.{u_1}` → `Eq.refl` |
 | First local `Init` expression → declaration | `const Zero.{u}` → `Zero.mk` | `const Zero.{u}` → `Zero.mk` |
 
-No gains, losses, wrong answers or errors. First declines: 439 expressions,
-two format versions, one axiom and one product requiring conversion. In
+No gains, losses, wrong answers or errors. First declines: 441 expressions,
+one axiom and one product requiring conversion. In
 archive order the first expression stop is `const` `Eq.{u_1}` at line 20 of
 `bad/bad-prelude/forged-bool-swapped-beq-false.ndjson`, used in the result of
 `Eq.refl` in the `Eq` group at line 58. Neither checker reaches that group.
 
-The 63 occurrences are 61 definitions and two theorems. Count a declaration
+The 65 occurrences are 63 definitions and two theorems. Count a declaration
 only if the release checker accepts the entire prefix ending there, including
 in files that later fail or decline. These are not unique names or completed
-files. Run after the paired build, also checking both P-2142 regressions
-explicitly so that two identical declines cannot mask the earlier losses:
+files. The public P-2620 pair had 61 definitions and two theorems each.
+On both refreshed pins, the two [export 3.1 cases](export31.md) now check
+`FalseTy` before declining on an expression instead of the format. Neither
+file is decided. Check those transitions and both P-2142 regressions explicitly:
 
 ```bash
-python3 - "$archive" "${bins[@]}" <<'PY'
+python3 - "$archive" "$expected_defs" "$closure_reason" "${bins[@]}" <<'PY'
 import collections, json, subprocess, sys, tarfile
-archive, *binaries = sys.argv[1:]
+archive, expected_defs, reason, *binaries = sys.argv[1:]
+closure = (2, b'unsupported: ' + reason.encode())
 for binary in binaries:
     counts = collections.Counter()
     with tarfile.open(archive, 'r:gz') as cases:
         for name, expected in [
             ('bad/bugs/open-term-cache-context.ndjson', (1, b'invalid: product type mismatch')),
             ('good/tutorial/029_defEqLambda.ndjson', (0, b'')),
+            ('bad/bugs/pi-closure-context.ndjson', closure),
+            ('bad/bugs/closure-level-subst.ndjson', closure),
         ]:
             run = subprocess.run([binary], input=cases.extractfile(name).read(),
                                  capture_output=True, timeout=30, env={})
@@ -216,13 +237,16 @@ for binary in binaries:
                     break
                 counts.update(kinds)
     print(counts)
-    assert counts == {'def': 61, 'thm': 2}
+    assert counts == {'def': int(expected_defs), 'thm': 2}
 PY
 ```
 
-Replay the first archive member and a small `Init` export. The operator can
-also set `MATHLIB` to the uncompressed private NDJSON. Run each binary on
-the file, then locate its first expression decline by replaying prefixes.
+Replay the first archive member and a small `Init` export. For P-1044 the
+operator should also set `SCORED` to the first expression-declining case in
+operator order and `MATHLIB` to the separate full export (both uncompressed
+NDJSON). Report the pin, source, expression and constructor, not inputs or
+traces. Run each binary on the file, then locate its first expression decline
+by replaying prefixes.
 Trace the first group's sole constructor result back to that exact node.
 This diagnostic covers a stop before any checked declaration in the first
 122 records. If the shape differs, inspect the reported record rather than
@@ -231,10 +255,13 @@ inferring a private result from `Init`. Keep the independent full run separate.
 ```bash
 tar -xOzf "$archive" --occurrence=1 "$(tar -tzf "$archive" | sed -n '1p')" > "$pair/public.ndjson"
 leanexport Init -- Zero Add Eq > "$pair/prefix.ndjson"
-python3 - "$pair" "${bins[@]}" ${MATHLIB:+"$MATHLIB"} <<'PY'
+python3 - "$pair" "${bins[@]}" "${SCORED:-}" "${MATHLIB:-}" <<'PY'
 import itertools, json, subprocess, sys
-pair, base, head, *private = sys.argv[1:]
-for path in [f'{pair}/public.ndjson', f'{pair}/prefix.ndjson', *private]:
+pair, base, head, scored, mathlib = sys.argv[1:]
+for source, path in [('public', f'{pair}/public.ndjson'), ('Init', f'{pair}/prefix.ndjson'),
+                     ('operator', scored), ('Mathlib', mathlib)]:
+    if not path:
+        continue
     with open(path, 'rb') as stream:
         lines = list(itertools.islice(stream, 122))
     rows = list(map(json.loads, lines))
@@ -244,7 +271,7 @@ for path in [f'{pair}/public.ndjson', f'{pair}/prefix.ndjson', *private]:
     for binary in (base, head):
         with open(path, 'rb') as stream:
             full = subprocess.run([binary], stdin=stream, capture_output=True, timeout=30, env={})
-        print(binary, path, full.returncode, full.stderr.strip())
+        print(binary, source, full.returncode, full.stderr.strip())
         assert (full.returncode, full.stderr.strip()) == (2, b'unsupported: expression')
         for size, row in enumerate(rows, 1):
             run = subprocess.run([binary], input=b''.join(lines[:size]),
@@ -268,10 +295,10 @@ for path in [f'{pair}/public.ndjson', f'{pair}/prefix.ndjson', *private]:
         family = names[name['pre']]['str']
         level, = result['const']['us']
         location = size, result['ie'], family, params[level], name['str']
-        print('line, expression, family, universe, constructor:', location)
-        if path == f'{pair}/public.ndjson':
+        print('line, expression, const family, universe, constructor:', location)
+        if source == 'public':
             assert location == (20, 8, 'Eq', 'u_1', 'refl')
-        if path == f'{pair}/prefix.ndjson':
+        if source == 'Init':
             assert location == (12, 3, 'Zero', 'u', 'mk')
 PY
 ```
@@ -298,18 +325,37 @@ Comparing `2181d3ce9077` to `74fd6f0b068d` also shows one valid case moving
 from `unsupported: too many universe parameters` to accepted. All three
 decisions are present on the refreshed base, not indexed validation gains.
 
-P-2289 requests P-1044 on the refreshed pair and a recheck on the published
-docs-only snapshot. Only the public archive is mounted here. Neither its 63
-verified occurrences nor the `Init` diagnostic is a private measurement.
+**Operator results.** P-2620 measured the published docs-only `ea5898bb50c2`,
+not its parent `33209932665a`. Both P-2142 losses were resolved (P-2621).
+P-2680 compared the same published head with a newer base, **before** the
+provider refresh. Each run covered 493 scored `cb9adefe` cases, omitted nine
+other large valid cases and ran full Mathlib separately. Neither was a submission.
 
-| Operator pin | `cb9adefe` decisions | Full Mathlib | First unsupported expression → declaration | Verified declarations |
-| --- | --- | --- | --- | --- |
-| `74fd6f0b068d` | pending | pending | unavailable | unavailable |
-| `33209932665a` | pending | pending | unavailable | unavailable |
+| Report / pin | Valid accepted | Invalid rejected | Correct | Declined | First reasons: expression / format / axiom / other unsupported |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| P-2620 base `74fd6f0b068d` | 30/258 | 20/235 | 50 | 443 | 439 / 2 / 1 / 1 |
+| P-2680 base `de714fd3c34b` | 30/258 | 20/235 | 50 | 443 | 441 / 0 / 1 / 1 |
+| Both reports: head `ea5898bb50c2` | 30/258 | 20/235 | 50 | 443 | 439 / 2 / 1 / 1 |
 
-AC-3 remains on hold for paired operator results (including gains, losses,
-wrong answers, errors and decline reasons), separate full Mathlib results,
-per-pin diagnostics and counts or explicit unavailability, the published
-snapshot recheck, CI and fresh independent review. If a loss persists,
-compare the first divergent declaration and expression in the affected
-stream before changing semantics.
+Each comparison had **zero gains, losses, false accepts, false rejects or
+errors**. P-2680's two changed decline reasons were not lost decisions.
+The public closure-case replay above does not identify private cases.
+
+| Operator pin | Full Mathlib (not scored) | First unsupported expression → declaration (scored / Mathlib) | Verified declarations (scored / Mathlib) |
+| --- | --- | --- | --- |
+| `74fd6f0b068d` | declined: expression | unreported / unreported | unavailable / unavailable |
+| `de714fd3c34b` | declined: expression | unreported / unreported | unavailable / unavailable |
+| `ea5898bb50c2` | declined: expression | unreported / unreported | unavailable / unavailable |
+
+`expression` is a decline category, not a node or an enclosing declaration.
+Neither report supplies those diagnostics. The public `Eq.refl` and local
+`Zero.mk` stops, public prefix counts and isolated schema tests are not
+operator evidence. Unavailable counts do not mean zero.
+
+**AC-3 remains on hold.** P-2899 confirms the private diagnostics are still
+outstanding. P-2718 reuses P-1044 for the missing P-2620
+diagnostics, the `de714fd3c34b` → `b440dd66b8bf` comparison and a recheck
+of the next published docs-only snapshot. Require the paired outcomes and
+reasons, separate full Mathlib result, actual first expression and enclosing
+declaration per pin, and verified counts or explicit unavailability. Keep
+the combined proofs, CI and fresh independent review as separate gates.
