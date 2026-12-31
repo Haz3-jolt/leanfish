@@ -106,19 +106,39 @@ checked group registration (LEAN-15) and verification of indexed motives,
 minors, elimination restrictions and computation rules. Do not register this
 evidence in place of those checks.
 
-The provider merged `8dbedd9c043f664f938124f93e33b2882ec64991` into
-`5fdc700290822559cd7d898b8b26cc24724c5797` as
-`bd51865edb9fe666f3e3ca8c0843f8aa3ca18583`, retaining the typed eta proofs
-and isolated Kani setup. R-367 applied the byte-limit fix on that merge.
-Local `python3 scripts/check-arena.py "$archive" "$BASE" "$HEAD"` compared
-locked release builds of `8dbedd9c` and this corrected worktree. The binaries
-were identical. All 493 public verdicts and first blockers were unchanged:
-28 good accepted, 15 bad invalid, 4 bad malformed,
-230 good and 216 bad unsupported. **Zero fully checked gains**, wrong decisions,
-losses or execution errors. The isolated successes do not count as gains.
+### Paired replay
 
-The earlier independent comparison (P-1560) used `5fdc7002`, not the corrected
-head. Its unchanged Mathlib decline is historical only. P-1753 requests paired
-cb9adefe and full Mathlib results for the provider's **post-fix snapshot**.
-Record both full SHAs and transitions on the LEAN-47 board. CI and independent
-review must also pass on that snapshot; refresh and replay if the base moves.
+P-1905 compared main `2181d3ce907755be703bd73575eca2a02f6b0d29` with
+`05d102d06032cd7f02cf9005742c89bfa2f4b4d3`, which lacked main's product
+support. Correct decisions fell from 49 to 47; both declined Mathlib at an
+expression. The provider merged those revisions as
+`0dbad743c8bee47f7dcdc99d4e4a7940493e147d`, retaining the five product
+harnesses and both indexed harnesses in `scripts/check-proof.sh`.
+
+R-413 replayed the two losses on identical stdin with Lean and locked builds:
+
+| cb9adefe input | `05d102d0` | `2181d3ce`, provider merge and Lean |
+| --- | --- | --- |
+| `bad/bugs/open-term-cache-context` | unsupported product domain | reject type mismatch |
+| `good/tutorial/029_defEqLambda` | unsupported product domain | accept |
+
+The local base and merge release binaries were byte-identical. All 493 public
+verdicts and first blockers were unchanged: 29 good accepted, 16 bad invalid,
+4 bad malformed, 229 good and 215 bad unsupported. **Zero fully checked gains**,
+lost decisions, wrong answers or execution errors. The two restored decisions
+belong to product support, not the isolated constructor rule.
+
+Before comparing locked binaries built from `origin/main` and `HEAD` respectively,
+check that the candidate contains the measured base:
+
+```bash
+git rev-parse origin/main HEAD
+git merge-base --is-ancestor origin/main HEAD &&
+  python3 scripts/check-arena.py "$archive" "$BASE" "$HEAD"
+```
+
+This local check excludes Mathlib. P-2162 requests independent replay of all
+493 cases and full Mathlib separately on the **published** C-37 snapshot, not
+the temporary merge. Record both full SHAs and transitions on the LEAN-47
+board. AC-15 and AC-17 also require passing proofs, CI and independent review
+on the published revision. Refresh and repeat if the base moves.
