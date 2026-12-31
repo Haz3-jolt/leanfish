@@ -326,7 +326,7 @@ fn authorization_boundary() {
     assert_eq!(leanfish::check_export(FORK.as_bytes()), Ok(()));
     for (input, reason) in [
         (TOKEN, "structure shape"),
-        (FLAG, "group size"),
+        (FLAG, "structure shape"),
         (WEST, "group size"),
         (&edit(TOKEN, &[(12, "/lam/body", 5)]), "structure shape"),
     ] {

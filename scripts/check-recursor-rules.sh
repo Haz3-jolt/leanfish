@@ -31,9 +31,9 @@ for name in Token Flag Fork West; do
     cmp "tests/fixtures/rule-$name.ndjson" "$input"
     "$tools/leanchecker" --from-export "$input"
     case $name in
-        Token) check_release "$input" 2 'unsupported: structure shape' ;;
+        Token|Flag) check_release "$input" 2 'unsupported: structure shape' ;;
         Fork) check_release "$input" 0 '' ;;
-        Flag|West) check_release "$input" 2 'unsupported: group size' ;;
+        West) check_release "$input" 2 'unsupported: group size' ;;
     esac
 done
 "$release/examples/recursive" <"$work/Fork.ndjson"
@@ -46,9 +46,12 @@ for name in unit-rec-rule rec-rule-wrong-arg rec-rule-ill-founded nested-rec-rul
     "$tools/leanchecker" --from-export "$input" >"$work/reference" || status=$?
     [[ $status == 1 ]]
     grep '^Lean default kernel rejects the solution: while replaying declaration' "$work/reference"
-    if [[ $name == unit-rec-rule ]]; then
-        check_release "$input" 2 'unsupported: structure shape'
-    else
-        check_release "$input" 2 'unsupported: group size'
-    fi
+    case $name in
+        unit-rec-rule) stop=26; reason='structure shape' ;;
+        rec-rule-wrong-arg) stop=120; reason='constant in scoped product' ;;
+        rec-rule-ill-founded) stop=137; reason='group size' ;;
+        nested-rec-rule-nfields) stop=139; reason='structure formation or field' ;;
+    esac
+    check_release "$input" 2 "unsupported: $reason"
+    python3 scripts/structure-frontier.py "$input" "$release/leanfish" | grep -F "first_unsupported=$stop "
 done

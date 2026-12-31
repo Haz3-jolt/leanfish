@@ -93,9 +93,9 @@ comparison is test-only and occurs after checking the Rust result.
 
 The locked release executable accepts `Fork` through the existing direct
 schema. `check_export` rejects all 12 `Fork` mutations at `recursive computation
-rule`. The other three valid exports exit 2: `Token` has no parameter or field
-(`structure shape`), `Flag` first needs the two-constructor nonrecursive `Bool`
-and `West` needs a mutual group (both `group size`).
+rule`. The other three valid exports exit 2: `Token` has no parameter or field,
+and `Flag` passes its `Bool` prerequisite but has no parameter (both `structure
+shape`). `West` needs a mutual group (`group size`).
 
 The script also streams unmodified `cb9adefe` `bad/bugs` files from the VM
 archive to locked release `leanfish` and replays them separately with Lean:
@@ -103,22 +103,24 @@ archive to locked release `leanfish` and replays them separately with Lean:
 | File stem | Lean rejection while replaying | First release stop |
 | --- | --- | --- |
 | `unit-rec-rule` | `badR` | line 26, `PUnit`: `unsupported: structure shape` |
-| `rec-rule-wrong-arg` | `bad` | line 17, `False`: `unsupported: group size` |
-| `rec-rule-ill-founded` | `boom` | line 17, `False`: `unsupported: group size` |
-| `nested-rec-rule-nfields` | `bad` | line 17, `False`: `unsupported: group size` |
+| `rec-rule-wrong-arg` | `bad` | line 120, `Eq.ndrec`: `unsupported: constant in scoped product` |
+| `rec-rule-ill-founded` | `boom` | line 137, `Or`: `unsupported: group size` |
+| `nested-rec-rule-nfields` | `bad` | line 139, `Subsingleton`: `unsupported: structure formation or field` |
 
-All four exit 2 at the first inductive group, not at constant decoding.
-`Inductive::check_semantics` requires one constructor, one parameter and one
-field on its nonrecursive structure path. `PUnit` has no parameters or fields;
-`False` has no constructors. None of these declines verifies a forged RHS.
+All four exit 2. `PUnit` has no parameters or fields and still takes the
+single-constructor structure path. The other three now pass `False` and `Eq`;
+the last two also pass `Bool`. The script checks the first unsupported line
+by replaying prefixes, since `Or` and the previously blocking `False` give
+the same `group size` diagnostic on their respective revisions.
+None of these declines verifies a forged RHS.
 Beyond the direct schema, production needs verified branch layouts for the
 missing single and mutual families (LEAN-15/18 and LEAN-37/40; handoff P-1203).
 Nested and indexed calls need additional metadata and are not handled.
 
-Local `scripts/check-arena.py` replay, `dfda29fef86cda9d0dbb0bf8c4755e3fc09623de`
-versus the R-766 merge: all 493 outcomes unchanged. Both accepted 33 valid
-files, rejected 44 bad files (21 invalid, 23 malformed) and declined 225 good
-and 191 bad files. No wrong decisions, losses, crashes, timeouts or other
+Local `scripts/check-arena.py` replay, `69dfb2566ac55bd140d53bfcf5806e053701fe56`
+versus the R-921 merge: all 493 outcomes unchanged. Both accepted 43 valid
+files, rejected 57 bad files (29 invalid, 28 malformed) and declined 215 good
+and 178 bad files. No wrong decisions, losses, crashes, timeouts or other
 errors. **Zero new fully checked files or verified declarations.** First-stop
 lines are not counts of parsed records or verified declarations.
 This is not independent measurement. Factory publication, paired public and
