@@ -1,4 +1,4 @@
-use super::{IDENTITY, append, theorem, verdict};
+use super::{IDENTITY, append, primitives, theorem, verdict};
 use serde_json::json;
 
 #[test]
@@ -69,6 +69,29 @@ fn names_do_not_authorize_literals() {
         verdict(&forged, "");
         assert_eq!(
             verdict(&format!("{forged}{record}"), "unsupported"),
+            "unsupported: unchecked string prelude\n"
+        );
+    }
+}
+
+#[test]
+fn checked_definitions_do_not_authorize_literals() {
+    for (name, literal) in [
+        ("String", json!({"ie":8,"strVal":"aé"})),
+        ("ByteArray", json!({"ie":8,"byteArrayVal":"61c3a9"})),
+    ] {
+        let prefix = append(
+            &primitives().replace("propId", name),
+            &[
+                json!({"il":1,"succ":0}),
+                json!({"ie":7,"sort":1}),
+                json!({"def":{"name":1,"type":7,"value":0,"levelParams":[],"all":[1],
+                    "safety":"safe","hints":"opaque"}}),
+            ],
+        );
+        verdict(&prefix, "");
+        assert_eq!(
+            verdict(&append(&prefix, &[literal]), "unsupported"),
             "unsupported: unchecked string prelude\n"
         );
     }

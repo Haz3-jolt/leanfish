@@ -31,8 +31,10 @@ safe** `String` and `ByteArray` identities in the current declaration prefix,
 with the distinguished prelude definitions, not just well-formed references
 or declarations with those names. Before using the UTF-8 payload as a
 projection result, also check the projection's identity, type and semantics
-against that same prelude. Neither this environment nor those checks exist
-on base `a27137ea`.
+against that same prelude. Base `f12a9b2ba103` checks safe definitions but
+does not establish these identities. `checked_definitions_do_not_authorize_literals`
+checks that defining either name as `Prop : Type` succeeds and that the
+corresponding literal still declines.
 
 ## Evidence and limits
 
@@ -63,9 +65,9 @@ before the literal. The isolated tests exercise the gate directly.
 
 ## Frozen comparison
 
-Local locked release stdin replay against `a27137ea` on the `cb9adefe`
-public archive: identical outcomes, 0/258 valid accepted, 8/235 invalid
-rejected (5 invalid, 3 malformed), 485 declines, no wrong answers, losses
+Local locked release stdin replay against `f12a9b2ba103` on the `cb9adefe`
+public archive: identical outcomes, 28/258 valid accepted, 19/235 invalid
+rejected (15 invalid, 4 malformed), 446 declines, no wrong answers, losses
 or errors. **No fully checked gain.** The three renovation streams stop at
 `const` on record 19; `bad-prelude/unsafe-string-false` stops on record 10.
 With each literal isolated after identity:
