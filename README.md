@@ -15,11 +15,12 @@ Theorem conclusions must be propositions. [Standalone definitions](docs/definiti
 can also have non-propositional types, for example `def propAtType : Type := Prop`.
 In 3.2.0 the simple checker can reference earlier checked theorems and safe definitions
 at exactly their declared universe arity. It also checks [one-field structures](docs/structures.md),
-[empty types and enumerations](docs/enumerations.md) and restricted uses of their recursors.
-For a bounded fragment of
-[directly recursive families](docs/recursive.md), it checks the derived recursor
-signature and computation rules without executing the rules. The scoped product
-fallback still declines constant references. Indexed, nested and mutual groups,
+[empty types and enumerations](docs/enumerations.md) and
+[indexed reflexivity families](docs/indexed.md), with restricted recursor use.
+For a bounded fragment of [directly recursive families](docs/recursive.md),
+it checks recursor signatures and computation rules without executing them.
+The scoped product fallback still declines constant references. Other indexed families,
+nested and mutual groups,
 unfolding and Mathlib remain unsupported.
 
 From the repository root on x86-64 Linux, use Rust 1.100.0 with Cargo,
@@ -45,7 +46,8 @@ See [fixture provenance](tests/fixtures/README.md) for optional regeneration.
 The machine-checked results cover **bounded context lookup, lifting, argument
 type comparison, codomain substitution, universe argument pairing, guarded
 level operations, definition signature comparison, product formation steps,
-product universe folding and selected structure and enumeration rules**.
+product universe folding, selected structure and enumeration rules, and
+indexed reflexivity schema steps**.
 For the separate proof check,
 with rustup, `flock`, GNU `timeout` and Cargo's bin directory on `PATH`:
 
@@ -86,3 +88,7 @@ Track the scope of each theorem from the internal representation through parsing
 Use the [Arena checker interface](https://github.com/leanprover/lean-kernel-arena#contributing-checkers). The checker receives the export through standard input. Use exit code 0 for acceptance, 1 for rejection and 2 for a deliberate decline. Keep the verdict independent of test names, expected outputs and benchmark-specific shortcuts.
 
 Passing tests alone does not establish formal consistency. Any claim of verification must link to a proof and state exactly what it covers.
+
+## License
+
+Leanfish is available under the [MIT License](LICENSE).

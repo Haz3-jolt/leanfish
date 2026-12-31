@@ -31,8 +31,8 @@ pub(in crate::export) fn check<R: BufRead>(
     {
         return Err(Unsupported("enumeration flags"));
     }
-    let family = decoder.signature(arena, &ty.decl)?;
-    let mut recursor = decoder.signature(arena, &rec.decl)?;
+    let family = ty.decl.signature(decoder, arena)?;
+    let mut recursor = rec.decl.signature(decoder, arena)?;
     let Expr::Sort(level) = arena.get(family.ty) else {
         return Err(Unsupported("enumeration sort requires reduction"));
     };
@@ -56,7 +56,7 @@ pub(in crate::export) fn check<R: BufRead>(
     ordered.sort_unstable_by_key(|Object(ctor)| ctor.cidx);
     let mut signatures = Vec::with_capacity(count);
     for Object(ctor) in ordered {
-        let signature = decoder.signature(arena, &ctor.decl)?;
+        let signature = ctor.decl.signature(decoder, arena)?;
         if matches!(arena.get(signature.ty), Expr::App { .. }) {
             return Err(Unsupported("constructor result requires reduction"));
         }

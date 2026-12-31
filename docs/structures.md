@@ -68,9 +68,10 @@ The definition path in `kernel::infer` dispatches on the checked recursor
 descriptor before taking arguments. An enumeration descriptor stores its
 constructors in tag order, including an empty sequence for an empty family.
 The [enumeration path](enumerations.md) takes a motive, one minor per
-constructor and a major. [Direct recursive elimination](recursive.md)
-returns unsupported without consuming frames. The structure path, with
-one constructor and a checked field arity, consumes exactly four
+constructor and a major. [Indexed computation](indexed.md) runs before
+ordinary definition inference. Ordinary inference declines indexed and
+[direct recursive elimination](recursive.md) without consuming frames.
+The structure path, with one constructor and a checked field arity, consumes exactly four
 arguments for the following restricted application, with `A` and `B` local
 type variables, `A : Type u`, `B : Sort v`, and a **direct** field (`n = 0`):
 
@@ -168,9 +169,10 @@ regenerated Lean `zero-add-eq.ndjson` fixture:
 | Pinned base | 43 | 0 | 43 `inductive` |
 | Integrated | 122 | 6 | 122 `inductive` (indexed Eq) |
 
-The release probe accepted prefixes through Zero at 43 and Add at 81.
-`semantic_frontier` verifies that the indexed group leaves the six entries
-unchanged. No benchmark names or positions enter the checker.
+The structure-only release probe accepted prefixes through Zero at 43 and Add
+at 81. With [indexed reflexivity](indexed.md), `semantic_frontier` now checks
+nine signatures at 122 and verifies that a forged indexed rule leaves the six
+prior entries unchanged. No benchmark names or positions enter the checker.
 
 ## Independent operator replay
 

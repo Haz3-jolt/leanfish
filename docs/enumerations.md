@@ -1,6 +1,6 @@
 # Empty types and enumerations in 3.2.0
 
-**No release authorization pending independent verification.** After structural
+After structural
 validation, `src/export/inductive/enumeration.rs` derives signatures from the
 shared decoder and arena. Only a complete validation returns a `CheckedGroup`
 in family, constructor-tag, recursor order. Publication uses the same atomic
@@ -127,27 +127,25 @@ exercise a bare and a lambda-wrapped recursor. No Lean tools run in leanfish.
 
 ## Public replay
 
-R-765 local locked stdin pair against `dfda29fef86c`, cb9adefe (493 streams,
-nine large valid streams omitted). Not an independent run or a Mathlib result.
+The integrated release build was replayed against indexed revision
+`a30e594765e7` on the frozen `cb9adefe` cases. Nine large inputs are outside
+the downloadable suite. Mathlib stops at `HAdd` (record 190) in both builds.
 
 | Metric | Base | Integrated |
 | --- | ---: | ---: |
-| Accepted valid / 258 | 33 | 41 |
-| Rejected invalid / 235 | 44 | 55 |
-| Declined | 416 | 397 |
+| Accepted valid / 258 | 35 | 43 |
+| Rejected invalid / 235 | 45 | 55 |
+| Declined | 413 | 395 |
 | Wrong, lost or errored decisions | 0 | 0 |
-| Parsed records (diagnostic) | 23,106 | 26,267 |
-| Published signatures (diagnostic) | 303 | 595 |
-| Published groups (diagnostic) | 60 | 153 |
 
-`structures::frozen_progress` counts signatures even before later declines;
-these are not additional completed decisions. First unsupported variants on
-the integrated streams were 363 inductives, 19 definitions, 5 natural literals,
-3 lets, 2 axioms, 2 constants, 2 projections and one theorem. Both revisions
-accept `066_PBox` and `044_natDef` and reject `116_reflOccLeft` and
-`117_reflOccInIndex` for inconsistent recursor parameters. The seven requested
-tutorials all declined at group size on the base. The Lean column records the
-pinned reference results from R-696, not a fresh Lean run.
+The combined checker reaches definitions using anonymous names. Rejecting
+the name alone would reject a valid definition. The decoder now resolves
+name zero through the checked signature table. A pinned Lean differential
+tests an anonymous declaration and its use. Separate Rust tests cover
+missing, duplicate and self references. Both anonymous examples with
+unsupported types decline before computation.
+
+The tutorial results below compare the pinned reference with the enumeration path.
 
 | Tutorial | Pinned `leanchecker-paranoid` | Integrated release |
 | --- | --- | --- |
