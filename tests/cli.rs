@@ -199,6 +199,83 @@ fn truncated_stream() {
 
 #[test]
 fn bad_references() {
+    let cases: &[(Value, &[&str])] = &[
+        (
+            json!({"ie":7,"app":{"fn":6,"arg":4}}),
+            &["/app/fn", "/app/arg"],
+        ),
+        (
+            json!({"ie":7,"const":{"name":1,"us":[0]}}),
+            &["/const/name", "/const/us/0"],
+        ),
+        (
+            json!({"ie":7,"letE":{"name":2,"type":4,"value":6,"body":1,"nondep":false}}),
+            &["/letE/name", "/letE/type", "/letE/value", "/letE/body"],
+        ),
+        (
+            json!({"ie":7,"proj":{"typeName":1,"idx":9,"struct":6}}),
+            &["/proj/typeName", "/proj/struct"],
+        ),
+        (
+            json!({"ie":7,"mdata":{"expr":6,"data":{}}}),
+            &["/mdata/expr"],
+        ),
+        (
+            json!({"def":{"name":2,"levelParams":[3],"type":4,"value":6,
+                          "hints":"abbrev","safety":"safe","all":[2]}}),
+            &[
+                "/def/name",
+                "/def/levelParams/0",
+                "/def/type",
+                "/def/value",
+                "/def/all/0",
+            ],
+        ),
+        (
+            json!({"opaque":{"name":2,"levelParams":[],"type":4,"value":6,
+                             "isUnsafe":false,"all":[2]}}),
+            &["/opaque/value", "/opaque/all/0"],
+        ),
+        (
+            json!({"quot":{"name":2,"levelParams":[3],"type":4,"kind":"type"}}),
+            &["/quot/name", "/quot/levelParams/0", "/quot/type"],
+        ),
+        (
+            json!({"inductive":{
+                "types":[{"name":1,"levelParams":[],"type":0,"all":[1],"ctors":[2],
+                          "numParams":0,"numIndices":0,"numNested":0,"isRec":false,
+                          "isUnsafe":false,"isImpredicative":true,"isK":true,
+                          "hasProjections":false,"hasEta":false,"hasLargeElim":true}],
+                "ctors":[{"name":2,"levelParams":[],"type":4,"induct":1,"cidx":0,
+                          "numParams":0,"numFields":0,"isUnsafe":false}],
+                "recs":[{"name":3,"levelParams":[],"type":4,"all":[1],"numParams":0,
+                         "numIndices":0,"numMotives":1,"numMinors":1,"k":true,"isUnsafe":false,
+                         "rules":[{"ctor":2,"nfields":0,"rhs":6}]}]
+            }}),
+            &[
+                "/inductive/types/0/name",
+                "/inductive/types/0/all/0",
+                "/inductive/types/0/ctors/0",
+                "/inductive/ctors/0/type",
+                "/inductive/ctors/0/induct",
+                "/inductive/recs/0/name",
+                "/inductive/recs/0/all/0",
+                "/inductive/recs/0/rules/0/ctor",
+                "/inductive/recs/0/rules/0/rhs",
+            ],
+        ),
+    ];
+    for (record, references) in cases {
+        verdict(
+            &append(IDENTITY, std::slice::from_ref(record)),
+            "unsupported",
+        );
+        for path in *references {
+            let mut broken = record.clone();
+            *broken.pointer_mut(path).unwrap() = json!(7);
+            verdict(&append(IDENTITY, &[broken]), "malformed");
+        }
+    }
     for record in [
         json!({"il":1,"succ":1}),
         json!({"il":1,"max":[0,2]}),

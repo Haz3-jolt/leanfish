@@ -104,6 +104,102 @@ struct Axiom {
 }
 
 #[derive(Deserialize)]
+struct App {
+    r#fn: u32,
+    arg: u32,
+}
+
+#[derive(Deserialize)]
+struct Constant {
+    name: u32,
+    us: Vec<u32>,
+}
+
+#[derive(Deserialize)]
+struct Let {
+    name: u32,
+    r#type: u32,
+    value: u32,
+    body: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Projection {
+    type_name: u32,
+    r#struct: u32,
+}
+
+#[derive(Deserialize)]
+struct MetadataExpr {
+    expr: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum OtherExpr {
+    App(Object<App>),
+    Const(Object<Constant>),
+    LetE(Object<Let>),
+    Proj(Object<Projection>),
+    Mdata(Object<MetadataExpr>),
+    #[serde(rename = "natVal", alias = "strVal", alias = "byteArrayVal")]
+    Literal(IgnoredAny),
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DeclRefs {
+    name: u32,
+    level_params: Vec<u32>,
+    r#type: u32,
+}
+
+#[derive(Deserialize)]
+struct Definition {
+    #[serde(flatten)]
+    decl: DeclRefs,
+    value: u32,
+    all: Vec<u32>,
+}
+
+#[derive(Deserialize)]
+struct Inductive {
+    types: Vec<Object<InductiveType>>,
+    ctors: Vec<Object<Constructor>>,
+    recs: Vec<Object<Recursor>>,
+}
+
+#[derive(Deserialize)]
+struct InductiveType {
+    #[serde(flatten)]
+    decl: DeclRefs,
+    all: Vec<u32>,
+    ctors: Vec<u32>,
+}
+
+#[derive(Deserialize)]
+struct Constructor {
+    #[serde(flatten)]
+    decl: DeclRefs,
+    induct: u32,
+}
+
+#[derive(Deserialize)]
+struct Recursor {
+    #[serde(flatten)]
+    decl: DeclRefs,
+    all: Vec<u32>,
+    rules: Vec<Object<RecursorRule>>,
+}
+
+#[derive(Deserialize)]
+struct RecursorRule {
+    ctor: u32,
+    rhs: u32,
+}
+
+#[derive(Deserialize)]
 #[serde(untagged, deny_unknown_fields, rename_all_fields = "camelCase")]
 enum Line {
     Header {
@@ -154,21 +250,18 @@ enum Line {
     },
     OtherExpr {
         ie: u32,
-        #[serde(
-            rename = "app",
-            alias = "const",
-            alias = "letE",
-            alias = "proj",
-            alias = "natVal",
-            alias = "strVal",
-            alias = "byteArrayVal",
-            alias = "mdata"
-        )]
-        _expr: IgnoredAny,
+        #[serde(flatten)]
+        expr: OtherExpr,
     },
-    OtherDecl {
-        #[serde(rename = "def", alias = "opaque", alias = "inductive", alias = "quot")]
-        _decl: IgnoredAny,
+    Definition {
+        #[serde(alias = "opaque")]
+        def: Object<Definition>,
+    },
+    Quot {
+        quot: Object<DeclRefs>,
+    },
+    Inductive {
+        inductive: Object<Inductive>,
     },
 }
 
@@ -239,6 +332,70 @@ impl<R: BufRead> Decoder<R> {
             return Err(Malformed("unknown binder information"));
         }
         Ok((arena.resolve(binder.r#type)?, arena.resolve(binder.body)?))
+    }
+
+    fn expr_refs(&self, arena: &Arena, expr: OtherExpr) -> Result<(), CheckError> {
+        match expr {
+            OtherExpr::App(Object(app)) => {
+                arena.resolve(app.r#fn)?;
+                arena.resolve(app.arg)?;
+            }
+            OtherExpr::Const(Object(constant)) => {
+                self.name(constant.name)?;
+                for level in constant.us {
+                    LevelId::zero(level)?;
+                }
+            }
+            OtherExpr::LetE(Object(binding)) => {
+                self.name(binding.name)?;
+                arena.resolve(binding.r#type)?;
+                arena.resolve(binding.value)?;
+                arena.resolve(binding.body)?;
+            }
+            OtherExpr::Proj(Object(projection)) => {
+                self.name(projection.type_name)?;
+                arena.resolve(projection.r#struct)?;
+            }
+            OtherExpr::Mdata(Object(metadata)) => {
+                arena.resolve(metadata.expr)?;
+            }
+            OtherExpr::Literal(_) => {}
+        }
+        Ok(())
+    }
+
+    fn names(&self, indices: Vec<u32>) -> Result<(), CheckError> {
+        for index in indices {
+            self.name(index)?;
+        }
+        Ok(())
+    }
+
+    fn decl_refs(&self, arena: &Arena, decl: DeclRefs) -> Result<(), CheckError> {
+        self.name(decl.name)?;
+        arena.resolve(decl.r#type)?;
+        self.names(decl.level_params)
+    }
+
+    fn inductive_refs(&self, arena: &Arena, group: Inductive) -> Result<(), CheckError> {
+        for Object(ty) in group.types {
+            self.decl_refs(arena, ty.decl)?;
+            self.names(ty.all)?;
+            self.names(ty.ctors)?;
+        }
+        for Object(ctor) in group.ctors {
+            self.decl_refs(arena, ctor.decl)?;
+            self.name(ctor.induct)?;
+        }
+        for Object(rec) in group.recs {
+            self.decl_refs(arena, rec.decl)?;
+            self.names(rec.all)?;
+            for Object(rule) in rec.rules {
+                self.name(rule.ctor)?;
+                arena.resolve(rule.rhs)?;
+            }
+        }
+        Ok(())
     }
 
     pub fn next_record(&mut self, arena: &mut Arena) -> Result<Option<Record>, CheckError> {
@@ -320,9 +477,7 @@ impl<R: BufRead> Decoder<R> {
             } => {
                 self.name(axiom.name)?;
                 arena.resolve(axiom.r#type)?;
-                for param in axiom.level_params {
-                    self.name(param)?;
-                }
+                self.names(axiom.level_params)?;
                 return Err(Unsupported("axiom"));
             }
             Line::Succ { il: 1, succ } => {
@@ -342,11 +497,27 @@ impl<R: BufRead> Decoder<R> {
             Line::Succ { .. } | Line::Max { .. } | Line::Param { .. } => {
                 return Err(Malformed("nonconsecutive level index"));
             }
-            Line::OtherExpr { ie, .. } => {
+            Line::OtherExpr { ie, expr } => {
                 arena.check_next(ie)?;
+                self.expr_refs(arena, expr)?;
                 return Err(Unsupported("expression"));
             }
-            Line::OtherDecl { .. } => return Err(Unsupported("declaration")),
+            Line::Definition { def: Object(def) } => {
+                self.decl_refs(arena, def.decl)?;
+                arena.resolve(def.value)?;
+                self.names(def.all)?;
+                return Err(Unsupported("declaration"));
+            }
+            Line::Quot { quot: Object(quot) } => {
+                self.decl_refs(arena, quot)?;
+                return Err(Unsupported("declaration"));
+            }
+            Line::Inductive {
+                inductive: Object(group),
+            } => {
+                self.inductive_refs(arena, group)?;
+                return Err(Unsupported("declaration"));
+            }
         };
         Ok(Some(record))
     }

@@ -122,9 +122,12 @@ Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, level definitions, universe parameters,
 mutual groups, product domains, axioms, definitions, opaque declarations,
 quotients, inductives, recursors, applications, constants, lets, projections,
-literals and expression metadata. Declining is not a well-formedness verdict:
-for unsupported expression and declaration tags other than axioms we do not
-validate the payload. Unknown record shapes are malformed. There is no support
+literals and expression metadata. Before declining a recognized 3.2.0 record,
+the decoder checks its name, level and expression references against the
+tables so far, including nested inductive declarations and recursor rules.
+`bad_references` mutates these fields independently. A decline does not imply
+that non-reference fields, group semantics or typing were validated. Unknown
+record shapes are malformed. There is no support
 yet for global dependencies, general universes, substitution, reduction or
 definitional equality.
 
