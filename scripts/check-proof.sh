@@ -6,6 +6,7 @@ if [[ ${version%%$'\n'*} != 'Kani Rust Verifier 0.69.0 (standalone)' ]]; then
     exit 1
 fi
 ulimit -v 4194304
+timeout -k 10s 120s kani src/export/inductive/arity.rs --target-dir target/proof --harness counts_leading_products --exact --output-format terse
 for harness in lookup_selection_and_lift application_and_substitution; do
     timeout -k 10s 120s kani src/context.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
@@ -13,6 +14,7 @@ timeout -k 10s 120s kani src/level/atom.rs --target-dir target/proof --harness g
 for harness in indexed_constructor indexed_elimination indexed_computation; do
     timeout -k 10s 120s kani src/indexed.rs --target-dir target/proof --harness "proof::$harness" --exact --output-format terse
 done
-for harness in prefix_reuse_matches_validation borrowed_tail_checks_both_variables; do
-    timeout -k 10s 120s cargo kani --lib --target-dir target/proof --harness "kernel::$harness" --exact --output-format terse
+for harness in kernel::prefix_reuse_matches_validation kernel::borrowed_tail_checks_both_variables \
+               kernel::definition::complete_signature level::product_universes; do
+    timeout -k 10s 120s cargo kani --lib --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
