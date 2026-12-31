@@ -2,7 +2,7 @@
 
 **Target, not a proved theorem:** exit 0 implies a completely decoded stream
 and a derivation for every declaration, in its actual context, with no imported
-axioms. Only the bounded lookup and application lemmas below are machine-checked.
+axioms. Only the bounded lookup, application and level lemmas below are machine-checked.
 The rest of this document describes the implementation and its test obligations.
 
 ## From bytes to declarations
@@ -27,8 +27,11 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    to `usize` on supported 32/64-bit targets). Names start with anonymous 0.
    `str` and `num` (numeric component up to `u64::MAX`) extend an earlier name.
    `Decoder::add_name` interns the pair of canonical prefix and tagged component,
-   so different wire indices cannot hide a duplicate declaration. `LevelId`
-   has just one inhabitant, predefined zero. Only `sort` at zero gives `Prop`.
+   so different wire indices cannot hide a duplicate declaration or parameter.
+   `Levels` starts with implicit zero. Consecutive `il` records from 1 add
+   `param` (a non-anonymous name), `succ`, `max` or `imax` with strictly
+   earlier level operands. `sort` and even declined `const.us` must reference
+   existing levels. Only a sort at a level equal to zero gives `Prop`.
 4. `Arena::push` (`src/term.rs`) assigns dense `ExprId`s from 0. `resolve`
    checks every child before insertion. Thus edges go strictly backward and
    `Arena::get` uses IDs from the same append-only arena. An `app` object
@@ -38,7 +41,8 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    a typing judgment. Even unused nodes must decode; open syntax need not be
    closed in isolation. Every use in a declaration is checked anew.
 5. For `thm`, the name is non-anonymous, `type` and `value` already exist,
-   `levelParams` is empty and `all` contains exactly the theorem's own name.
+   `levelParams` lists distinct non-anonymous names and `all` contains
+   exactly the theorem's own name.
    `check_export` tracks canonical declaration names and rejects repeats.
    It calls `check_theorem` on every theorem before proceeding. Metadata,
    names and expressions never count as declarations. Success requires clean
@@ -47,20 +51,58 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    invalid second proof, a shared variable escaping its scope and truncated
    or unsupported suffixes, also run against the release binary.
 
+## Universes in `src/level.rs`
+
+Each theorem has a fresh `Scope`. Formal parameters are simultaneously
+substituted by distinct symbolic variables in declaration order. The general
+substitution takes exactly one normal form per formal; actual arguments are
+not recursively resubstituted. Instantiation with composite arguments is
+tested, not yet used for constant lookup. The iterative walk memoizes raw
+level IDs only inside that substitution. Both operands must be in scope
+even for `imax u 0`. No unused open syntax acquires a global meaning.
+
+A normal form is a sorted maximum of guarded atoms, empty for zero. Guards
+are sets of parameters required to be positive. An atom is zero if inactive;
+otherwise it is a positive constant or `variable + offset` with that variable
+in its guard. Thus activation and positive value coincide.
+
+- A parameter contributes itself guarded by its own bit. Successor adds one
+  to every offset and includes unconditional one, even when all atoms vanish.
+- `max` takes the union. `imax u v` is zero when `v` is zero and `max u v`
+  otherwise. Keep `v` and conjoin each guard in `u` with each guard in `v`.
+- Discard an atom only if another requires a subset of its guard and covers
+  its value: the same variable at least as high, or a constant covered by
+  the other's minimum active value. Sorting then gives structural comparison.
+  No finite sampling is used for acceptance. For necessity, activate just
+  the tested guard: a constant must be covered with all active variables at
+  one; a variable must be covered as it grows arbitrarily above the others.
+- Intern equal forms as one sort identifier within this theorem; zero is
+  reserved for `Prop`. This identifier is **not** a numeric universe height.
+  More than 64 formal parameters, checked offset overflow or exhaustion of
+  4,000,000 work units (one plus current atom count per insertion attempt
+  or memoized result) declines rather than guessing equality.
+
+`small_levels_match_natural_numbers` compares all depth-two expressions on
+two parameters with direct evaluation on 25 assignments, including equality
+classes. `simultaneous_universe_substitution` checks non-recursive replacement,
+zero and arity. `deep_shared_levels_and_limits` exercises a 50,000-node DAG.
+The [Lean comparison](../tests/fixtures/README.md) checks a real export.
+
 ## Typing rules in `src/kernel.rs`
 
 Contexts list binder types oldest first; `#0` is the newest variable. A
 stored type is relative to the context **before** its binder. The context is
-well formed if each entry is `Prop` or `Var(j)` referring in that prefix to
-a variable of type `Prop`. The empty context is well formed.
+well formed if each entry is a scoped `Sort` or `Var(j)` referring in that
+prefix to a variable of some sort. The empty context is well formed.
 
-- **Domains.** `check_domain` admits `Prop` as a type (assuming the usual
-  `Sort 0 : Sort 1` rule), or `#j` when `check_prop_var` finds `Prop` by
-  lookup. Neither a proof variable nor a lambda is a type here.
+- **Domains.** `check_domain` admits `Sort u` or `#j` when `type_universe`
+  finds a sort by lookup. Inference gives `Sort u : Sort (succ u)`.
+  Neither a proof variable nor a lambda is a type here.
 - **Propositions.** In `check_prop`, a variable is a proposition
   precisely when lookup gives `Prop`. A product `∀ x : A, B` is a proposition
   when `A` is an admitted domain and `B` is a proposition after adding `A`
-  (impredicative product formation). `Prop` itself is not a proposition.
+  (impredicative product formation: `imax u 0 = 0` for every domain level).
+  `Prop` itself is not a proposition, nor is an arbitrary type in `Sort u`.
 - **Variable.** `infer` starts in the shared context after formation succeeds.
   The type of `#i` is exactly the result of lifted lookup; absence is invalid.
 - **Introduction.** For `fun x : A => t`, check `A` in the old context,
@@ -72,11 +114,11 @@ a variable of type `Prop`. The empty context is well formed.
   `apply` in `src/context.rs` requires a nonempty codomain and compares the
   entire argument type with `[A]` before substituting. Return `B[a/x]` by
   truncating the updated vector to the length returned on success. For a
-  `Prop` domain the argument must be a proposition variable `#k`. For a
-  `Var(j)` domain it can be a proof expression: no type in this fragment
-  can mention that proof, but removing the binder still changes indices.
+  `Sort` domain the argument must be a type variable `#k` of that same sort.
+  For a `Var(j)` domain it can be a term: no type in this fragment can
+  mention that term, but removing the binder still changes indices.
 
-At depth `d` under the removed binder (zero at the next domain), `Prop`
+At depth `d` under the removed binder (zero at the next domain), sorts
 and indices below `d` are unchanged. Indices above `d` decrease by one.
 An index equal to `d` denotes the removed variable: replace it with `k + d`
 to avoid capture. Fail if this needs a missing variable, a proof as a type,
@@ -125,12 +167,12 @@ bash scripts/check-proof.sh
 cargo test --locked lookup_lifts_dependent_binder
 ```
 
-The script checks the Kani version and runs the two harnesses sequentially
-on `src/context.rs` (4 GiB virtual memory per process, GNU `timeout` at 120 s
+The script checks the Kani version and runs three harnesses sequentially
+on `src/context.rs` and `src/level/atom.rs` (4 GiB virtual memory per process, GNU `timeout` at 120 s
 per harness). Only the harnesses and arbitrary input generator need `cfg(kani)`;
-they call the production `lookup` and `apply` bodies. Kani 0.69.0 uses CBMC
-6.11.0 here. Check for zero failed checks and four satisfied cover properties
-**per harness**. A failed assertion fails the script.
+they call production code. Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
+failed checks and four satisfied covers per context harness, three for levels.
+A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
 
@@ -138,14 +180,14 @@ For **every** prefix length `0 ≤ n ≤ 8` of eight symbolic `BinderType`s and
 every 64-bit `usize` index `i`, with unrestricted `usize` payloads:
 
 - If `i ≥ n`, the result is `None`, including when `i + 1` would overflow.
-- Otherwise select entry `n - 1 - i`. For `Prop` return `Some(Prop)`.
+- Otherwise select entry `n - 1 - i`. For `Sort(s)` return `Some(Sort(s))`.
   For `Var(j)` return `Some(Var(j + i + 1))` if representable, else `None`.
 
 The specification subtracts in a different order from the implementation
 and computes the expected sum in `u128`, then converts back. The sole input
 restriction is the array bound: this includes all well-formed contexts of
 these lengths and also malformed entries. The covers witness the maximum
-index, `Prop`, overflow and a nontrivial successful lift at depth eight.
+index, a sort, overflow and a nontrivial successful lift at depth eight.
 Removing the lift failed both the symbolic assertion and the concrete
 regression (stored `Var(0)` instead of `Var(1)` immediately after introduction).
 
@@ -163,6 +205,16 @@ witness mismatch, overflow, simultaneous lifting under at least two binders
 with lowering and preservation, and lowering for a non-variable proof.
 Neither harness's length bounds are imposed by the executable.
 
+### `guarded_level_rules`
+
+For two well-formed atoms over two parameters, arbitrary `u32` offsets and
+parameter values, Kani checks that dominance implies pointwise inequality,
+that increment with unconditional one gives successor or detects overflow,
+and that guarding the left atom by the right and keeping the right gives
+natural-number `imax`. The evaluation specification uses `u64`. This does
+not verify entire normal forms, set minimization, substitution, interning,
+or completeness of equality.
+
 ## Limits and trust
 
 The proof assumes valid Rust slices and enum representations and trusts Kani's
@@ -176,18 +228,30 @@ Rust and its standard library, Serde/JSON, compilation, OS I/O, hardware and
 sufficient memory. No consistency, resource bound or full Lean result follows.
 
 Malformed input and invalid derivations both exit 1 with distinct diagnostics.
-Exit 2 declines other format versions, level definitions, universe parameters,
+Exit 2 declines other format versions, universe resource limits,
 mutual groups, product domains, axioms, definitions, opaque declarations,
 quotients, inductives, recursors, applications in types, products as terms,
-computed propositions as `Prop` arguments, constants, lets, projections,
+computed types as `Sort` arguments, constants, lets, projections,
 literals and expression metadata. Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the
 tables so far, including nested inductive declarations and recursor rules.
 `bad_references` mutates these fields independently. A decline does not imply
 that non-reference fields, group semantics or typing were validated. Unknown
 record shapes are malformed. There is no support
-yet for global dependencies, general universes, general substitution, reduction or
+yet for global dependencies, general term substitution, reduction or general
 definitional equality.
+
+## Paired Arena replay (LEAN-9)
+
+Use the operator's paired reports for published revisions, including Mathlib.
+For a local replay set `ARCHIVE` to the frozen `cb9adefe` public tarball,
+`BASE` and `HEAD` to the two release executables. The script runs both on
+identical stdin, outside the checker. It distinguishes malformed inputs from
+typing rejections. A change of decline reason is not a completed proof.
+
+AC-2: Require all 493 public cases, no wrong decisions, lost correct decisions,
+crashes, timeouts or promotion of a malformed rejection to a typing claim.
+Test: `python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD"`
 
 ## Release stdin: dependent application
 

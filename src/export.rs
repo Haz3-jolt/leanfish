@@ -1,5 +1,6 @@
 use crate::CheckError::{self, Malformed, Unsupported};
-use crate::term::{Arena, Expr, ExprId, LevelId, NameId, Theorem};
+use crate::level::{Level, LevelId};
+use crate::term::{Arena, Expr, ExprId, NameId, Theorem};
 use serde::Deserialize;
 use serde::de::{
     Deserializer, Error, IgnoredAny, MapAccess, Visitor, value::MapAccessDeserializer,
@@ -230,8 +231,8 @@ enum Field {
     Thm(Object<Thm>),
     Axiom(Object<Axiom>),
     Succ(u32),
-    #[serde(alias = "imax")]
     Max([u32; 2]),
+    Imax([u32; 2]),
     Param(u32),
     Const(Object<Constant>),
     LetE(Object<Let>),
@@ -258,6 +259,7 @@ enum Line {
     Axiom { axiom: Object<Axiom> },
     Succ { il: u32, succ: u32 },
     Max { il: u32, max: [u32; 2] },
+    Imax { il: u32, imax: [u32; 2] },
     Param { il: u32, param: u32 },
     OtherExpr { ie: u32, expr: OtherExpr },
     Definition { def: Object<Definition> },
@@ -381,6 +383,7 @@ impl Line {
             (Field::Ie(ie), Field::App(app)) => Self::App { ie, app },
             (Field::Il(il), Field::Succ(succ)) => Self::Succ { il, succ },
             (Field::Il(il), Field::Max(max)) => Self::Max { il, max },
+            (Field::Il(il), Field::Imax(imax)) => Self::Imax { il, imax },
             (Field::Il(il), Field::Param(param)) => Self::Param { il, param },
             (Field::Ie(ie), field) => Self::OtherExpr {
                 ie,
@@ -408,6 +411,7 @@ enum Component {
 pub enum Record {
     Metadata,
     Name(NameId),
+    Level(LevelId),
     Expr(ExprId),
     Theorem(Theorem),
 }
@@ -472,7 +476,7 @@ impl<R: BufRead> Decoder<R> {
             OtherExpr::Const(Object(constant)) => {
                 self.name(constant.name)?;
                 for level in constant.us {
-                    LevelId::zero(level)?;
+                    arena.levels.resolve(level)?;
                 }
             }
             OtherExpr::LetE(Object(binding)) => {
@@ -563,8 +567,8 @@ impl<R: BufRead> Decoder<R> {
                 num: Object(name),
             } => self.add_name(r#in, name.pre, Component::Num(name.number))?,
             Line::Sort { ie, sort } => {
-                LevelId::zero(sort)?;
-                Record::Expr(arena.push(ie, Expr::Prop)?)
+                let level = arena.levels.resolve(sort)?;
+                Record::Expr(arena.push(ie, Expr::Sort(level))?)
             }
             Line::BVar { ie, bvar } => Record::Expr(arena.push(ie, Expr::BVar(bvar as usize))?),
             Line::Pi {
@@ -602,13 +606,20 @@ impl<R: BufRead> Decoder<R> {
                 if name == NameId(0) || !members.contains(&name) {
                     return Err(Malformed("invalid theorem group"));
                 }
-                for &param in &thm.level_params {
-                    self.name(param)?;
+                let params = thm
+                    .level_params
+                    .into_iter()
+                    .map(|index| self.name(index))
+                    .collect::<Result<_, _>>()?;
+                if members.len() != 1 {
+                    return Err(Unsupported("mutual theorem"));
                 }
-                if !thm.level_params.is_empty() || members.len() != 1 {
-                    return Err(Unsupported("polymorphic or mutual theorem"));
-                }
-                Record::Theorem(Theorem { name, ty, value })
+                Record::Theorem(Theorem {
+                    name,
+                    params,
+                    ty,
+                    value,
+                })
             }
             Line::Axiom {
                 axiom: Object(axiom),
@@ -618,22 +629,26 @@ impl<R: BufRead> Decoder<R> {
                 self.names(axiom.level_params)?;
                 return Err(Unsupported("axiom"));
             }
-            Line::Succ { il: 1, succ } => {
-                LevelId::zero(succ)?;
-                return Err(Unsupported("universe level"));
+            Line::Succ { il, succ } => {
+                let level = Level::Succ(arena.levels.resolve(succ)?);
+                Record::Level(arena.levels.push(il, level)?)
             }
-            Line::Max { il: 1, max } => {
-                for level in max {
-                    LevelId::zero(level)?;
-                }
-                return Err(Unsupported("universe level"));
+            Line::Max {
+                il,
+                max: [left, right],
+            } => {
+                let level = Level::Max(arena.levels.resolve(left)?, arena.levels.resolve(right)?);
+                Record::Level(arena.levels.push(il, level)?)
             }
-            Line::Param { il: 1, param } => {
-                self.name(param)?;
-                return Err(Unsupported("universe level"));
+            Line::Imax {
+                il,
+                imax: [left, right],
+            } => {
+                let level = Level::IMax(arena.levels.resolve(left)?, arena.levels.resolve(right)?);
+                Record::Level(arena.levels.push(il, level)?)
             }
-            Line::Succ { .. } | Line::Max { .. } | Line::Param { .. } => {
-                return Err(Malformed("nonconsecutive level index"));
+            Line::Param { il, param } => {
+                Record::Level(arena.levels.push(il, Level::Param(self.name(param)?))?)
             }
             Line::OtherExpr { ie, expr } => {
                 arena.check_next(ie)?;
@@ -869,6 +884,7 @@ fn incremental_shared_decode() {
             4..=9 => Record::Expr(arena.resolve(offset as u32 - 3).unwrap()),
             10 => Record::Theorem(Theorem {
                 name: NameId(1),
+                params: Vec::new(),
                 ty: arena.resolve(4).unwrap(),
                 value: arena.resolve(6).unwrap(),
             }),
