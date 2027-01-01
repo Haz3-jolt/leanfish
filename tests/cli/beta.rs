@@ -1,6 +1,10 @@
 use super::*;
 
 const FIRST: &str = include_str!("../fixtures/beta.ndjson");
+const ENUMERATION: &str = concat!(
+    include_str!("../fixtures/enumeration.ndjson"),
+    include_str!("../fixtures/beta-enumeration.ndjson")
+);
 
 #[test]
 fn nested_head() {
@@ -15,15 +19,19 @@ fn capture_changes_the_goal() {
 
 #[test]
 fn enumeration_preserves_pending_beta_and_annotation() {
-    let stream = concat!(
-        include_str!("../fixtures/enumeration.ndjson"),
-        include_str!("../fixtures/beta-enumeration.ndjson")
-    );
-    verdict(stream, "");
-    let off = stream.replace(r#""fn":27,"arg":3"#, r#""fn":27,"arg":2"#);
+    verdict(ENUMERATION, "");
+    let off = ENUMERATION.replace(r#""fn":27,"arg":3"#, r#""fn":27,"arg":2"#);
     assert!(verdict(&off, "invalid").contains("definition type mismatch"));
-    let partial = stream.replace(r#""fn":29,"arg":28"#, r#""fn":29,"arg":27"#);
-    assert!(verdict(&partial, "unsupported").contains("partial enumeration recursor"));
+    let partial = ENUMERATION.replace(r#""fn":29,"arg":28"#, r#""fn":29,"arg":27"#);
+    compare(&partial, "invalid", 1);
+}
+
+#[test]
+fn computed_annotation_opens_a_fresh_recursor_scope() {
+    let reused = ENUMERATION
+        .replace(r#""type":30,"body":5"#, r#""type":30,"body":28"#)
+        .replace(r#""type":5,"body":6"#, r#""type":5,"body":22"#);
+    compare(&reused, "invalid", 1);
 }
 
 #[test]
@@ -51,8 +59,8 @@ fn computed_arrow_lifts_both_endpoints() {
 }
 
 #[test]
-fn constant_application_has_no_beta_body() {
-    for (argument, category) in [(2, "unsupported"), (1, "invalid")] {
+fn constant_application_requires_shared_conversion() {
+    for (argument, category) in [(2, ""), (1, "invalid")] {
         let stream = append(
             primitives(),
             &[
@@ -66,7 +74,7 @@ fn constant_application_has_no_beta_body() {
                 theorem(3, 12, 6),
             ],
         );
-        verdict(&stream, category);
+        compare(&stream, category, i32::from(!category.is_empty()));
     }
 }
 
@@ -123,7 +131,7 @@ fn unused_operands_still_require_typing() {
         (1, "invalid", "argument type mismatch"),
         (0, "invalid", "argument type mismatch"),
         (7, "invalid", "unbound variable"),
-        (4, "unsupported", "product as a term"),
+        (4, "", ""),
     ] {
         let stream = append(
             primitives(),

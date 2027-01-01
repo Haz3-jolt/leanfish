@@ -40,7 +40,7 @@ fn standalone_definitions() {
     verdict(&append(&prefix, &[theorem(1, 7, 0)]), "invalid");
     verdict(
         &append(&prefix, &[app(8, 6, 0), definition(1, 8, 0)]),
-        "unsupported",
+        "invalid",
     );
 }
 
@@ -61,14 +61,19 @@ fn beta_with_product_values() {
     for (ty, value, expected) in [
         (0, 9, ""),
         (7, 9, "invalid"),
-        (0, 11, "unsupported"),
-        (4, 12, "unsupported"),
-        (7, 12, "unsupported"),
-        (4, 13, "unsupported"),
+        (0, 11, ""),
+        (4, 12, "invalid"),
+        (7, 12, "invalid"),
+        (4, 13, "invalid"),
         (0, 14, "invalid"),
     ] {
-        verdict(&append(&prefix, &[definition(1, ty, value)]), expected);
+        let stream = append(&prefix, &[definition(1, ty, value)]);
+        compare(&stream, expected, i32::from(!expected.is_empty()));
     }
+    let mut polymorphic = definition(1, 0, 11);
+    polymorphic["def"]["levelParams"] = json!([2]);
+    let restricted = append(&prefix.replace("3.2.0", "3.1.0"), &[polymorphic]);
+    assert!(verdict(&restricted, "unsupported").contains("3.1.0 polymorphic definition value"));
 }
 
 #[test]
@@ -249,12 +254,12 @@ fn checked_definition_references() {
 }
 
 #[test]
-fn validate_constants_before_declining_type_aliases() {
+fn validate_constants_before_unfolding_type_aliases() {
     let mut source = definition(1, 7, 0);
     source["def"]["levelParams"] = json!([2]);
     let prefix = append(&sorts(), &[json!({"il":2,"param":2}), source]);
     for (name, levels, expected) in [
-        (1, json!([0]), "unsupported"),
+        (1, json!([0]), ""),
         (1, json!([]), "invalid"),
         (1, json!([2]), "invalid"),
         (3, json!([0]), "invalid"),

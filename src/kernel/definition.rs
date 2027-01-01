@@ -1,15 +1,13 @@
-use super::{
-    Declarations, Simple, check_domain, check_simple_domain, infer, type_head, type_universe,
-};
+use super::{Simple, check_domain, check_simple_domain, infer, type_universe};
 use crate::CheckError::{self, Invalid};
 use crate::context::{BinderType, LocalContext};
 use crate::level::Scope;
 use crate::term::{Arena, Expr, ExprId, Theorem};
 
-pub(super) fn check_definition(
-    arena: &Arena,
+pub(super) fn check_definition<'a>(
+    arena: &'a Arena,
     declaration: &Theorem,
-    simple: &mut Simple,
+    simple: &mut Simple<'a>,
 ) -> Result<(), CheckError> {
     let mut scope = Scope::new(&arena.levels, &declaration.params)?;
     if super::enumeration::forwards(arena, declaration, simple.declarations) {
@@ -75,7 +73,7 @@ pub(super) fn product_sort(
     mut ty: ExprId,
     context: &mut LocalContext,
     scope: &mut Scope,
-    declarations: &Declarations,
+    declarations: &super::Declarations,
 ) -> Result<usize, CheckError> {
     let prefix = context.len();
     let mut domains = Vec::new();
@@ -84,7 +82,7 @@ pub(super) fn product_sort(
             Expr::Pi { domain, body } => (domain, Some(body)),
             _ => (ty, None),
         };
-        let component = type_head(arena, component, scope, declarations)?;
+        let component = super::type_head(arena, component, scope, declarations)?;
         let entry = check_simple_domain(context, component, |id| scope.sort(id))?;
         let universe = match *component {
             Expr::Sort(level) => scope.sort_type(level)?,

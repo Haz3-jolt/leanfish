@@ -7,7 +7,9 @@ Only `safe` with a singleton group matching the canonical name may proceed.
 `{"regular": <u32>}` grant no typing or reduction privileges. The separate
 `opaque` declaration tag still declines. Values can [reference earlier checked
 declarations](soundness.md#checked-constant-references-lean-12), never the
-current declaration or a later one. There is no recursive rule or unfolding.
+current declaration or a later one. [Conversion](conversion.md) can unfold
+earlier checked safe definitions, never theorems or the current definition.
+Only a fully checked definition publishes a body. There is no recursive definition rule.
 
 ## Typing and completion
 
@@ -27,12 +29,11 @@ context. `Sort u` has universe `succ u`; a variable of type `Sort u` has
 universe `u`. Restore the original context and fold the domain universes
 from innermost to outermost into the body's universe with `imax`. Look up
 normal forms by scope-local ID; never compare IDs as heights. The existing
-normalization limits apply. A product-domain decline or a later decline after
-a proposition-arrow binder can restart the whole definition under the
-[scoped product rules](products.md). Applications encountered first in
-declared signatures or product components still decline. [Head beta](beta.md)
-checks computed lambda annotations in the value, but cannot use a product's
-universe as its body. A missing computed body alone does not trigger a retry.
+normalization limits apply. [Head beta](beta.md) checks computed lambda
+annotations in the value but cannot use a product's universe as its body.
+Where the format permits, a decline restarts the
+whole definition under the [shared inference rules](products.md), including
+when the first domain is an application.
 
 The shared name set contains only checked declarations. A duplicate, read
 failure, invalid later declaration, malformed or unsupported suffix stops the

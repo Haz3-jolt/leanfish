@@ -4,8 +4,9 @@
 When present, the body is a variable, sort or checked proposition arrow
 beneath exactly `ty.len() - 1` lambdas. A lambda adds a domain without
 changing that body. The converse does not hold: a function type does not
-imply a lambda. Earlier checked constants and variables of arrow type have
-no tracked body. Expanding an arrow result also clears the body, since
+imply a lambda. Ordinary constant signatures and variables of arrow type have
+no tracked body. A saturated, checked recursor may supply a selected variable.
+Expanding an arrow result also clears the body, since
 the extra domain is not a syntactic binder. [Definitions](definitions.md)
 can check a product value's sort without representing its body.
 
@@ -29,8 +30,18 @@ on shared applications, each declaration has 4,000,000 units: one per visited
 application plus the inferred function vector length before saving it to
 visit the argument. Right-nested applications can retain many copies of a
 shared lambda spine before the first contraction. Each copy is charged
-once, not again at contraction. Exhaustion declines; this is not a bound
-on total memory or time.
+once, not again at contraction. Exhaustion declines this walk; this is not a
+bound on total memory or time. Where the format allows it, any decline retries
+the complete declaration through [shared inference](products.md), including
+when the simple walk lacks a computed type body. Invalid results do not retry.
+
+Like a syntactic domain, a computed annotation opens a fresh binder prefix
+for the recursor cache. `computed_annotation_opens_a_fresh_recursor_scope`
+uses the same `Switch.rec` expression in an annotation and its lambda body.
+Index zero changes from a proposition to a proof, so the second application
+must fail even though the arena IDs match. Removing the major premise in
+`enumeration_preserves_pending_beta_and_annotation` now reaches shared
+inference, which rejects the resulting function where a proposition is required.
 
 `pending_applications_charge_shared_spines_before_visiting_arguments`
 uses eight pending applications of the same 64-binder lambda. At 527 units
@@ -87,6 +98,16 @@ bash scripts/check-beta.sh "$HEAD_BIN" "$ARCHIVE"
 python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD_BIN"
 ```
 
+R-1379 compared `33c54438ad98` with the refreshed beta merge locally. Both
+locked release builds agree with pinned Lean on the two isolated pairs
+(0/1 each) and tutorials 006–009 (0/0/0/1). The base already has shared
+conversion. All 493 public outcomes agree: 166 accepted, 115 invalid, 29
+malformed, 183 unsupported. This restores the 177 decisions absent from
+the stale head, not new beta coverage. Full Mathlib and independent
+qualification of the published revision are separate Factory checks.
+
+### Historical baseline
+
 The historical results below are from R-933, comparing `69dfb2566ac5`
 with its merge into `71dacf56d88d`.
 The reference is Lean `4b0b4e960f45`.
@@ -137,11 +158,13 @@ Per P-6049, retain HOLD for independent paired cb9adefe and full Mathlib
 measurements, CI and independent review on the same published revision.
 The local comparison uses the pinned merge parent, not the later `26a35317856e`.
 
+## Acceptance checks
+
 AC-1: Check capture, typed unused operands, scope, computed annotations,
 arguments and termination. Tests: `cargo test --locked --test cli beta::`
 and `cargo test --locked --lib pending_applications_charge_shared_spines_before_visiting_arguments`
 
-AC-2: Match Lean on the isolated pair, report blocked tutorials separately
+AC-2: Match Lean on the isolated pair, report tutorial decisions separately
 and verify both substitution steps. Test: `bash scripts/check-beta.sh "$HEAD_BIN" "$ARCHIVE" && bash scripts/check-proof.sh`
 
 AC-3: Require CI (including the combined proofs and pinned Lean replay) and

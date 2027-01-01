@@ -1,6 +1,8 @@
 # Function eta (LEAN-28)
 
-**Not in the release acceptance path.** At `e795b0b76a86`, `check_domain`
+The [release converter](conversion.md) implements this typed rule using the
+scoped checker and its shared substitution. The original model below is
+retained for its tests and bounded proofs. At `e795b0b76a86`, `check_domain`
 declines product domains and `check_prop` declines type applications. The
 `Sort`/`Var` telescope cannot represent `P f` or the type of `f : ∀ x, B x`.
 `kernel::eta` is compiled for tests and Kani only. No second type checker,
@@ -54,18 +56,18 @@ The script exports the three theorems independently. To replay the rejected
 source `BadEta.lean`, it changes the inner application in `etaOuter` from
 `g y` to `g x` under the lambda (argument expression 5 → 6). The final
 argument remains `#0`, so stripping a trailing application alone is unsound.
-The frozen streams are unmodified.
+The frozen streams are unmodified. Shared inference uses typed function eta
+in release conversion for all three.
 
 | Stdin | Lean kernel | Local release |
 | --- | --- | --- |
-| `etaPlain`, `etaDependent`, `etaOuter` | 0 | 2, product requires conversion |
-| `etaCaptured` mutation | 1, type mismatch | 2, product requires conversion |
-| 113, 114 | 0 | 2, application in a type |
-| 115 | 1, type mismatch | 2, constant in scoped product |
+| `etaPlain`, `etaDependent`, `etaOuter` | 0 | 0 |
+| `etaCaptured` mutation | 1, type mismatch | 1, invalid |
+| 113, 114 | 0 | 0 |
+| 115 | 1, type mismatch | 1, invalid |
 
 AC-2: Require the isolated valid, dependent and capture-sensitive conversions,
-the bounded proofs and the differential results above. The declines are
-prerequisite controls, not successful decisions.
+the bounded proofs and the differential results above.
 Test: `cargo test --locked --lib kernel::eta && bash scripts/check-proof.sh && bash scripts/check-eta.sh "$HEAD" "$ARCHIVE"`
 
 AC-3: Before constant support, the eta-only 493-input pair was unchanged:
