@@ -2,14 +2,22 @@
 
 After the [structural checks](inductives.md), `Inductive::check_semantics`
 routes recursive groups with multiple constructors to `check_recursive` in
-`src/export/recursive.rs`. The [one-field structure](structures.md) path is
-unchanged. Both validators return a `CheckedGroup` containing the family,
+`src/export/recursive.rs`. Like the [structure validator](structures.md),
+it returns a `CheckedGroup` containing the family,
 constructors ordered by validated `cidx`, and recursor. `CheckedGroup::publish`
 preflights canonical names before extending the same signature map used by
 theorems and definitions. No provisional signature or rule body is published.
-`Recursor::Direct` makes inference decline elimination before taking arguments.
-The `Recursive.lean` family exports work independently; the full fixture with
-fold definitions still declines.
+The [shared converter](conversion.md) uses the validated rule for a constructor
+major, passing its fields but not repeating its parameters. The full
+`Recursive.lean` fixture, including `tallyFold` and `strandFold`, checks in
+the release binary (`recursive::direct_families_and_renamings`).
+
+For constructor parameters, production checks each domain is a type and
+compares it by conversion with the corresponding family domain under the
+preceding parameters. Generated recursor and rule annotations still require
+the exact schema. `bash scripts/check-conversion.sh` compares all three
+positions with pinned Lean using a let equivalent to `Type u`, and tests
+a mismatched universe.
 
 ## LEAN-52 acceptance
 

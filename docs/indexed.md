@@ -51,18 +51,16 @@ with a distinct `Recursor::Indexed` descriptor. `CheckedGroup::publish`
 preflights all three names before extending the single signature map. A failed
 rule or collision on the last member leaves the preceding environment intact.
 
-For a safe definition with fresh parameters `u,v`, the separate computation
-judgment requires the first four binders above in both type and value, the
-result `M a (c A a)` under the seed binder, and the body
-`R.{v,u} A a M s a (c.{u} A a)`. It looks up the checked recursor descriptor
-and checks each argument, including the supplied index independently of the
-witness. `Eliminator::compute` returns the seed expression. This is not general
-application, reduction on neutral proofs, recursive indices or conversion.
-There is no extension to the 3.1.0 profile.
+The [shared converter](conversion.md) checks applications against the
+dependent telescope, including the index and witness. For a constructor
+major, `R.{v,u} A a M s a (c.{u} A a)` computes to `s` via the checked rule.
+For a neutral proof, K requires the reconstructed constructor to have a type
+convertible to the major's type. Distinct endpoints do not suffice. This
+does not extend the 3.1.0 profile.
 
 ## Evidence and limits
 
-`src/indexed/proof.rs` invokes the production schema with unwind bound 8 on
+`src/indexed/proof.rs` uses unwind bound 8 on
 three fixed acyclic tables. Other than the symbolic operands listed here,
 names, topology, domains and universe parameters are fixed:
 
@@ -73,9 +71,10 @@ names, topology, domains and universe parameters are fixed:
   IDs over `Option<u32>` and the major and result index variables and the
   rule-body variable over all `u32` values. Cover success with and without a
   name collision. This assumes the projection, not the decoder's correctness.
-- `indexed_computation`: given the descriptor, vary the call index and
-  constructor point variables independently. Only the correct pair returns
-  the seed ID.
+- `indexed_computation`: historical model of the specialized call check.
+  Vary the call index and constructor point independently; only the correct
+  pair returns the seed ID. `Eliminator::compute` is Kani-only and does not
+  verify the shared converter.
 
 These are not proofs of decoding, projection, environment mutation, arbitrary
 term graphs, unbounded substitution, Lean consistency or end-to-end soundness.
@@ -100,9 +99,10 @@ reject changing the interned target to `fresh` for `TraceAt` or `u_1` for
 Both also reject a wrong index, forged rule, wrong constructor
 result, wrong constructor carrier or point domain, and unauthorized large
 elimination. Lean accepts beta-equivalent identity applications in either
-constructor domain; leanfish declines both. Lean accepts `SmallAt` from
-`WeakIndexed.lean`, the extra-field `HiddenAt` and a witness at the
-beta-equivalent point `(fun x => x) a`; leanfish declines all three.
+constructor domain; leanfish declines both. Both accept the four computed
+call variants, including a witness at the beta-equivalent point
+`(fun x => x) a`. Lean accepts `SmallAt` from `WeakIndexed.lean` and the
+extra-field `HiddenAt`; leanfish declines both.
 `BadIndexed.lean` also exercises Lean kernel declarations and term diagnostics.
 Only tests invoke Lean.
 

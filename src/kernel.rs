@@ -12,6 +12,8 @@ mod product;
 #[cfg(kani)]
 mod structure;
 
+pub(crate) use product::check_constructor_parameters;
+
 const PREFIX_LIMIT: usize = 1024;
 
 enum PrefixStep {

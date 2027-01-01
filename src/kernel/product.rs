@@ -362,6 +362,35 @@ impl<'a> Checker<'a> {
     }
 }
 
+pub(crate) fn check_constructor_parameters(
+    arena: &Arena,
+    declarations: &Declarations,
+    family: &Signature,
+    mut constructor: ExprId,
+) -> Checked<ExprId> {
+    let mut checker = Checker::new(arena, declarations, &family.params)?;
+    let mut telescope = family.ty;
+    while let Expr::Pi { domain, body } = *arena.get(telescope) {
+        let Expr::Pi {
+            domain: actual,
+            body: rest,
+        } = *arena.get(constructor)
+        else {
+            return Err(Invalid("missing constructor parameter"));
+        };
+        let expected = checker.lower(domain, DEPTH)?;
+        let actual = checker.lower(actual, DEPTH)?;
+        checker.sort_of(actual, DEPTH)?;
+        if !checker.defeq(actual, expected, DEPTH)? {
+            return Err(Invalid("constructor parameter type"));
+        }
+        checker.context.push(expected);
+        telescope = body;
+        constructor = rest;
+    }
+    Ok(constructor)
+}
+
 pub(super) fn check(
     arena: &Arena,
     declaration: &Theorem,

@@ -160,7 +160,7 @@ impl Inductive {
             return Err(Unsupported("group size"));
         };
         if owner.is_rec && self.ctors.len() > 1 {
-            return self.check_recursive(decoder, arena);
+            return self.check_recursive(decoder, arena, declarations);
         }
         let [Object(ctor)] = &*self.ctors else {
             if self.ctors.iter().all(|Object(ctor)| ctor.num_fields == 0) {

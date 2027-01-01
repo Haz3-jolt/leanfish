@@ -72,7 +72,7 @@ pub(super) fn check(
         return Err(Invalid("singleton elimination mode"));
     }
     let mut schema = Family::new(&family, recursor.name, Vec::new());
-    schema.add_constructor(arena, &constructor)?;
+    schema.add_constructor(arena, constructor.name, constructor.ty)?;
     schema.check_eliminator(decoder, arena, rec, &recursor, owner.has_large_elim)?;
     Ok(CheckedGroup::new(family, [constructor], recursor))
 }

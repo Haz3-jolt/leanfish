@@ -105,10 +105,13 @@ construction, the entire level solver or end-to-end soundness.
 Run `cargo build --release --locked` before the differential scripts. Use
 Lean `4b0b4e960f459d46bcc702df65fcda065cba602f` (4.38.0-rc1), with its
 `bin` directory on `PATH`. `check-conversion.sh` exports each source case
-independently. The composed case combines let, polymorphic delta, recursor
-computation and projection. The script requires matching exits on thirteen valid
-and eleven invalid inputs, including matching diagnostic categories. Neutral
-majors and partial constructors and recursors have disabled-eta controls.
+independently and uses `jq` to mutate the recursive group. The composed
+case combines let, polymorphic delta, recursor
+computation and projection. The script requires matching exits on fifteen valid
+and fourteen invalid inputs, including matching diagnostic categories. The
+direct-recursion controls distinguish convertible constructor domains from
+exact generated recursor and rule annotations. Neutral majors and partial
+constructors and recursors have disabled-eta controls.
 The pair and singleton tests also change the selected field or minor. The
 indexed suite now requires acceptance of the four computed call variants;
 constructor-domain conversion, weak elimination and the incomplete indexed

@@ -1,6 +1,8 @@
 use super::structure::CheckedGroup;
 use super::{Arena, Decoder, Expr, ExprId, Inductive, Level, LevelId, NameId, Object};
 use crate::CheckError::{self, Invalid, Unsupported};
+use crate::Declarations;
+use crate::kernel::check_constructor_parameters;
 use crate::term::{Recursor, Signature};
 use std::io::BufRead;
 
@@ -100,18 +102,9 @@ impl Family {
     pub(super) fn add_constructor(
         &mut self,
         arena: &Arena,
-        ctor: &Signature,
+        name: NameId,
+        mut root: ExprId,
     ) -> Result<(), CheckError> {
-        let mut root = ctor.ty;
-        for parameter in &self.parameters {
-            let Expr::Pi { domain, body } = *arena.get(root) else {
-                return Err(Invalid("missing constructor parameter"));
-            };
-            if !parameter.matches(arena, domain, 0) {
-                return Err(Invalid("constructor parameter type"));
-            }
-            root = body;
-        }
         let head = |id| match *arena.get(id) {
             Expr::BVar(index) => Head::Variable(index),
             Expr::Const { name, ref levels }
@@ -142,10 +135,7 @@ impl Family {
         if classify(root, self.parameters.len(), fields.len(), head) != Some(Field::Recursive) {
             return Err(Invalid("constructor result"));
         }
-        self.constructors.push(Constructor {
-            name: ctor.name,
-            fields,
-        });
+        self.constructors.push(Constructor { name, fields });
         Ok(())
     }
 }
@@ -155,6 +145,7 @@ impl Inductive {
         mut self,
         decoder: &Decoder<impl BufRead>,
         arena: &Arena,
+        declarations: &Declarations,
     ) -> Result<CheckedGroup, CheckError> {
         let ([Object(owner)], [Object(rec)]) = (&*self.types, &*self.recs) else {
             return Err(Unsupported("inductive semantics"));
@@ -191,7 +182,8 @@ impl Inductive {
                 return Err(Unsupported("unsafe constructor"));
             }
             let member = ctor.decl.signature(decoder, arena)?;
-            schema.add_constructor(arena, &member)?;
+            let fields = check_constructor_parameters(arena, declarations, &family, member.ty)?;
+            schema.add_constructor(arena, member.name, fields)?;
             constructors.push(member);
         }
         if !schema

@@ -8,6 +8,7 @@ trap 'rm -rf "$out"' EXIT
 export LEAN_PATH=$out
 lean -R tests/fixtures -o "$out/Conversion.olean" tests/fixtures/Conversion.lean
 lean -R tests/fixtures -o "$out/Eta.olean" tests/fixtures/Eta.lean
+lean -R tests/fixtures -o "$out/Recursive.olean" tests/fixtures/Recursive.lean
 
 compare() {
     local input=$out/$1.ndjson expected=$2 reference=0 status=0
@@ -18,10 +19,31 @@ compare() {
     if [[ $expected == 0 ]]; then
         [[ ! -s $out/stderr ]]
     else
-        grep -Eq 'declaration type mismatch|application type mismatch' "$out/lean.log"
+        grep -Eq "${3:-declaration type mismatch|application type mismatch}" "$out/lean.log"
         grep -q '^invalid:' "$out/stderr"
     fi
 }
+
+leanexport Recursive -- Strand > "$out/Strand.ndjson"
+compare Strand 0
+wrap_domain() {
+    jq -sc --argjson path "$2" --argjson body "$3" '
+        .[-1] as $group | ($group.inductive | getpath($path)) as $id |
+        .[:-1][], {il:4,succ:2}, {ie:56,sort:4},
+        {ie:57,letE:{name:3,type:56,value:0,body:$body,nondep:false}},
+        (.[] | select(.ie == $id) | .ie = 58 |
+            if .lam then .lam.type = 57 else .forallE.type = 57 end),
+        ($group | .inductive |= setpath($path; 58))
+    ' "$out/Strand.ndjson" > "$out/$1.ndjson"
+}
+wrap_domain ctorLet '["ctors",1,"type"]' 3
+wrap_domain wrongCtorLevel '["ctors",1,"type"]' 56
+wrap_domain recLet '["recs",0,"type"]' 3
+wrap_domain ruleLet '["recs",0,"rules",0,"rhs"]' 3
+compare ctorLet 0
+compare wrongCtorLevel 1 'application type mismatch'
+compare recLet 1 'Invalid recursor Strand.rec'
+compare ruleLet 1 'Invalid recursor Strand.rec'
 
 for name in composed repack proofs dataControl recursiveReduction neutralK neutralEta; do
     leanexport Conversion -- "$name" > "$out/$name.ndjson"

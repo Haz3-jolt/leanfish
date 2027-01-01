@@ -425,16 +425,20 @@ impl Line {
         }
 
         fn index(input: &mut &str) -> Option<u32> {
-            let mut value = 0u32;
-            for (offset, byte) in input.bytes().enumerate() {
+            let bytes = input.as_bytes();
+            if bytes.first() == Some(&b'0') && bytes.get(1).is_some_and(u8::is_ascii_digit) {
+                return None;
+            }
+            let mut value = 0u64;
+            for (offset, byte) in input.bytes().take(11).enumerate() {
                 if !byte.is_ascii_digit() {
+                    if offset == 0 {
+                        return None;
+                    }
                     *input = &input[offset..];
-                    return (offset != 0).then_some(value);
+                    return u32::try_from(value).ok();
                 }
-                if offset != 0 && value == 0 {
-                    return None;
-                }
-                value = value.checked_mul(10)?.checked_add(u32::from(byte - b'0'))?;
+                value = value * 10 + u64::from(byte - b'0');
             }
             None
         }
@@ -977,7 +981,9 @@ mod binder_tests {
                     "-1",
                     "1.0",
                     "1e0",
+                    "4294967295x",
                     "4294967296",
+                    "10000000000",
                     "18446744073709551616",
                 ] {
                     reject(&line.replace(digit, bad));
