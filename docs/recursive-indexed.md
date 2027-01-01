@@ -55,7 +55,7 @@ byte-for-byte with `recursive-indexed.ndjson` and `recursive-indexed-dependent.n
 with one altered application or change `Carry α β y` to `Carry α α y` for
 `y : β`, preserving backward edges, arity and the original recursor. Each
 case goes unchanged to `leanchecker --from-export /dev/stdin`,
-the isolated probe and release `leanfish`. With `b24bf52a696d` integrated, release
+the isolated probe and release `leanfish`. With `8de7d1f07ad4` integrated, release
 declines `Shift` and its four mutations on `structure shape`, 095–097 on
 `structure formation or field`, and `Carry`, `dependent-index` and `Stride`
 on `inductive semantics` (exit 2).
@@ -107,8 +107,8 @@ After `check_structure`, LEAN-15's `Inductive::check_semantics` in
 to LEAN-52's `check_recursive` in `src/export/recursive.rs`. Its nonzero-index
 guard stops `Carry` (two indices) and `Stride` (one) before constructor checks.
 The single-constructor `Shift` has one parameter, so it bypasses the
-two-parameter indexed rule and fails the nonindexed, one-field structure
-check. For 095–097, the prefix trace from
+two-parameter indexed rule and its nonzero index count rules out the general
+structure path. For 095–097, the prefix trace from
 `bash scripts/check-structures.sh --frontier INPUT BINARY` shows the recursive
 `N` accepted at record 59 and the parameterless, zero-field `True` accepted
 at record 74. `ProjDataIndex` blocks at record 102, before any projection.
@@ -180,7 +180,8 @@ python3 scripts/check-arena.py "$archive" "$BASE" "$HEAD"
 
 `test-kani-setup.sh` checks concurrent setup and proof runs with simulated
 tools, then runs the real combined proof suite. Each simulated run must
-include at least 40 distinct invocations, including `export::inductive::motive_universes`,
+include at least 43 distinct invocations, including `export::inductive::motive_universes`,
+`export::structure::proofs::structure_formation`, `export::structure::proofs::structure_rule`,
 `export::structure::singleton::singleton_elimination`, `export::projection::parameter_selection_and_lift`,
 `export::projection::two_field_projection`, `uniform_prefix_at_depth` and
 `no_family_in_indices` alongside the existing gates. `OLD_BIN` and `NEW_BIN`
