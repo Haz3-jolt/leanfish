@@ -196,7 +196,7 @@ impl Store {
         levels: &[LevelId],
         instance: usize,
     ) -> Checked<Node> {
-        self.remaining = self.remaining.checked_sub(levels.len()).ok_or(LIMIT)?;
+        scope.charge_arguments(levels)?;
         let declaration = declarations.get(&name);
         if let Some(decl) = declaration
             && let Some(body) = decl.body
@@ -433,11 +433,18 @@ impl<'a> Checker<'a> {
 
     fn product(&mut self, mut expr: ExprId, fuel: usize) -> Checked<(Id, Id)> {
         let mut binders = Vec::new();
+        let mut sorts = HashMap::new();
         while let Expr::Pi { domain, body } = *self.arena.get(expr) {
             if !binders.is_empty() {
                 self.store.visit()?;
             }
-            let (domain, ty) = self.infer(domain, fuel)?;
+            let (domain, ty) = match *self.arena.get(domain) {
+                Expr::Sort(level) => match sorts.entry(self.scope.sort(level)?) {
+                    Entry::Occupied(entry) => *entry.get(),
+                    Entry::Vacant(entry) => *entry.insert(self.infer(domain, fuel)?),
+                },
+                _ => self.infer(domain, fuel)?,
+            };
             let level = self.store.nodes[ty].universe()?;
             self.context.push(domain);
             binders.push((domain, level));

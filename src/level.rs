@@ -154,6 +154,11 @@ impl<'a> Scope<'a> {
         Ok(substitution)
     }
 
+    pub(crate) fn charge_arguments(&mut self, levels: &[LevelId]) -> Result<(), CheckError> {
+        self.budget = self.budget.checked_sub(levels.len()).ok_or(LIMIT)?;
+        Ok(())
+    }
+
     pub fn with_arguments<T>(
         &mut self,
         params: &[NameId],

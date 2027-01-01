@@ -148,6 +148,9 @@ fn deep_shared_levels_and_limits() {
     let mut limited = Scope::new(&levels, &[]).unwrap();
     limited.budget = 3;
     assert_eq!(limited.sort(LevelId(2)), Err(LIMIT));
+    limited.budget = 128;
+    limited.charge_arguments(&[LevelId::ZERO; 128]).unwrap();
+    assert_eq!(limited.charge_arguments(&[LevelId::ZERO]), Err(LIMIT));
     let params: Vec<_> = (1..=129).map(NameId).collect();
     assert!(Scope::new(&levels, &params[..128]).is_ok());
     assert!(matches!(Scope::new(&levels, &params), Err(Unsupported(_))));

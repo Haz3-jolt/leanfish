@@ -124,13 +124,16 @@ minor domains (including both operands). Both checkers reject a substituted
 last rule, a misplaced minor, a wrong final rule body and a fresh final
 minor with the wrong constructor. `large_enumeration_rollback` checks that
 none of these forged groups publishes any declaration. `Certificate`
-exercises a checked constant alias for Prop. `large_structure_rollback`
-checks a forged last rule argument at 15,000 parameters and at 800 fields
-of a 128-universe alias. `Repeated` shares level IDs; `FreshLevels` encodes
-`max(0, 0)` separately for each field and tests a change to the final
-universe argument of field 800. Neither forged rules, changed instances
-nor a mistyped dependent index in `DepIndex` may publish a group or alter
-prior declarations.
+exercises a checked constant alias for Prop. The pinned differential checks
+a forged last rule argument at 15,000 parameters and at 800 fields of a
+128-universe alias. Additional release-only cases
+extend the telescope to 50,000 parameters with shared and fresh sort records.
+`Repeated` shares level IDs; `FreshLevels` encodes `max(0, 0)` separately
+for each field; `DistinctLevels` varies unused arguments. Both 800-instance
+cases also change the relevant universe argument of field 800. `DistinctLevels`
+also tests an unbound or missing unused argument. `large_structure_rollback`
+checks that none of these forgeries or the mistyped dependent index in
+`DepIndex` publishes a group or alters prior declarations.
 
 `bash scripts/check-indexed.sh` compares `TraceAt` constructor domains
 using a checked alias, `Sort (max u u)`, an unequal successor and a loose

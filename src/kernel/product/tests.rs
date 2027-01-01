@@ -3,6 +3,46 @@ use crate::level::LevelId;
 use crate::term::NameId;
 
 #[test]
+fn equivalent_sorts_share_only_the_domain_visit() {
+    let mut arena = Arena::default();
+    let zero = LevelId::ZERO;
+    let alias = arena
+        .levels
+        .push(1, crate::level::Level::Max(zero, zero))
+        .unwrap();
+    let prop = arena.push(0, Expr::Sort(zero)).unwrap();
+    let other = arena.push(1, Expr::Sort(alias)).unwrap();
+    let mut body = prop;
+    for (index, domain) in [(2, prop), (3, other)] {
+        body = arena.push(index, Expr::Pi { domain, body }).unwrap();
+    }
+    let declarations = Declarations::new();
+    let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
+    checker.store.remaining = 3;
+    assert_eq!(checker.ensure_sort(body), Err(LIMIT));
+    checker.store.remaining = 4;
+    checker.ensure_sort(body).unwrap();
+    assert_eq!(checker.store.remaining, 0);
+}
+
+#[test]
+fn repeated_domains_still_check_each_binder_in_context() {
+    let mut arena = Arena::default();
+    let prop = arena.push(0, Expr::Sort(LevelId::ZERO)).unwrap();
+    let variable = arena.push(1, Expr::BVar(0)).unwrap();
+    let mut body = prop;
+    for (index, domain) in [variable, variable, prop, prop].into_iter().enumerate() {
+        body = arena
+            .push(index as u32 + 2, Expr::Pi { domain, body })
+            .unwrap();
+    }
+    let declarations = Declarations::new();
+    let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
+    assert_eq!(checker.ensure_sort(body), Err(Invalid("expected a type")));
+    assert!(checker.context.is_empty());
+}
+
+#[test]
 fn unresolved_definitions_require_conversion() {
     let alias = Node::Definition(1, 0);
     let rigid = Node::Const(2, 0);

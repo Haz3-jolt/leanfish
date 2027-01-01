@@ -8,21 +8,24 @@ directory = Path(sys.argv[1])
 binary = sys.argv[2]
 
 
-def check(path, valid=True, lean_error=b"Invalid recursor", rust_error=b"inductive eliminator or rule"):
-    reference = subprocess.run(["leanchecker", "--from-export", path], capture_output=True)
+def check_release(path, valid=True, rust_error=b"inductive eliminator or rule"):
     with path.open("rb") as stream:
         actual = subprocess.run([binary], stdin=stream, capture_output=True, env={}, timeout=30)
-    status = int(not valid)
-    if reference.returncode != status or (
-        not valid and lean_error not in reference.stdout + reference.stderr
-    ):
-        raise SystemExit(f"{path}: unexpected Lean result {reference}")
     diagnostic = b"" if valid else b"invalid: " + rust_error + b"\n"
-    if (actual.returncode, actual.stdout, actual.stderr) != (status, b"", diagnostic):
+    if (actual.returncode, actual.stdout, actual.stderr) != (int(not valid), b"", diagnostic):
         raise SystemExit(f"{path}: unexpected release result {actual}")
 
 
-def large_structure(name, parameters, fields, fresh=False):
+def check(path, valid=True, lean_error=b"Invalid recursor", rust_error=b"inductive eliminator or rule"):
+    reference = subprocess.run(["leanchecker", "--from-export", path], capture_output=True)
+    if reference.returncode != int(not valid) or (
+        not valid and lean_error not in reference.stdout + reference.stderr
+    ):
+        raise SystemExit(f"{path}: unexpected Lean result {reference}")
+    check_release(path, valid, rust_error)
+
+
+def large_structure(name, parameters, fields, fresh=False, distinct=False, verify=check):
     records = list(map(json.loads, (directory / "NBox.ndjson").read_text().splitlines()))
     group = records.pop()["inductive"]
     records[1]["str"]["str"] = name
@@ -46,7 +49,7 @@ def large_structure(name, parameters, fields, fresh=False):
 
     type_sort, family_head, motive_sort, constructor_head = 0, 3, 9, 11
     variables = [add(bvar=index) for index in range(parameters + fields + 2)]
-    params = [type_sort] * parameters
+    params = [add(sort=1) if fresh else type_sort for _ in range(parameters)]
     if not parameters:
         levels = list(range(11, 139))
         for index in [10, *levels]:
@@ -55,12 +58,16 @@ def large_structure(name, parameters, fields, fresh=False):
         records.append({"def": dict(all=[10], levelParams=levels, name=10, type=add(sort=4),
                                     value=add(sort=3), safety="safe", hints="opaque")})
         aliases = []
-        for index in range(fields if fresh else 2):
-            level = 0
+        for index in range(fields if fresh or distinct else 2):
+            arguments = [0] * len(levels)
             if fresh:
                 level = 5 + index
                 records.append(dict(il=level, max=[0, 0]))
-            aliases.append(add(const=dict(name=10, us=[level] * len(levels))))
+                arguments = [level] * len(levels)
+            if distinct:
+                for bit in range(index.bit_length()):
+                    arguments[bit] = (index >> bit) & 1
+            aliases.append(add(const=dict(name=10, us=arguments)))
 
     def domains(shift):
         if parameters:
@@ -89,19 +96,29 @@ def large_structure(name, parameters, fields, fresh=False):
             print(json.dumps({"inductive": group}), file=output)
         return path
 
-    check(write("valid"))
+    verify(write("valid"))
     expressions[body]["app"]["arg"] = variables[1]
-    check(write("forged"), False)
+    verify(write("forged"), False)
     if not parameters:
         expressions[body]["app"]["arg"] = variables[0]
-        expressions[aliases[-1]]["const"]["us"][-1] = 1
+        arguments = expressions[aliases[-1]]["const"]["us"]
+        arguments[-1] = 1
         error = f"universe level of type_of(arg #{len(aliases)})".encode()
         check(write("level"), False, error, b"constructor field universe")
+        if distinct:
+            arguments[-1] = 0
+            arguments[0] = 3
+            check(write("scope"), False, b"undefined universe level parameter", b"unbound universe parameter")
+            arguments.pop(0)
+            check(write("arity"), False, b"incorrect number of universe levels", b"universe arity mismatch")
 
 
 large_structure("Wide15000", 15000, 1)
+large_structure("Wide50000", 50000, 1, verify=check_release)
+large_structure("Fresh50000", 50000, 1, fresh=True, verify=check_release)
 large_structure("Repeated", 0, 800)
 large_structure("FreshLevels", 0, 800, fresh=True)
+large_structure("DistinctLevels", 0, 800, distinct=True)
 
 
 def duplicate(family, target, valid=True):
