@@ -17,6 +17,8 @@ mod recursive;
 mod structure;
 mod v31;
 
+pub(crate) use structure::CheckedNat;
+
 #[cfg(kani)]
 pub(crate) use inductive::motive_target;
 
@@ -346,7 +348,8 @@ enum Field {
     LetE(Object<Let>),
     Proj(Object<Projection>),
     Mdata(Object<MetadataExpr>),
-    #[serde(rename = "natVal", alias = "strVal", alias = "byteArrayVal")]
+    NatVal(String),
+    #[serde(rename = "strVal", alias = "byteArrayVal")]
     Literal(serde_json::Value),
     Def(Object<Definition>),
     Opaque(Object<Opaque>),
@@ -364,6 +367,7 @@ enum Line {
     Lam { ie: u32, lam: Object<Binder> },
     App { ie: u32, app: Object<App> },
     Const { ie: u32, constant: Object<Constant> },
+    NatVal { ie: u32, digits: String },
     Theorem { thm: Object<Thm> },
     Axiom { axiom: Object<Axiom> },
     Succ { il: u32, succ: u32 },
@@ -501,6 +505,7 @@ impl Line {
             (Field::Ie(ie), Field::Lam(lam)) => Self::Lam { ie, lam },
             (Field::Ie(ie), Field::App(app)) => Self::App { ie, app },
             (Field::Ie(ie), Field::Const(constant)) => Self::Const { ie, constant },
+            (Field::Ie(ie), Field::NatVal(digits)) => Self::NatVal { ie, digits },
             (Field::Il(il), Field::Succ(succ)) => Self::Succ { il, succ },
             (Field::Il(il), Field::Max(max)) => Self::Max { il, max },
             (Field::Il(il), Field::Imax(imax)) => Self::Imax { il, imax },
@@ -549,6 +554,7 @@ pub struct Decoder<R> {
     version: Option<Version>,
     names: Vec<NameId>,
     canonical: HashMap<(NameId, Component), NameId>,
+    naturals: HashMap<Box<[u8]>, u32>,
 }
 
 impl<R: BufRead> Decoder<R> {
@@ -575,6 +581,7 @@ impl<R: BufRead> Decoder<R> {
             version: None,
             names: vec![NameId(0)],
             canonical: HashMap::new(),
+            naturals: HashMap::new(),
         }
     }
 
@@ -758,6 +765,13 @@ impl<R: BufRead> Decoder<R> {
                 Record::Expr(arena.push(ie, Expr::Sort(level))?)
             }
             Line::BVar { ie, bvar } => Record::Expr(arena.push(ie, Expr::BVar(bvar as usize))?),
+            Line::NatVal { ie, digits } => {
+                arena.check_next(ie)?;
+                let value = crate::natural::decode(digits.as_bytes(), arena.nat.as_ref(), |key| {
+                    *self.naturals.entry(key.into()).or_insert(ie)
+                })?;
+                Record::Expr(arena.push(ie, value)?)
+            }
             Line::Pi {
                 ie,
                 forall_e: Object(binder),

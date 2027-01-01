@@ -167,7 +167,7 @@ impl<'a> Terms<'a> {
                     }
                     stack.push(receiver);
                 }
-                Expr::Const { .. } | Expr::BVar(_) | Expr::Sort(_) => (),
+                Expr::Nat(_) | Expr::Const { .. } | Expr::BVar(_) | Expr::Sort(_) => (),
             }
         }
         Ok(false)
@@ -306,6 +306,7 @@ impl<'a> Terms<'a> {
                     self.pending_copies.borrow_mut().push(target);
                     stack.push((*receiver, *other, locals));
                 }
+                (Expr::Nat(left), Expr::Nat(right)) => require(left == right)?,
                 (Expr::Sort(level), Expr::Sort(other)) => self.same_level(*level, *other)?,
                 (
                     Expr::Const { name, levels },

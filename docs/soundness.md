@@ -8,7 +8,9 @@ the [definition lemmas](definitions.md), [scoped product steps](products.md),
 the [inductive telescope, binder and eligibility lemmas](inductives.md), selected [structure](structures.md)
 and [enumeration rules](enumerations.md), [singleton elimination](singletons.md)
 and [bounded indexed schema checks](indexed.md)
-are machine-checked.
+are machine-checked. For [natural literals](naturals.md), the proofs check
+family recognition on a four-signature model, decimal decoding through four
+bytes and preservation of a closed leaf when mapping binder children.
 Separate bounded proofs cover [recursive fields and operands](recursive.md)
 and [function eta](eta.md). Earlier shape-specific harnesses are not proofs
 of the shared inductive validator.
@@ -354,7 +356,8 @@ The twelve [shared inference harnesses](products.md) also check let and projecti
 cutoffs, conversion-dependent application, projection selection, unaffected
 edits and root rewrite keys. The last two check local decisions, not the
 hash table or the semantics of the complete rewrite traversal.
-The four [conversion harnesses](conversion.md) have twelve covers.
+The four [conversion harnesses](conversion.md) have twelve covers, with
+two more in the [natural successor comparison](naturals.md) harness.
 The seven [structure harnesses](structures.md) have seventeen covers.
 The four [enumeration harnesses](enumerations.md) have eleven covers.
 The two eta harnesses have seven covers and the two recursive-field
@@ -467,7 +470,8 @@ Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
 mutual definitions, axioms, unsafe or partial definitions, opaque declarations,
 quotients, inductives outside the [supported schemas](inductives.md), unchecked
-lets and projections, literals and expression metadata. Shared conversion
+lets and projections, unauthenticated natural literals, positive literal
+recursion, other literal kinds and expression metadata. Shared conversion
 does not replace exact checks on generated recursor and rule annotations.
 Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the

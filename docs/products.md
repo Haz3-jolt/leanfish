@@ -37,6 +37,9 @@ level normalization, erasure of binder names and info, and checked
 simplifications such as sort identity application. Infer each use of an open
 expression in its own context. Within a product telescope, reuse successful
 domain judgments only when the checked term needs no enclosing binders.
+A [positive natural literal](naturals.md) is a closed leaf. Its type is the
+checked family constant with no universe arguments. Moving the literal under
+a binder preserves its value and type.
 Disable general domain reuse inside lets, where lookup can replace an open
 variable by a closed value.
 Key an application by both immediate operands. For a domain or operand,
@@ -360,20 +363,29 @@ AC-1: Charge hits and skips, keep depth and work guards, and isolate edits
 by operand and cutoff. Test: `cargo test --locked kernel::product::tests` and `bash scripts/check-proof.sh`
 
 AC-2: `repeated_substitution_rechecks_the_argument_in_context` takes 10
-visits both times on `33c54438`, versus 10 cold and 6 warm here. Changing
+visits both times on `61faa1a5`, versus 10 cold and 6 warm here. Changing
 the argument's binding or dropping the function must still fail. The CLI
 also checks wrong and unbound arguments under a repeated closed codomain.
 Test: `cargo test --locked repeated_`
 
-Local locked release comparison against `33c54438` on all 493 cb9adefe
-cases: unchanged, including decline reasons (166 accepted, 115 invalid,
-29 malformed, 183 unsupported). This is not a full Mathlib result.
+Local locked release comparison against `61faa1a5` on all 493 cb9adefe
+cases: unchanged, including decline reasons (172 accepted, 128 invalid,
+29 malformed, 164 unsupported). This is not a full Mathlib result.
+In separate scratch builds, log `VISITS - checker.store.remaining` after
+`checker.checked` in `product::check`, including failures. Feeding the same
+sorted paths to `structures::frozen_progress` gives 5,105 calls on each
+side, with 5,652,752 → 5,194,466 visits. Of these calls, 1,324 cost less
+and none cost more. Only four of the 20 scoped product limit declines
+exhaust the work budget. The most frequent first stop is recursion on a
+positive literal (56 definitions and 23 theorems).
+
+### Earlier prefix measurements (`33c54438` → `98eb1afa`)
 
 For each prefix of the same VM export (6,678, 8,332 and 11,086 records),
 feed its path to `cargo test --release --locked --lib structures::frozen_progress -- --ignored --exact --nocapture`.
 Unassisted `a990e938` stops at record 352 (`natVal`, unsupported expression)
 in both runs, with 25 verified and 511 visits across five product checks.
-The pinned base and this merge also stop there with 25 verified.
+Both `33c54438` and `98eb1afa` also stop there with 25 verified.
 
 To measure later declarations in isolation, run the product and level code
 from `a990e938` or the pinned pair before each trial product check on the
