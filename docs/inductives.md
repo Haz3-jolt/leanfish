@@ -23,8 +23,8 @@ nonanonymous; the types and constructors agree on their ordered list and
 parameter count. A recursor may prepend a fresh universe parameter. Leading
 `forallE` counts must match parameters plus indices (types), parameters plus
 fields (constructors), or parameters, motives, minor premises, indices and
-the major premise (recursors). A short prefix ending in an application or constant can
-require reduction; decline rather than rule that out.
+the major premise (recursors). A short prefix ending in an application, constant,
+let or projection can require reduction; decline rather than rule that out.
 
 Each listed constructor consumes one declaration with the specified owner
 and local `cidx`; none may remain. Match `T.rec` by name, not array position.
@@ -98,10 +98,9 @@ shape before enforcing the ordinary recursor correspondence.
    definition does not authorize stripping.
 6. Preflight all names before extending the shared map. Family and recursor
    signatures carry matching `InductiveInfo`, including constructor names,
-   field counts and checked RHS IDs. The existing enumeration, structure and
-   indexed computation adapters are selected only **after** all checks.
-   Closed singletons have checked metadata but no execution adapter.
-   Other signatures do not grant recursive execution or projection reduction.
+   field counts and checked RHS IDs. [Shared conversion](conversion.md)
+   uses these IDs for computation after checking the applied telescope.
+   Neither the legacy adapter nor the family signature alone licenses iota.
 
 Nested auxiliaries (including the isolated LEAN-41/44 work), noncanonical
 telescopes requiring conversion, and excess work are not generalized here.
@@ -120,15 +119,20 @@ Each recursor caches successful fallback comparisons by prefix position
 and expression ID. Reuse never crosses positions or recursors.
 Other generated domains are compared after
 relocation, including the structure of sort levels and constant universe
-arguments, not their table IDs. Matching is syntactic, not a
+arguments, not their table IDs. For lets, only the body adds a local binder.
+A projection copy must retain the owner and field and relocate its receiver.
+Distinct let or projection IDs take the full comparison path, even in a shallow
+prefix. Only successful reconstruction of all eliminators discharges the
+matched target IDs. Matching is syntactic, not a
 complete decision procedure for conversion. The checker does not certify
 arbitrary equivalent exports or check Lean's consistency.
 
 `Combined.lean` includes a two-field `Duo`, a dependent bundle over a list,
 indexed higher-order `Route`, mutually recursive `Stem`/`Twigs` and mutually
 indexed `Walk`/`Passage` with different index counts. The projection theorem
-`selection` is a separate integration fixture: on this base projection syntax
-still declines. The declaration-only differential does not claim that theorem.
+`selection` is a separate integration fixture: `choose` type-checks, but its
+projection equation still requires conversion. The declaration-only
+differential does not claim that theorem.
 
 `scripts/check-structures.sh` also runs `check-inductive-boundaries.py` on
 pinned exports. It checks duplicated `Mixer` and `Parcel` records, changed
@@ -242,7 +246,8 @@ done
 `bash scripts/check-indexed.sh` compares `TraceAt` constructor domains
 using a checked alias, `Sort (max u u)`, an unequal successor and a loose
 variable. The equivalent level is rejected in generated recursor and rule
-annotations. An alias of the alias still requires unsupported conversion.
+annotations. Both an alias chain and beta-equivalent constructor parameter
+domains pass through shared conversion.
 
 Kani checks `motive_universes` for two family levels and three possible fresh
 names, `schema::binder_relocation` for up to four source slots, eight local
@@ -254,7 +259,9 @@ conditions for each of the three sort classes. `prefix_application` checks
 the shallow comparison on two separately encoded variable/constant
 applications with arbitrary indices and names and an optional spurious
 universe argument on the second constant, as well as two separately encoded
-`Sort 0` leaves and a sort/variable mismatch. The two-field [structure
+`Sort 0` leaves and a sort/variable mismatch. It also checks that a shared
+let matches but distinct copies require traversal both as domains and as
+application arguments. The two-field [structure
 harnesses](structures.md) exercise production telescope splitting, scoped
 lookup, field universe admission, slot relocation, minor selection and
 rule application on bounded inputs. These proofs

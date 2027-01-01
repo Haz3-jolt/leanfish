@@ -1,9 +1,8 @@
-use super::{Frame, infer_variable, type_universe};
-use crate::CheckError::{self, Invalid, Unsupported};
 use crate::Declarations;
-use crate::context::BinderType;
-use crate::level::{Level, LevelId, Scope};
-use crate::term::{Arena, EnumerationRecursor, Expr, ExprId, Recursor, Theorem};
+use crate::level::Level;
+#[cfg(kani)]
+use crate::level::LevelId;
+use crate::term::{Arena, Expr, ExprId, Recursor, Theorem};
 
 fn forwarded_head(arena: &Arena, mut ty: ExprId, mut value: ExprId) -> Option<ExprId> {
     let mut depth = 0;
@@ -53,12 +52,14 @@ pub(super) fn forwards(arena: &Arena, decl: &Theorem, declarations: &Declaration
         })
 }
 
+#[cfg(kani)]
 fn arguments<Arg>(stack: &[Arg], count: usize) -> Option<(&Arg, &[Arg], &Arg)> {
     let (motive, rest) = stack.split_last()?;
     let (outer, reversed) = rest.split_at_checked(rest.len().checked_sub(count)?)?;
     Some((motive, reversed, outer.last()?))
 }
 
+#[cfg(kani)]
 fn branch<'a, Arg, Name: Eq>(
     constructors: &[Name],
     reversed: &'a [Arg],
@@ -66,75 +67,6 @@ fn branch<'a, Arg, Name: Eq>(
 ) -> Option<&'a Arg> {
     let tag = constructors.iter().position(|name| name == major)?;
     reversed.iter().rev().nth(tag)
-}
-
-const PARTIAL: CheckError = Unsupported("partial enumeration recursor");
-
-pub(super) fn reduce(
-    arena: &Arena,
-    context: &[BinderType],
-    scope: &mut Scope,
-    recursor: &EnumerationRecursor,
-    levels: &[LevelId],
-    pending: &mut Vec<Frame>,
-) -> Result<ExprId, CheckError> {
-    let argument = |frame: &Frame| match frame {
-        Frame::Function(id) => Ok(*id),
-        _ => Err(PARTIAL),
-    };
-    let count = recursor.constructors.len();
-    let (motive, minors, major) = arguments(pending, count).ok_or(PARTIAL)?;
-    if !minors
-        .iter()
-        .all(|frame| matches!(frame, Frame::Function(_)))
-    {
-        return Err(PARTIAL);
-    }
-    let motive = argument(motive)?;
-    let major = argument(major)?;
-    let [target] = levels else {
-        return Err(Unsupported("small enumeration elimination"));
-    };
-    let Expr::Const { name, levels } = arena.get(major) else {
-        return Err(Unsupported("neutral or computed enumeration major"));
-    };
-    let selected = branch(&recursor.constructors, minors, name)
-        .ok_or(Unsupported("not an enumeration constructor"))?;
-    if !levels.is_empty() {
-        return Err(Invalid("enumeration constructor universe arity"));
-    }
-    let Expr::Lam { domain, body } = *arena.get(motive) else {
-        return Err(Unsupported("enumeration motive"));
-    };
-    if !matches!(arena.get(domain), Expr::Const { name, levels } if *name == recursor.family && levels.is_empty())
-    {
-        return Err(Unsupported("enumeration motive domain"));
-    }
-    let (expected, universe) = match *arena.get(body) {
-        Expr::Sort(level) => (
-            BinderType::Sort(scope.sort(level)?),
-            scope.sort_type(level)?,
-        ),
-        Expr::BVar(index) if index > 0 => {
-            let outer = index - 1;
-            (BinderType::Var(outer), type_universe(context, outer)?)
-        }
-        _ => return Err(Unsupported("dependent or computed enumeration motive")),
-    };
-    if universe != scope.sort(*target)? {
-        return Err(Invalid("enumeration elimination universe"));
-    }
-    for minor in minors {
-        let Expr::BVar(index) = *arena.get(argument(minor)?) else {
-            return Err(Unsupported("computed enumeration minor"));
-        };
-        if infer_variable(context, index)? != expected {
-            return Err(Invalid("enumeration minor type"));
-        }
-    }
-    let result = argument(selected)?;
-    pending.truncate(pending.len() - count - 2);
-    Ok(result)
 }
 
 #[cfg(kani)]

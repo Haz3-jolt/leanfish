@@ -3,6 +3,92 @@ use crate::level::LevelId;
 use crate::term::NameId;
 
 #[test]
+fn fused_lowering_and_inference_cost_one_visit() {
+    let mut arena = Arena::default();
+    let prop = arena.push(0, Expr::Sort(LevelId::ZERO)).unwrap();
+    let declarations = Declarations::new();
+    let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
+    checker.store.remaining = 2;
+    let (term, _) = checker.infer(prop, DEPTH).unwrap();
+    assert_eq!(checker.store.remaining, 1);
+    assert_eq!(checker.infer(prop, DEPTH).unwrap().0, term);
+    assert_eq!(checker.infer(prop, DEPTH), Err(LIMIT));
+    assert_eq!(
+        checker.store.lower(&mut checker.scope, prop, DEPTH, None),
+        Err(LIMIT)
+    );
+}
+
+#[test]
+fn wide_product_rechecks_open_domains_and_restores_the_prefix() {
+    let mut arena = Arena::default();
+    let prop = arena.push(0, Expr::Sort(LevelId::ZERO)).unwrap();
+    let recent = arena.push(1, Expr::BVar(0)).unwrap();
+    let previous = arena.push(2, Expr::BVar(1)).unwrap();
+    let mut next = 3;
+    let mut product = |domain, body| {
+        let id = arena.push(next, Expr::Pi { domain, body }).unwrap();
+        next += 1;
+        id
+    };
+    let [valid, invalid] = [previous, recent].map(|last| {
+        let tail = product(last, prop);
+        let mut body = product(recent, tail);
+        for _ in 0..DEPTH {
+            body = product(prop, body);
+        }
+        body
+    });
+    let declarations = Declarations::new();
+    let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
+    checker.push_type(prop).unwrap();
+    let prefix = checker.context.clone();
+    assert_eq!(
+        checker.ensure_sort(invalid),
+        Err(Invalid("expected a type"))
+    );
+    assert_eq!(checker.context, prefix);
+    checker.ensure_sort(valid).unwrap();
+    assert_eq!(checker.context, prefix);
+}
+
+#[test]
+fn lowering_does_not_authorize_a_projection() {
+    let mut arena = Arena::default();
+    let prop = arena.push(0, Expr::Sort(LevelId::ZERO)).unwrap();
+    let projection = arena
+        .push_pending(
+            1,
+            Expr::Proj {
+                owner: NameId(1),
+                index: 0,
+                receiver: prop,
+            },
+        )
+        .unwrap();
+    let declarations = Declarations::new();
+    let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
+    checker
+        .store
+        .lower(&mut checker.scope, projection, DEPTH, None)
+        .unwrap();
+    checker.ensure_sort(prop).unwrap();
+    assert_eq!(
+        arena.check_pending(),
+        Err(Unsupported("unchecked projection"))
+    );
+    assert!(matches!(
+        checker.ensure_sort(projection),
+        Err(Unsupported(_))
+    ));
+    checker.ensure_sort(prop).unwrap();
+    assert_eq!(
+        arena.check_pending(),
+        Err(Unsupported("unchecked projection"))
+    );
+}
+
+#[test]
 fn sort_alias_reuse_tracks_the_instantiated_body() {
     use crate::level::Level;
     use crate::term::Signature;
@@ -54,25 +140,17 @@ fn sort_alias_reuse_tracks_the_instantiated_body() {
     assert_eq!(checker.declared_types[&name].types.len(), 2);
     assert_ne!(changed.0, initial.0);
     assert_ne!(changed.1, initial.1);
-    checker
-        .store
-        .compare(&mut checker.scope, changed.0, initial.1)
-        .unwrap();
+    checker.compare(changed.0, initial.1, DEPTH).unwrap();
     assert_eq!(checker.store.deferred[0].result, None);
     assert_eq!(
-        checker
-            .store
-            .compare(&mut checker.scope, initial.0, changed.0),
+        checker.compare(initial.0, changed.0, DEPTH),
         Err(Invalid("product type mismatch"))
     );
     assert_eq!(checker.store.deferred[0].result, Some(0));
     let reordered = checker.infer(permuted, DEPTH).unwrap();
     assert_ne!(reordered.0, changed.0);
     assert_eq!(reordered.1, changed.1);
-    checker
-        .store
-        .compare(&mut checker.scope, reordered.0, changed.0)
-        .unwrap();
+    checker.compare(reordered.0, changed.0, DEPTH).unwrap();
 }
 
 #[test]
@@ -105,7 +183,7 @@ fn sharing_a_declared_sort_does_not_identify_rigid_constants() {
     assert_eq!(left_ty, right_ty);
     assert_eq!(checker.declared_types[&name].types.len(), 1);
     assert_eq!(
-        checker.store.compare(&mut checker.scope, left, right),
+        checker.compare(left, right, DEPTH),
         Err(Invalid("product type mismatch"))
     );
 }
@@ -143,7 +221,17 @@ fn product_signature_tracks_domain_and_initially_discarded_result_slots() {
     let changed_result = instance(7, Box::new([two, zero, one, one]));
     let declarations = Declarations::from([(name, signature)]);
     let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
+    let signature = &declarations[&name];
+    let levels = checker
+        .store
+        .instance(&mut checker.scope, &[zero, zero, one, zero])
+        .unwrap();
+    let telescope = checker
+        .store
+        .instantiate_signature(&mut checker.scope, signature, signature.ty, levels)
+        .unwrap();
     let initial = checker.infer(first, DEPTH).unwrap();
+    assert_eq!(initial.1, telescope);
     let shared = checker.infer(unused, DEPTH).unwrap();
     assert_ne!(initial.0, shared.0);
     assert_eq!(initial.1, shared.1);
@@ -218,14 +306,9 @@ fn deferred_alias_in_a_signature_keeps_the_callers_universe() {
         Err(Invalid("product type mismatch"))
     );
     let (expected, _) = checker.infer(explicit, DEPTH).unwrap();
-    checker
-        .store
-        .compare(&mut checker.scope, higher_ty, expected)
-        .unwrap();
+    checker.compare(higher_ty, expected, DEPTH).unwrap();
     assert_eq!(
-        checker
-            .store
-            .compare(&mut checker.scope, lower_ty, expected),
+        checker.compare(lower_ty, expected, DEPTH),
         Err(Invalid("product type mismatch"))
     );
 }
@@ -285,8 +368,8 @@ fn repeated_domains_still_check_each_binder_in_context() {
 
 #[test]
 fn unresolved_definitions_require_conversion() {
-    let alias = Node::Definition(1, 0);
-    let rigid = Node::Const(2, 0);
+    let alias = Node::Definition(NameId(1), 0);
+    let rigid = Node::Const(NameId(2), 0);
     assert_eq!(alias.universe(), Err(CONVERSION));
     assert_eq!(alias.application(0, 0, |_, _| Err(LIMIT)), Err(CONVERSION));
     assert_eq!(rigid.universe(), Err(Invalid("expected a type")));
@@ -299,14 +382,8 @@ fn unresolved_definitions_require_conversion() {
     let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
     let left = checker.store.intern(alias);
     let right = checker.store.intern(rigid);
-    assert_eq!(
-        checker.store.compare(&mut checker.scope, left, right),
-        Err(CONVERSION)
-    );
-    assert_eq!(
-        checker.store.compare(&mut checker.scope, right, left),
-        Err(CONVERSION)
-    );
+    assert_eq!(checker.compare(left, right, DEPTH), Err(CONVERSION));
+    assert_eq!(checker.compare(right, left, DEPTH), Err(CONVERSION));
 }
 
 #[test]

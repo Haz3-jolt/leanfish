@@ -98,8 +98,11 @@ fn check_arity(arena: &Arena, ty: u32, expected: u64) -> Result<(), CheckError> 
     }
 }
 
-fn needs_reduction(expr: &Expr) -> bool {
-    matches!(expr, Expr::App { .. } | Expr::Const { .. })
+pub(super) fn needs_reduction(expr: &Expr) -> bool {
+    matches!(
+        expr,
+        Expr::App { .. } | Expr::Const { .. } | Expr::Let { .. } | Expr::Proj { .. }
+    )
 }
 
 impl Recursor {

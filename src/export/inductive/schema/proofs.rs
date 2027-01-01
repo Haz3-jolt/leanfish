@@ -39,6 +39,23 @@ fn prefix_application() {
     );
     kani::cover!(matched);
     kani::cover!(!matched && indices[0] == indices[1] && names[0] != names[1] && !extra_level);
+
+    let binding = || Expr::Let {
+        ty: id(0),
+        value: id(1),
+        body: id(1),
+    };
+    let lets = Arena::model(vec![
+        Expr::Sort(LevelId::ZERO),
+        Expr::BVar(indices[0]),
+        binding(),
+        binding(),
+        application(1, 2),
+        application(1, 3),
+    ]);
+    assert!(Prefix::same_domain(&lets, id(2), id(2)));
+    assert!(!Prefix::same_domain(&lets, id(2), id(3)));
+    assert!(!Prefix::same_domain(&lets, id(4), id(5)));
 }
 
 #[kani::proof]

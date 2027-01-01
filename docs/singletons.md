@@ -43,8 +43,10 @@ For large elimination require exactly the rule for `c` with zero fields,
 including both lambda annotations and the final bound variable. Binder display
 names do not affect the match. `CheckedGroup::publish` preflights collisions
 and publishes all three signatures together. The family and recursor carry
-matching checked metadata, including the RHS ID when present. This does not
-install an execution descriptor or enable singleton reduction.
+matching checked metadata, including the RHS ID when present. Small elimination
+never synthesizes a rule. The [conversion engine](conversion.md) can use a
+validated rule with a neutral major only with checked K or eta evidence
+and a matching result type. There are no valid projection indices.
 
 ## Evidence
 

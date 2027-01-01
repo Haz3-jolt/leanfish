@@ -39,11 +39,32 @@ fn direct_families_and_renamings() {
             .replace("empty", "end"),
         "",
     );
-    verdict(EXPORT, "unsupported");
+    verdict(EXPORT, "");
     verdict(
         &append(unary(), &[super::definitions::definition(4, 0, 1)]),
         "",
     );
+}
+
+#[test]
+fn constructor_domain_checks_the_parameter_context_and_unused_let_value() {
+    let (prefix, record) = EXPORT.trim_end().rsplit_once('\n').unwrap();
+    let mut group: Value = serde_json::from_str(record).unwrap();
+    group["inductive"]["ctors"][0]["type"] = json!(210);
+    let input = |value| {
+        append(
+            &format!("{prefix}\n"),
+            &[
+                json!({"ie":208,"letE":{"name":14,"type":55,"value":value,"body":55,"nondep":true}}),
+                binder(209, "forallE", 208, 134),
+                binder(210, "forallE", 55, 209),
+                group.clone(),
+            ],
+        )
+    };
+    verdict(&input(5), "");
+    verdict(&input(12), "invalid");
+    verdict(&input(55), "invalid");
 }
 
 #[test]

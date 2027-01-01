@@ -23,18 +23,18 @@ fn empty_and_two_constructors() {
     assert!(declarations.contains_key(&NameId(1)));
     assert_eq!(
         declarations[&NameId(2)].recursor,
-        Some(Recursor::Enumeration(EnumerationRecursor {
+        Some(Recursor::Enumeration(Box::new(EnumerationRecursor {
             family: NameId(1),
             constructors: Box::new([]),
-        }))
+        })))
     );
     assert_eq!(declarations[&NameId(12)].recursor, Some(Recursor::Direct));
     assert_eq!(
         declarations[&NameId(20)].recursor,
-        Some(Recursor::Enumeration(EnumerationRecursor {
+        Some(Recursor::Enumeration(Box::new(EnumerationRecursor {
             family: NameId(17),
             constructors: Box::new([NameId(18), NameId(19)]),
-        }))
+        })))
     );
     assert_eq!(check_export(SWITCH.as_bytes()), Ok(()));
 }
@@ -111,10 +111,10 @@ fn handoff_only_after_the_final_rule() {
     assert_eq!(declarations.len(), 4);
     assert_eq!(
         declarations[&NameId(4)].recursor,
-        Some(Recursor::Enumeration(EnumerationRecursor {
+        Some(Recursor::Enumeration(Box::new(EnumerationRecursor {
             family: NameId(1),
             constructors: Box::new([NameId(2), NameId(3)]),
-        }))
+        })))
     );
 }
 
@@ -346,27 +346,27 @@ fn reduction_checks_every_minor_and_substitutes_the_selected_type() {
         (
             r#""fn":30,"arg":3"#,
             r#""fn":30,"arg":2"#,
-            Invalid("argument type mismatch"),
+            Invalid("product type mismatch"),
         ),
         (
             r#""fn":28,"arg":24"#,
             r#""fn":28,"arg":5"#,
-            Invalid("enumeration minor type"),
+            Invalid("product type mismatch"),
         ),
         (
             r#""fn":30,"arg":3"#,
             r#""fn":30,"arg":1"#,
-            Unsupported("not an enumeration constructor"),
+            Invalid("product type mismatch"),
         ),
         (
             r#""fn":30,"arg":3"#,
             r#""fn":30,"arg":5"#,
-            Unsupported("neutral or computed enumeration major"),
+            Invalid("product type mismatch"),
         ),
         (
             r#""us":[1]"#,
             r#""us":[0]"#,
-            Invalid("enumeration elimination universe"),
+            Invalid("product type mismatch"),
         ),
         (
             r#""us":[1]"#,
@@ -376,7 +376,7 @@ fn reduction_checks_every_minor_and_substitutes_the_selected_type() {
         (
             r#""fn":26,"arg":31"#,
             r#""fn":26,"arg":30"#,
-            Unsupported("partial enumeration recursor"),
+            Invalid("product type mismatch"),
         ),
     ] {
         assert_eq!(run(&APPLICATION.replace(from, to)), Err(error), "{to}");

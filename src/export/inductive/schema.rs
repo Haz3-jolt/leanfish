@@ -16,6 +16,7 @@ pub(super) struct Terms<'a> {
     pub arena: &'a Arena,
     remaining: Cell<usize>,
     flat_visits: RefCell<BTreeMap<u32, u64>>,
+    pending_copies: RefCell<Vec<ExprId>>,
 }
 
 struct Prefix<'a> {
@@ -36,6 +37,7 @@ impl<'a> Prefix<'a> {
             left == right
                 || match arena.get(left) {
                     Expr::Const { levels, .. } if !levels.is_empty() => false,
+                    Expr::Let { .. } | Expr::Proj { .. } => false,
                     node => node == arena.get(right),
                 }
         };
@@ -125,6 +127,7 @@ impl<'a> Terms<'a> {
             arena,
             remaining: Cell::new(2_000_000),
             flat_visits: RefCell::default(),
+            pending_copies: RefCell::default(),
         }
     }
 
@@ -155,6 +158,15 @@ impl<'a> Terms<'a> {
                     stack.extend([domain, body])
                 }
                 Expr::App { function, argument } => stack.extend([function, argument]),
+                Expr::Let { ty, value, body } => stack.extend([ty, value, body]),
+                Expr::Proj {
+                    owner, receiver, ..
+                } => {
+                    if group.contains_key(&owner) {
+                        return Ok(true);
+                    }
+                    stack.push(receiver);
+                }
                 Expr::Const { .. } | Expr::BVar(_) | Expr::Sort(_) => (),
             }
         }
@@ -264,6 +276,36 @@ impl<'a> Terms<'a> {
                         argument: arg,
                     },
                 ) => stack.extend([(*function, *head, locals), (*argument, *arg, locals)]),
+                (
+                    Expr::Let { ty, value, body },
+                    Expr::Let {
+                        ty: other,
+                        value: term,
+                        body: rest,
+                    },
+                ) => {
+                    self.pending_copies.borrow_mut().push(target);
+                    stack.extend([
+                        (*ty, *other, locals),
+                        (*value, *term, locals),
+                        (*body, *rest, locals + 1),
+                    ]);
+                }
+                (
+                    Expr::Proj {
+                        owner,
+                        index,
+                        receiver,
+                    },
+                    Expr::Proj {
+                        owner: family,
+                        index: field,
+                        receiver: other,
+                    },
+                ) if owner == family && index == field => {
+                    self.pending_copies.borrow_mut().push(target);
+                    stack.push((*receiver, *other, locals));
+                }
                 (Expr::Sort(level), Expr::Sort(other)) => self.same_level(*level, *other)?,
                 (
                     Expr::Const { name, levels },
@@ -467,12 +509,12 @@ impl<'a> Terms<'a> {
         Ok(calls)
     }
 
-    pub fn eliminators(&self, group: &Group) -> Check<()> {
+    pub fn eliminators(self, group: &Group) -> Check<()> {
         let params = group.parameters.len();
         for (owner, family) in group.families.iter().enumerate() {
             let (domains, result) = self.telescope(family.rec.ty, false)?;
             let (prefix, tail) = domains.split_at_checked(group.prefix()).ok_or(MISMATCH)?;
-            Prefix::new(&group.parameters).check(self, &prefix[..params])?;
+            Prefix::new(&group.parameters).check(&self, &prefix[..params])?;
             for index in 0..group.families.len() {
                 let slot = params + index;
                 let (indices, target) = self.telescope(prefix[slot], false)?;
@@ -492,6 +534,9 @@ impl<'a> Terms<'a> {
                 }
             }
             self.motive(group, owner, tail, result, slot, true)?;
+        }
+        for target in self.pending_copies.into_inner() {
+            self.arena.checked(target);
         }
         Ok(())
     }

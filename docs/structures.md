@@ -1,7 +1,7 @@
 # Field-bearing structures in 3.2.0
 
 The [shared validator](inductives.md) checks field-bearing structures.
-Only a narrower one-field fragment has an execution adapter.
+Shared conversion uses checked metadata even outside the old unary fragment.
 
 **Release authorization remains disabled pending independent verification.**
 The integrated draft uses LEAN-12's production constant decoder and scoped
@@ -52,7 +52,10 @@ previously checked constants at the declared universe arity. For a checked
 safe identity `fun (x : Sort u) => x`, the checker validates the application
 before using the argument. Only checked `outParam` and `semiOutParam`
 annotations are stripped when reconstructing generated binders. A matching
-name or signature alone cannot justify this conversion.
+name or signature alone cannot justify this conversion. `Delayed` tests
+unfolding through `relay` and `markType`. `selection` tests an equation
+using the second projection of `Duo`; changing the return type of `choose`
+is rejected by both the release checker and pinned Lean.
 
 Product formation uses `imax`. For a predicative structure each field's
 sort must be at most `r` in the declared universe scope, even if `r` can
@@ -86,10 +89,20 @@ family, the general validator packs its checked family signature, constructors
 in tag order and recursor together. Before inserting anything, `publish`
 checks for duplicate canonical names within the group and collisions with
 the single `Declarations` map. A collision on the last member leaves the
-whole map unchanged. A general structure uses the non-executing `Direct`
+whole map unchanged. [Projection typing](projections.md) requires the verified
+family entry with one constructor and no indices, not just a projection flag
+or the matching metadata stored on the recursor. A general structure uses the non-executing `Direct`
 descriptor unless it qualifies for a more specific adapter.
 
-The definition path in `kernel::infer` dispatches on the checked recursor
+The compact checker declines structure elimination without consuming frames.
+The [scoped checker](conversion.md) checks the recursor application against
+its instantiated type and uses the validated constructor and rule for iota.
+The `Direct` marker alone never authorizes a step. Projection and
+eta also require the respective flags on the validated family.
+
+### Historical unary fragment
+
+Before shared conversion, the definition path in `kernel::infer` dispatched on the checked recursor
 descriptor before taking arguments. An enumeration descriptor stores its
 constructors in tag order, including an empty sequence for an empty family.
 The [enumeration path](enumerations.md) takes a motive, one minor per

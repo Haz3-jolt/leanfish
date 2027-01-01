@@ -46,6 +46,9 @@ jobs:
           grep -F "unknown module prefix 'Lean'" "$init/errors"
           PATH="$init/bin:$PATH" bash scripts/check-indexed.sh
           bash scripts/check-enumerations.sh
+          bash scripts/check-conversion.sh
+          bash scripts/check-products.sh
+          bash scripts/check-inference.sh --combined
       - run: bash scripts/check-release.sh target/release/leanfish
       - run: bash scripts/test-release-paths.sh
       - run: bash scripts/test-kani-setup.sh

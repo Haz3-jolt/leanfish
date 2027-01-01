@@ -10,17 +10,20 @@ theorems over propositions, including `theorem propId (P : Prop) (h : P) : P := 
 It supports universe-polymorphic theorems with `Sort` levels built from
 zero, parameters, successor, `max` and `imax`, dependent products including
 [scoped product domains](docs/products.md), annotated lambdas, bound variables
-and restricted dependent application.
+and dependent applications, including applications in types. The shared
+[inference path](docs/products.md) also checks ordinary lets and infers
+[projections](docs/projections.md) from verified structure signatures.
 Theorem conclusions must be propositions. [Standalone definitions](docs/definitions.md)
 can also have non-propositional types, for example `def propAtType : Type := Prop`.
-In 3.2.0 the simple checker can reference earlier checked theorems and safe definitions
+In 3.2.0 both paths can reference earlier checked theorems and safe definitions
 at exactly their declared universe arity. The [inductive checker](docs/inductives.md)
 validates [parameterized structures](docs/structures.md), [closed singletons](docs/singletons.md),
-enumerations, indexed and mutual families, including recursive arguments under
-functions. Recursor execution is restricted to unary structures,
-[enumerations](docs/enumerations.md) and [indexed reflexivity](docs/indexed.md).
-Nested inductives, general
-conversion, projection execution and full Mathlib checking remain unsupported.
+[enumerations](docs/enumerations.md), [indexed](docs/indexed.md) and mutual families,
+including [recursive arguments](docs/recursive.md) under functions.
+The [shared conversion engine](docs/conversion.md) handles dependent applications,
+local lets, checked definition unfolding, validated recursor computation,
+projections, typed eta and proof irrelevance. Nested inductives and full
+Mathlib checking remain unsupported.
 
 From the repository root on x86-64 Linux, use Rust 1.100.0 with Cargo,
 rustfmt and Clippy, Bash and the default Cargo target directory:

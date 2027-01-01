@@ -27,6 +27,16 @@ fn cases(mut check: impl FnMut(&str, &str)) {
     );
     check(&EXPORT.replace("Witness", "Evidence"), "");
     let token = isolated(1);
+    let computed_sort = token
+        .replace(
+            r#"{"inductive":"#,
+            r#"{"il":3,"succ":1}
+{"ie":14,"sort":3}
+{"ie":15,"letE":{"name":7,"type":14,"value":0,"body":4,"nondep":false}}
+{"inductive":"#,
+        )
+        .replace(r#""numParams":0,"type":0}"#, r#""numParams":0,"type":15}"#);
+    check(&computed_sort, "unsupported");
     let alias = super::append(
         &token,
         &[
@@ -169,6 +179,25 @@ fn singleton_declarations() {
         "malformed",
     );
     verdict(&format!("{EXPORT}{{}}\n"), "malformed");
+}
+
+#[test]
+fn computed_singleton_heads_require_reduction() {
+    use serde_json::{Value, json};
+
+    let token = isolated(1);
+    let (prefix, group) = token.trim_end().rsplit_once('\n').unwrap();
+    for head in [
+        json!({"ie":14,"letE":{"name":7,"type":0,"value":1,"body":0,"nondep":true}}),
+        json!({"ie":14,"proj":{"typeName":1,"idx":0,"struct":5}}),
+    ] {
+        for member in ["types", "recs"] {
+            let mut record: Value = serde_json::from_str(group).unwrap();
+            record["inductive"][member][0]["type"] = json!(14);
+            let computed = format!("{prefix}\n{head}\n{record}\n");
+            assert!(verdict(&computed, "unsupported").contains("reduction"));
+        }
+    }
 }
 
 #[test]

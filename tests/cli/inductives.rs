@@ -1,4 +1,4 @@
-use super::{append, binder, verdict};
+use super::{app, append, binder, compare, lets::binding, verdict};
 use serde_json::{Value, json};
 
 const EXPORT: &str = include_str!("../fixtures/inductives.ndjson");
@@ -16,7 +16,7 @@ fn checked_structure_stream() {
         (
             r#""body":66,"name":21"#,
             r#""body":63,"name":21"#,
-            "unsupported",
+            "invalid",
         ),
     ] {
         verdict(&input.replacen(from, to, 1), expected);
@@ -47,6 +47,150 @@ fn group_inputs(export: &str, project: bool) -> Vec<(String, Value)> {
         prefix.push('\n');
     }
     groups
+}
+
+#[test]
+fn let_parameter_copies() {
+    let (prefix, mut record) = group_inputs(include_str!("../fixtures/nbox.ndjson"), false)
+        .pop()
+        .unwrap();
+    let prefix = append(
+        &prefix,
+        &[
+            json!({"il":3,"succ":1}),
+            json!({"ie":28,"sort":3}),
+            binding(29, 28, 0, 2),
+            binder(30, "forallE", 29, 0),
+            binder(31, "forallE", 29, 6),
+            binder(32, "forallE", 29, 21),
+            binder(33, "lam", 29, 26),
+        ],
+    );
+    let group = &mut record["inductive"];
+    group["types"][0]["type"] = json!(30);
+    group["ctors"][0]["type"] = json!(31);
+    group["recs"][0]["type"] = json!(32);
+    group["recs"][0]["rules"][0]["rhs"] = json!(33);
+    compare(&append(&prefix, std::slice::from_ref(&record)), "", 0);
+    let unused = append(&prefix, &[binding(34, 28, 0, 2), record.clone()]);
+    assert_eq!(
+        verdict(&unused, "unsupported"),
+        "unsupported: unchecked let\n"
+    );
+    for (kind, body) in [("forallE", 21), ("lam", 26)] {
+        let mut copy = record.clone();
+        let rec = &mut copy["inductive"]["recs"][0];
+        if kind == "lam" {
+            rec["rules"][0]["rhs"] = json!(35);
+        } else {
+            rec["type"] = json!(35);
+        }
+        for (result, category, exit) in [(2, "", 0), (0, "invalid", 1)] {
+            let nodes = [
+                binding(34, 28, 0, result),
+                binder(35, kind, 34, body),
+                copy.clone(),
+            ];
+            compare(&append(&prefix, &nodes), category, exit);
+        }
+    }
+}
+
+#[test]
+fn let_field_relocation() {
+    let (prefix, mut record) = group_inputs(include_str!("../fixtures/nbox.ndjson"), false)
+        .pop()
+        .unwrap();
+    let group = &mut record["inductive"];
+    group["ctors"][0]["type"] = json!(30);
+    group["recs"][0]["type"] = json!(35);
+    group["recs"][0]["rules"][0]["rhs"] = json!(41);
+    for (value, body, category, exit) in [
+        (12, 36, "", 0),
+        (4, 36, "invalid", 1),
+        (12, 2, "invalid", 1),
+    ] {
+        let input = append(
+            &prefix,
+            &[
+                binding(28, 0, 2, 4),
+                binder(29, "forallE", 28, 5),
+                binder(30, "forallE", 0, 29),
+                binding(31, 0, 4, 12),
+                binder(32, "forallE", 31, 15),
+                binder(33, "forallE", 32, 19),
+                binder(34, "forallE", 10, 33),
+                binder(35, "forallE", 0, 34),
+                json!({"ie":36,"bvar":3}),
+                binding(37, 0, value, body),
+                binder(38, "lam", 37, 23),
+                binder(39, "lam", 32, 38),
+                binder(40, "lam", 10, 39),
+                binder(41, "lam", 0, 40),
+                record.clone(),
+            ],
+        );
+        compare(&input, category, exit);
+    }
+}
+
+#[test]
+fn wide_enumeration_telescopes() {
+    let switch = include_str!("../fixtures/enumeration.ndjson");
+    for count in [124, 125, 128] {
+        let (prefix, mut record) = group_inputs(switch, false).pop().unwrap();
+        let group = &mut record["inductive"];
+        let mut records = Vec::new();
+        let mut domains = vec![11];
+        let mut variables = Vec::new();
+        let mut constructors = Vec::new();
+        let mut next = 22;
+        for tag in 0..count {
+            let name = 6 + tag;
+            records.push(json!({"in":name,"str":{"pre":1,"str":format!("case{tag}")}}));
+            let mut ctor = group["ctors"][0].clone();
+            ctor["name"] = json!(name);
+            ctor["cidx"] = json!(tag);
+            constructors.push(ctor);
+            records.push(json!({"ie":next,"bvar":tag}));
+            variables.push(next);
+            records.push(json!({"ie":next+1,"const":{"name":name,"us":[]}}));
+            records.push(app(next + 2, next, next + 1));
+            domains.push(next + 2);
+            next += 3;
+        }
+        group["types"][0]["ctors"] = json!((6..6 + count).collect::<Vec<_>>());
+        group["ctors"] = Value::Array(constructors);
+        records.push(json!({"ie":next,"bvar":count+1}));
+        records.push(app(next + 1, next, variables[0]));
+        records.push(binder(next + 2, "forallE", 1, next + 1));
+        let major = next + 2;
+        next += 3;
+        let mut telescope = |kind, mut body| {
+            for &domain in domains.iter().rev() {
+                records.push(binder(next, kind, domain, body));
+                body = next;
+                next += 1;
+            }
+            body
+        };
+        let rec = &mut group["recs"][0];
+        rec["type"] = json!(telescope("forallE", major));
+        rec["numMinors"] = json!(count);
+        let mut rules = Vec::new();
+        for (tag, variable) in variables.into_iter().rev().enumerate() {
+            let rhs = telescope("lam", variable);
+            rules.push(json!({"ctor":6+tag,"nfields":0,"rhs":rhs}));
+        }
+        rec["rules"] = Value::Array(rules);
+        let input = append(&prefix, &records);
+        verdict(&append(&input, std::slice::from_ref(&record)), "");
+        let rules = &mut record["inductive"]["recs"][0]["rules"];
+        rules[count - 1]["rhs"] = rules[0]["rhs"].clone();
+        assert!(
+            verdict(&append(&input, &[record]), "invalid").contains("inductive eliminator or rule")
+        );
+    }
 }
 
 fn invalid_group(prefix: &str, group: &Value, reason: &str) {

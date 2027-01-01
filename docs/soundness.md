@@ -12,6 +12,8 @@ are machine-checked.
 Separate bounded proofs cover [recursive fields and operands](recursive.md)
 and [function eta](eta.md). Earlier shape-specific harnesses are not proofs
 of the shared inductive validator.
+See [release conversion](conversion.md) for the bounded conversion steps
+and the distinction between older models and the release path.
 The rest of this document describes the implementation and its test obligations.
 
 ## From bytes to declarations
@@ -50,7 +52,10 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    `instImplicit` before discarding both. `bvar` stores a relative index, not
    a typing judgment. Even unused nodes must decode; open syntax need not be
    closed in isolation. Each use must be checked in its context, including
-   the exact prefix match described below for theorems only.
+   the exact prefix match described below for theorems only. Ordinary lets
+   bind only in their bodies. Lets require successful typing; projections
+   require a successful [typing or recursor-copy check](projections.md).
+   Either kind still pending at EOF causes a decline.
 5. For `thm` and `def`, name zero denotes the anonymous name. `type` and `value` already exist,
    `levelParams` lists distinct non-anonymous names and `all` contains
    exactly the declaration's own name.
@@ -124,16 +129,14 @@ at **use**: allocating syntax does not introduce a declaration. In `infer`,
 the current declaration and all later ones are absent from the environment.
 Only signatures of checked theorems, safe definitions and complete inductive
 groups are available. Only constructor checking sees an additional local
-table of the current group's well-formed family types. Only safe definitions
-retain a checked body; the product checker recognizes `fun (x : Sort u) => x`
-from the body, not from a name or a signature alone.
-Checked recursor descriptors authorize only
-[unary structure elimination](structures.md#publication-and-downstream-use) in a definition,
-[restricted enumeration use](enumerations.md#downstream-use) or
-[reflexivity computation](indexed.md) in a definition. Closed singleton
-recursors have checked metadata but no execution descriptor. The `Direct`
-marker, also used for general structures, does not authorize reduction.
-There is no general unfolding path.
+table of the current group's well-formed family types. Only checked safe
+definitions publish a body. Shared conversion instantiates that body at the
+caller's actual levels, charging for lowering and reduction. The product
+checker recognizes `fun (x : Sort u) => x` from the body, not a name or
+signature alone. The family and recursor carry matching checked metadata.
+Computing with the recursor requires the relevant checked rule and its
+spine layout. A small eliminator has no rules. Neither a bare signature,
+a `Direct` marker nor a reducibility hint licenses a computation step.
 
 `Scope::with_arguments` checks exact arity and normalizes every actual in
 the caller, including arguments for unused parameters. `bind` pairs results
@@ -143,10 +146,10 @@ a fresh level memo but the caller's sort interner and work budget. Thus
 identically spelled parameters cannot capture actuals, unrelated sort IDs
 cannot compare equal, and the caller's substitution and memo are restored
 before checking the next operand. No body is rechecked or assumed valid
-from its type alone. The result is reversed into inference order. At a constant
-type head, `type_head` uses the same lookup and argument checks. A closed
-signature here is either a product (not a sort) or a sort. Reject the former
-as a type and decline the latter because type aliases are not represented.
+from its type alone. The result is reversed into inference order. A constant
+in a type goes through [shared inference](products.md) instead. `enter_sorts`
+binds normalized arguments with the same arity and simultaneous substitution
+rule; `Store::instantiate_signature` restores caller bindings even when lowering fails.
 
 `constant_matches_inline_proof_under_simultaneous_substitution` compares a
 reference at `(v, succ u)` with the explicit lambda on matching and mismatched
@@ -155,7 +158,7 @@ invalid suffixes. `checked_constant_proposition_argument` checks the type of
 the identity applied to `P → P` and rejects both ill-scoped endpoints.
 `callback_error_restores_caller_scope_and_memo` checks the saved memo and
 an uncached parameter after a callee fails under a nonidentity substitution.
-`checked_definition_references` and `validate_constants_before_declining_type_aliases`
+`checked_definition_references` and `validate_constants_before_unfolding_type_aliases`
 exercise mixed declarations, non-propositional signatures and type positions.
 
 AC-1: Check differential and adversarial cases, complete streams and bounded
@@ -172,19 +175,18 @@ self, arity and scope errors. Test: `bash scripts/check-release.sh target/releas
 
 ## Typing rules in `src/kernel.rs`
 
-The rules below describe `check_simple`. A product-domain decline from
+The rules below describe `check_simple`. An `Unsupported` result from
 this walk or [simple definition typing](definitions.md) restarts the entire
-judgment under the [scoped product rules](products.md). `Simple::binder`
-remembers a product domain even when the compact proposition-arrow rule
-succeeds, so a later decline also triggers the restart. Neither successful
+judgment under the [scoped product rules](products.md). Neither successful
 checks nor invalid judgments are retried.
 For [polymorphic 3.1.0 declarations](export31.md), the simple walk's
 decline is final: the retry could introduce an incompatible implicit `imax`.
 The scoped retry does not reuse the prefix cache or a partial typing result.
-It checks constant lookups and universe arguments, interning the name and
-normalized arguments. Checked sort aliases use their declared type for
+It checks both operands before [conversion](conversion.md), including
+unselected recursor minors and arguments discarded by beta reduction.
+It checks applications, constant lookups and universe arguments even in
+annotations, interning the name and normalized arguments. Checked sort aliases use their declared type for
 inference and defer body normalization to sort exposure or comparison.
-A product used only as a theorem term does not by itself trigger this fallback.
 
 Contexts list binder types oldest first; `#0` is the newest variable. A
 stored type is relative to the context **before** its binder. The context is
@@ -348,7 +350,9 @@ failed checks and four satisfied covers for lookup and each prefix harness,
 five for application, three each for `guarded_level_rules`,
 `exact_simultaneous_bindings` and `complete_signature`, and two each
 for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
-The five [scoped product harnesses](products.md) have fifteen covers in total.
+The eight [shared inference harnesses](products.md) also check let and projection
+cutoffs, conversion-dependent application and projection selection.
+The four [conversion harnesses](conversion.md) have twelve covers.
 The seven [structure harnesses](structures.md) have seventeen covers.
 The four [enumeration harnesses](enumerations.md) have eleven covers.
 The two eta harnesses have seven covers and the two recursive-field
@@ -460,10 +464,10 @@ sufficient memory. No consistency, resource bound or full Lean result follows.
 Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
 mutual definitions, axioms, unsafe or partial definitions, opaque declarations,
-quotients, nested inductives, recursive reduction, general type aliases, lets, projections,
-literals and expression metadata. Outside the scoped product fragment the
-checker also declines applications in types, general products as theorem terms and
-computed types as `Sort` arguments. Before declining a recognized 3.2.0 record,
+quotients, inductives outside the [supported schemas](inductives.md), unchecked
+lets and projections, literals and expression metadata. Shared conversion
+does not replace exact checks on generated recursor and rule annotations.
+Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the
 tables so far, including nested inductive declarations and recursor rules.
 See [inductive structure and its bounded telescope proof](inductives.md) for
@@ -471,10 +475,8 @@ the common checks that precede the separate semantic judgment.
 `bad_references` mutates these fields independently. A decline does not imply
 that non-reference fields, group semantics or typing were validated. Unknown
 record shapes in 3.2.0 are malformed; out-of-profile 3.1.0 tags decline.
-There is no support yet for general term substitution, reduction or general
-definitional equality.
-The [typed function eta step](eta.md) is a tested prerequisite, not a
-release conversion path.
+The release checker implements a bounded subset of [definitional equality](conversion.md),
+not a decision procedure for all Lean terms.
 
 ## Paired Arena replay (LEAN-9)
 

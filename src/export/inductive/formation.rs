@@ -519,14 +519,14 @@ fn adapter(
         if !signature.params.is_empty() {
             return Some(Adapter::Direct);
         }
-        return Some(Adapter::Enumeration(EnumerationRecursor {
+        return Some(Adapter::Enumeration(Box::new(EnumerationRecursor {
             family: family.name,
             constructors: family
                 .branches
                 .iter()
                 .map(|branch| branch.signature.name)
                 .collect(),
-        }));
+        })));
     }
     if let [branch] = family.branches.as_slice() {
         let constructor = branch.signature.name;

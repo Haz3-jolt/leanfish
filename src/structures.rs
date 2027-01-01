@@ -456,6 +456,7 @@ fn singleton_publication_is_atomic() {
         let info = entries[&NameId(family)].inductive.as_deref().unwrap();
         assert_eq!(entries[&NameId(rec)].inductive.as_deref(), Some(info));
         assert_eq!(info.family, NameId(family));
+        assert!(entries[&NameId(ctor)].inductive.is_none());
         assert_eq!(info.constructors.len(), 1);
         assert_eq!(info.constructors[0].name, NameId(ctor));
         assert_eq!(info.constructors[0].num_fields, 0);
@@ -507,31 +508,44 @@ fn checked_members_and_downstream_definition() {
 }
 
 #[test]
+fn failed_projection_preserves_the_checked_prefix() {
+    let input = include_str!("../tests/fixtures/prod-snd.ndjson");
+    let (prefix, _) = input.split_once(r#"{"in":16,"#).unwrap();
+    let (result, _, before) = run(prefix);
+    result.unwrap();
+    assert_eq!(before[&NameId(1)].inductive, before[&NameId(9)].inductive);
+    assert!(before[&NameId(14)].body.is_some());
+    for (path, replacement, error) in [
+        (
+            "/proj/typeName",
+            9,
+            Invalid("projection receiver type mismatch"),
+        ),
+        (
+            "/proj/typeName",
+            7,
+            Unsupported("no verified projection descriptor"),
+        ),
+        ("/proj/idx", 2, Invalid("projection index out of range")),
+        ("/proj/idx", 0, Invalid("product type mismatch")),
+    ] {
+        let forged = mutate(input, Some(53), path, json!(replacement));
+        let (result, _, after) = run(&forged);
+        assert_eq!(result, Err(error));
+        assert_eq!(after, before);
+    }
+}
+
+#[test]
 fn invalid_downstream_terms_do_not_publish() {
-    for (from, to, reason) in [
-        (
-            r#""us":[1,4]"#,
-            r#""us":[4,1]"#,
-            "structure parameter universe",
-        ),
-        (
-            r#""us":[1,4]"#,
-            r#""us":[4,4]"#,
-            "structure elimination universe",
-        ),
-        (
-            r#""body":4,"name":38"#,
-            r#""body":2,"name":38"#,
-            "structure branch or payload",
-        ),
-        (
-            r#""arg":4,"fn":83"#,
-            r#""arg":2,"fn":83"#,
-            "structure branch or payload",
-        ),
+    for (from, to) in [
+        (r#""us":[1,4]"#, r#""us":[4,1]"#),
+        (r#""us":[1,4]"#, r#""us":[4,4]"#),
+        (r#""body":4,"name":38"#, r#""body":2,"name":38"#),
+        (r#""arg":4,"fn":83"#, r#""arg":2,"fn":83"#),
     ] {
         let (result, records, entries) = run(&change(STRUCTURES, from, to));
-        assert_eq!(result, Err(Invalid(reason)));
+        assert_eq!(result, Err(Invalid("product type mismatch")), "{to}");
         assert_eq!((records, entries.len()), (138, 7));
         assert!(!entries.contains_key(&NameId(30)));
     }

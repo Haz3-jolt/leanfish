@@ -72,7 +72,7 @@ EOF
 }
 constructor_domains 47 1 > "$work/ctor-max.ndjson"
 constructor_domains 48 1 > "$work/ctor-alias.ndjson"
-constructor_domains 49 1 > "$work/ctor-stuck.ndjson"
+constructor_domains 49 1 > "$work/ctor-alias-chain.ndjson"
 constructor_domains 42 1 > "$work/ctor-successor.ndjson"
 constructor_domains 0 2 > "$work/ctor-unbound.ndjson"
 sed '/^{"inductive"/i {"ie":52,"forallE":{"binderInfo":"implicit","body":36,"name":3,"type":47}}
@@ -168,22 +168,21 @@ compare() {
         2) grep -q '^unsupported:' "$work/stderr" ;;
     esac
 }
-for input in eq minimal ordinary calls ctor-max ctor-alias; do
+for input in eq minimal ordinary calls ctor-max ctor-alias ctor-alias-chain; do
     compare "$input" 0 0
 done
 for input in renamed-target unneeded-suffix index rule constructor large swapped-universes bad-point \
     bad-ctor-carrier bad-ctor-point ctor-successor ctor-unbound rec-max rule-max; do
     compare "$input" 1 1
 done
-compare ctor-carrier-conversion 0 2
-compare ctor-point-conversion 0 2
-compare ctor-stuck 0 2
+compare ctor-carrier-conversion 0 0
+compare ctor-point-conversion 0 0
 compare weak 0 0
 compare small-k 0 0
 compare mismatched-k 1 1
-compare conversion 0 2
-compare seed-conversion 0 2
-compare point-conversion 0 2
-compare seed-carrier 0 2
+compare conversion 0 0
+compare seed-conversion 0 0
+compare point-conversion 0 0
+compare seed-carrier 0 0
 compare export 0 0
 LEANFISH_TEST_BIN="$binary" cargo test --locked --test cli indexed::

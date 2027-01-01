@@ -61,11 +61,16 @@ done
 "$bin/leanexport" Combined -- Duo Route Stem Twigs Evidence Choice Bundle True And Exists Acc Walk Passage > "$directory/groups.ndjson"
 "$bin/leanexport" Combined -- selection > "$directory/selection.ndjson"
 "$bin/leanchecker" --from-export "$directory/selection.ndjson"
+env -i PATH='' "$binary" < "$directory/selection.ndjson"
 sed '/"ie":86}/s/"body":13/"body":25/' "$directory/selection.ndjson" > "$directory/wrong-return.ndjson"
 status=0
 "$bin/leanchecker" --from-export "$directory/wrong-return.ndjson" > "$directory/errors" 2>&1 || status=$?
 [[ $status == 1 ]]
 grep -F "declaration type mismatch, 'choose'" "$directory/errors"
+status=0
+env -i PATH='' "$binary" < "$directory/wrong-return.ndjson" 2> "$directory/errors" || status=$?
+[[ $status == 1 ]]
+grep -Fx 'invalid: product type mismatch' "$directory/errors"
 sed 's/Duo/TwoParts/g; s/Route/Connection/g; s/Twigs/Children/g; s/Passage/Bridge/g' "$directory/groups.ndjson" > "$directory/renamed.ndjson"
 sed 's/"str":"outParam"/"str":"semiOutParam"/' "$directory/HAdd.ndjson" > "$directory/annotation.ndjson"
 for family in Mixer Couplet Collision Crate HAdd Prod Array Certificate groups renamed annotation; do
@@ -107,10 +112,7 @@ for family in NBox Parcel Mixer Couplet Collision Crate HAdd Prod Array; do
 done
 "$bin/leanexport" GeneralStructures -- Delayed > "$directory/converted.ndjson"
 "$bin/leanchecker-paranoid" --from-export "$directory/converted.ndjson"
-status=0
-"$binary" < "$directory/converted.ndjson" 2> "$directory/errors" || status=$?
-[[ $status == 2 ]]
-grep -Fx 'unsupported: product requires conversion' "$directory/errors"
+env -i PATH='' "$binary" < "$directory/converted.ndjson"
 reference_checker="$bin/leanchecker-paranoid"
 for pair in NBox:u Parcel:u_1 Mixer:u_1 Couplet:u_1 Collision:u_2; do
     family=${pair%:*}
