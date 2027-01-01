@@ -137,6 +137,13 @@ a forged last rule argument at 15,000 parameters and at 800 fields of a
 on the release path, a forged rule and a final constructor annotation with
 `Type → Type` instead of `Type`. `FreshAnnotated25000` repeats these checks
 with separately encoded constants, universe arguments and sorts.
+`UnusedAnnotated14286` and `DistinctAnnotated14286` vary an unused level
+and the actual sort respectively at every binder. The pinned differential
+checks acceptance, a forged final rule and a well-typed but unequal final
+constructor domain. The unused-level case also changes the required level
+and supplies an unbound or missing unused argument. `Distinct100000` and
+`DistinctAnnotated100000` extend the increasing sorts to 100,000 binders
+on the release path, with and without the checked identity.
 Release-only cases extend the telescope to 50,000 and
 100,000 parameters with shared sort records. `Fresh50000` encodes family
 and constructor sorts independently and also changes the last constructor

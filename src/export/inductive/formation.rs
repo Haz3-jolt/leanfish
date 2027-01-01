@@ -441,9 +441,10 @@ impl Inductive {
                 && let Expr::Const { name, .. } = arena.get(function)
                 && annotations.contains(&Some(name))
             {
-                if !declarations
+                if declarations
                     .get(name)
-                    .is_some_and(|decl| decl.is_sort_identity(arena))
+                    .and_then(|decl| decl.sort_identity_domain(arena))
+                    .is_none()
                 {
                     return Err(Unsupported("unchecked parameter annotation"));
                 }

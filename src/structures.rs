@@ -27,21 +27,47 @@ fn run(input: &str) -> (Result<(), CheckError>, usize, Declarations) {
 #[ignore = "requires pinned exports from scripts/check-structures.sh"]
 fn large_structure_rollback() {
     let directory = std::path::PathBuf::from(std::env::var_os("STRUCTURE_EXPORTS").unwrap());
+    let rollback = |file: &str, reason| {
+        let input = std::fs::read_to_string(directory.join(file)).unwrap();
+        let (prefix, _) = input.trim_end().rsplit_once('\n').unwrap();
+        let (result, decoder, declarations) = measure(input.as_bytes());
+        assert_eq!(result, Err(Invalid(reason)), "{file}");
+        assert_eq!(decoder.published_groups, 0);
+        assert_eq!(declarations, run(prefix).2);
+    };
+    for (family, count) in [
+        ("Annotated25000", 4),
+        ("FreshAnnotated25000", 4),
+        ("UnusedAnnotated14286", 4),
+        ("DistinctAnnotated14286", 4),
+        ("DistinctAnnotated100000", 4),
+        ("Distinct100000", 3),
+        ("Fresh50000", 3),
+    ] {
+        let file = format!("{family}-valid.ndjson");
+        let input = std::fs::read_to_string(directory.join(&file)).unwrap();
+        let (result, decoder, declarations) = measure(input.as_bytes());
+        assert_eq!(result, Ok(()), "{file}");
+        assert_eq!(decoder.published_groups, 1);
+        assert_eq!(declarations.len(), count);
+        rollback(
+            &format!("{family}-forged.ndjson"),
+            "inductive eliminator or rule",
+        );
+        rollback(&format!("{family}-domain.ndjson"), "product type mismatch");
+    }
     for (file, reason) in [
+        ("UnusedAnnotated14286-level.ndjson", "product type mismatch"),
+        (
+            "UnusedAnnotated14286-scope.ndjson",
+            "unbound universe parameter",
+        ),
+        (
+            "UnusedAnnotated14286-arity.ndjson",
+            "universe arity mismatch",
+        ),
         ("Wide15000-forged.ndjson", "inductive eliminator or rule"),
-        (
-            "Annotated25000-forged.ndjson",
-            "inductive eliminator or rule",
-        ),
-        ("Annotated25000-domain.ndjson", "product type mismatch"),
-        (
-            "FreshAnnotated25000-forged.ndjson",
-            "inductive eliminator or rule",
-        ),
-        ("FreshAnnotated25000-domain.ndjson", "product type mismatch"),
         ("Wide50000-forged.ndjson", "inductive eliminator or rule"),
-        ("Fresh50000-forged.ndjson", "inductive eliminator or rule"),
-        ("Fresh50000-domain.ndjson", "product type mismatch"),
         ("Wide100000-forged.ndjson", "inductive eliminator or rule"),
         ("Repeated-forged.ndjson", "inductive eliminator or rule"),
         ("Repeated-level.ndjson", "constructor field universe"),
@@ -56,12 +82,7 @@ fn large_structure_rollback() {
         ("DistinctLevels-arity.ndjson", "universe arity mismatch"),
         ("DepIndex-forged.ndjson", "product type mismatch"),
     ] {
-        let input = std::fs::read_to_string(directory.join(file)).unwrap();
-        let (prefix, _) = input.trim_end().rsplit_once('\n').unwrap();
-        let (result, decoder, declarations) = measure(input.as_bytes());
-        assert_eq!(result, Err(Invalid(reason)));
-        assert_eq!(decoder.published_groups, 0);
-        assert_eq!(declarations, run(prefix).2);
+        rollback(file, reason);
     }
 }
 

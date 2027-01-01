@@ -27,7 +27,9 @@ enum DomainPart {
 #[derive(Default)]
 struct ClosedDomains {
     last: Option<(ExprId, (Id, usize))>,
+    sorts: HashMap<usize, (Id, usize)>,
     judgments: HashMap<(DomainPart, Option<DomainPart>), (Id, usize)>,
+    identities: HashMap<NameId, LevelId>,
 }
 
 #[cfg_attr(kani, derive(kani::Arbitrary))]
@@ -236,7 +238,8 @@ impl Store {
         if let Node::Definition(name, _) = self.nodes[function]
             && declarations
                 .get(&NameId(name))
-                .is_some_and(|decl| decl.is_sort_identity(arena))
+                .and_then(|decl| decl.sort_identity_domain(arena))
+                .is_some()
         {
             return self.nodes[argument];
         }
@@ -388,6 +391,47 @@ impl<'a> Checker<'a> {
         })
     }
 
+    fn infer_sort(&mut self, level: LevelId) -> Checked<(Id, usize)> {
+        let sort = self.scope.sort(level)?;
+        let successor = self.scope.sort_type(level)?;
+        Ok((self.store.intern(Node::Sort(sort)), successor))
+    }
+
+    fn infer_domain(
+        &mut self,
+        expr: ExprId,
+        fuel: usize,
+        identities: &mut HashMap<NameId, LevelId>,
+    ) -> Checked<(Id, usize)> {
+        if fuel >= 2
+            && let Expr::App { function, argument } = *self.arena.get(expr)
+            && let Expr::Sort(level) = *self.arena.get(argument)
+            && let Expr::Const { name, levels } = self.arena.get(function)
+            && let Some(decl) = self.declarations.get(name)
+        {
+            let domain = match identities.entry(*name) {
+                Entry::Occupied(entry) => *entry.get(),
+                Entry::Vacant(entry) => {
+                    let Some(domain) = decl.sort_identity_domain(self.arena) else {
+                        return self.infer_type(expr, fuel);
+                    };
+                    self.store.visit()?;
+                    *entry.insert(domain)
+                }
+            };
+            self.scope.charge_arguments(levels)?;
+            let expected = self
+                .scope
+                .with_arguments(&decl.params, levels, |scope| scope.sort(domain))?;
+            let checked = self.infer_sort(level)?;
+            if checked.1 != expected {
+                return Err(Invalid("product type mismatch"));
+            }
+            return Ok(checked);
+        }
+        self.infer_type(expr, fuel)
+    }
+
     fn domain(
         &mut self,
         expr: ExprId,
@@ -399,6 +443,29 @@ impl<'a> Checker<'a> {
         {
             return Ok(judgment);
         }
+        let judgment = if let Expr::Sort(level) = *self.arena.get(expr) {
+            if closed.sorts.is_empty() {
+                self.store.step(fuel)?;
+            }
+            match closed.sorts.entry(self.scope.sort(level)?) {
+                Entry::Occupied(entry) => *entry.get(),
+                Entry::Vacant(entry) => *entry.insert(self.infer_sort(level)?),
+            }
+        } else {
+            self.compound_domain(expr, fuel, closed)?
+        };
+        if self.store.loose[judgment.0] == 0 {
+            closed.last = Some((expr, judgment));
+        }
+        Ok(judgment)
+    }
+
+    fn compound_domain(
+        &mut self,
+        expr: ExprId,
+        fuel: usize,
+        closed: &mut ClosedDomains,
+    ) -> Checked<(Id, usize)> {
         let key = match *self.arena.get(expr) {
             Expr::App { function, argument } => (
                 self.domain_part(function)?,
@@ -409,14 +476,13 @@ impl<'a> Checker<'a> {
         let judgment = match closed.judgments.entry(key) {
             Entry::Occupied(entry) => *entry.get(),
             Entry::Vacant(entry) => {
-                let checked = self.infer_type(expr, fuel)?;
+                let checked = self.infer_domain(expr, fuel, &mut closed.identities)?;
                 if self.store.loose[checked.0] != 0 {
                     return Ok(checked);
                 }
                 *entry.insert(checked)
             }
         };
-        closed.last = Some((expr, judgment));
         Ok(judgment)
     }
 
@@ -526,9 +592,8 @@ impl<'a> Checker<'a> {
         let fuel = self.store.step(fuel)?;
         let (term, ty) = match *self.arena.get(expr) {
             Expr::Sort(level) => {
-                let sort = self.scope.sort(level)?;
-                let successor = self.scope.sort_type(level)?;
-                (Node::Sort(sort), self.store.intern(Node::Sort(successor)))
+                let (term, successor) = self.infer_sort(level)?;
+                return Ok((term, self.store.intern(Node::Sort(successor))));
             }
             Expr::BVar(index) => {
                 let (stored, shift) = binding(&self.context, index)?;

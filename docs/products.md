@@ -33,6 +33,19 @@ Applications of a checked definition `fun x : Sort u => x` can
 use the argument itself, after the ordinary argument check.
 `product_fallback_checks_constant_arguments` exercises this boundary.
 
+For telescope domains, the sort rule and each checked sort identity are
+schematic in their universe levels. Charge a product visit for the first
+literal sort and for each identity signature used on a literal sort in
+that telescope. Later instances do only level work, not recursive product
+inference. `Signature::sort_identity_domain` reads the **uninstantiated**
+level `u` from the checked lambda, whose type is `Sort u → Sort u`.
+For every new application judgment, bind the full universe vector with
+`Scope::with_arguments` (including unused arguments), then compare the
+instantiated `u` with the successor of the argument level in the caller's
+scope. Only equality permits returning the argument's sort judgment;
+the codomain is closed. Level normalization and argument charges still
+apply. Other terms use ordinary inference, including non-sort arguments.
+
 * Infer `Sort u : Sort (succ u)`. Look up `#i` in the prefix before its
   binder, lifting the stored type by `i + 1` when using it here.
 * For `∀ x : A, B`, require `A : Sort u` before extending by **A**, not

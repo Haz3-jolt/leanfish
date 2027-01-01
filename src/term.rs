@@ -60,9 +60,15 @@ pub struct Signature {
 }
 
 impl Signature {
-    pub fn is_sort_identity(&self, arena: &Arena) -> bool {
-        matches!(self.body.map(|id| arena.get(id)), Some(Expr::Lam{domain,body})
-            if matches!(arena.get(*domain),Expr::Sort(_)) && arena.get(*body)==&Expr::BVar(0))
+    pub fn sort_identity_domain(&self, arena: &Arena) -> Option<LevelId> {
+        if let Expr::Lam { domain, body } = *arena.get(self.body?)
+            && let Expr::Sort(level) = *arena.get(domain)
+            && arena.get(body) == &Expr::BVar(0)
+        {
+            Some(level)
+        } else {
+            None
+        }
     }
 }
 
