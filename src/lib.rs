@@ -8,6 +8,7 @@ mod kernel;
 mod level;
 #[cfg_attr(not(any(test, kani)), allow(dead_code))]
 mod nat_eligibility;
+mod natural;
 mod term;
 
 #[cfg(test)]
@@ -47,7 +48,11 @@ fn check_records<R: BufRead>(
             | export::Record::Expr(_)
             | export::Record::Level(_) => continue,
             export::Record::Structure(group) => {
+                let natural = group.natural(decoder, &arena);
                 group.publish(declarations)?;
+                if natural.is_some() {
+                    arena.nat = natural;
+                }
                 #[cfg(test)]
                 {
                     decoder.published_groups += 1;

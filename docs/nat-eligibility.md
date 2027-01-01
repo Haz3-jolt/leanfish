@@ -7,8 +7,10 @@ adapters are fixtures under `cfg(test)` and `cfg(kani)`. In particular,
 `check_records` publishes checked definition bodies with their signatures.
 The [direct recursion checker](recursive.md)
 checks the Nat equations but publishes only a `Recursor::Direct` marker on the
-recursor signature, not the rules. There is no adapter binding these bodies to
-the canonical family roles and checked equations needed by `CheckedDeclView`.
+recursor signature, not the rules. The [literal checker](naturals.md) supplies
+`CheckedNat` with the family, zero and successor IDs, not operation evidence.
+There is no adapter binding these bodies to the canonical family roles and
+checked equations needed by `CheckedDeclView`.
 Do not use `Inductive::check_structure` as proof of recursor semantics.
 
 ## Contract and assumptions
@@ -101,33 +103,35 @@ and 35 tokens). Separate Rust tests change each operation and Nat dependency
 token in turn. These are not proofs of arbitrary input decoding, provider
 invariants, native arithmetic correctness or end-to-end consistency.
 
-### Local cb9adefe replay, R-1388
+### Local cb9adefe replay, R-1433
 
 The identical bytes went to `leanchecker --from-export /dev/stdin` and the
 locked release binary. All seven declaration records in the fresh Lean export
 check, including both `Control.add` and `Control.forged`. Type checking does
-not authorize native addition. The differential checks each declaration prefix,
-the prefixes immediately before and through the first `natVal` and the entire
-stream. All four frozen inputs stop **before eligibility** with `unsupported:
-expression`. In particular, `Nat.add` and `addZero` check in the addition
-input, as does `Nat.beq` in the swapped-Bool input. Checking a `Bool` group
-does not establish the constructor roles required for native comparison.
+not authorize native addition. The differential checks the declaration and
+literal prefixes up to the first failing theorem, immediately before and
+through that theorem, and the entire stream. All four operation definitions
+check. The three rejections are `invalid: product type mismatch` during
+ordinary checking, not decisions by the isolated validator. Checking the
+swapped `Bool` group does not establish constructor roles for comparison.
 
-| `bad/bad-prelude` input | Pinned Lean default kernel | First unsupported record (line) |
+| `bad/bad-prelude` input | Pinned Lean default kernel | First leanfish stop (line) |
 | --- | --- | --- |
-| nat-add-native | accepts | `natVal 2` (183) |
-| forged-nat-mul-false | accepts | `natVal 0` (139) |
-| nat-lor-sampled | accepts | `natVal 7` (158) |
-| forged-bool-swapped-beq-false | rejects `bad_bool_eq` | `natVal 0` (174) |
+| nat-add-native | accepts | rejects `bad` (191) |
+| forged-nat-mul-false | accepts | rejects `bad_eq` (164) |
+| nat-lor-sampled | accepts | `lorZero` (184): unsupported positive natural recursor |
+| forged-bool-swapped-beq-false | rejects `bad_bool_eq` | rejects `bad_bool_eq` (184) |
 
-Local base `33c54438ad98691354c79accf37a49d319593d74` versus this worktree:
-493 unchanged outcomes (166 good accepted, 144 bad rejected, 183 unsupported),
+Local base `61faa1a5388083e8221919538f86070d2e0d1b76` versus this worktree:
+493 unchanged outcomes (172 good accepted, 157 bad rejected, 164 unsupported),
 no wrong or lost decisions, crashes or timeouts. The complete accepted streams
-contain 178 definitions, 42 theorems and 221 inductive groups (224 types,
-288 constructors and 224 recursors). Including partial streams, both runs of
-`structures::frozen_progress` report 162,218 parsed records, 6,960 verified
-declarations and 1,509 published groups. The 119 expression declines split
-into 117 `natVal` and two `strVal` records. **Zero additional fully checked
+contain 211 definitions, 46 theorems and 242 inductive groups (245 types,
+316 constructors and 245 recursors). Including partial streams, both runs of
+`structures::frozen_progress` report 392,959 parsed records, 12,044 verified
+declarations and 2,146 published groups. Positive natural recursion accounts
+for 79 declines (45 good, 34 bad). The six accepts and thirteen rejections
+recovered since `266e128550bf` are already present on the pinned base.
+**Zero additional fully checked
 declarations, zero additional complete verdicts, zero changed decline reasons.**
 This is not an independent integrated result. Keep CI and review, and require
 lean-ops paired public and full Mathlib reports on the exact refreshed base

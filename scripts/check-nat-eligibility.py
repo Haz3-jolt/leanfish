@@ -95,19 +95,17 @@ def replay(archive, binary):
     def check(data):
         return subprocess.run([binary], input=data, capture_output=True, timeout=30, env={})
 
-    def frontier(case, data, declarations, literal=None):
+    def frontier(case, data, expected, outcome=None):
         lines = data.splitlines(keepends=True)
         names = {0: ""}
         positions = []
-        stop = len(lines)
+        ends = set()
         for index, row in enumerate(map(json.loads, lines)):
             record_name(names, row)
             if "natVal" in row:
-                if row["natVal"] != literal:
-                    raise SystemExit(f"{case}: unexpected literal at line {index + 1}")
-                stop = index
-                break
-            if "inductive" in row:
+                entry = "natVal", row["natVal"]
+                ends.add(index)
+            elif "inductive" in row:
                 entry = "inductive", names[row["inductive"]["types"][0]["name"]]
             elif "def" in row:
                 entry = "def", names[row["def"]["name"]]
@@ -115,25 +113,30 @@ def replay(archive, binary):
                 entry = "thm", names[row["thm"]["name"]]
             else:
                 continue
-            if len(positions) == len(declarations) or entry != declarations[len(positions)]:
-                raise SystemExit(f"{case}: unexpected declaration {entry} at line {index + 1}")
+            if len(positions) == len(expected) or entry != expected[len(positions)]:
+                raise SystemExit(f"{case}: unexpected record {entry} at line {index + 1}")
             positions.append(index)
-        if len(positions) != len(declarations) or (literal is not None and stop == len(lines)):
+            if outcome and len(positions) == len(expected):
+                break
+        if len(positions) != len(expected):
             raise SystemExit(f"{case}: missing declaration or literal")
         before = check(b"".join(lines[:positions[0]]))
         if before.returncode != 1 or before.stdout or before.stderr.strip() != b"malformed: no checked declaration":
             raise SystemExit(f"{case}: unexpected outcome before first declaration: {before}")
-        for end in [index + 1 for index in positions] + [stop]:
+        stop = positions.pop() if outcome else len(lines)
+        ends.add(stop)
+        ends.update(index + 1 for index in positions)
+        for end in sorted(ends):
             run = check(b"".join(lines[:end]))
             if run.returncode or run.stdout or run.stderr:
                 raise SystemExit(f"{case}: expected checked prefix through line {end}: {run}")
-        if literal is None:
+        if outcome is None:
             print(f"{case}: leanfish checked all {len(positions)} declaration records")
             return
         for run in (check(b"".join(lines[:stop + 1])), check(data)):
-            if run.returncode != 2 or run.stderr.strip() != b"unsupported: expression" or run.stdout:
+            if (run.returncode, run.stderr.strip()) != outcome or run.stdout:
                 raise SystemExit(f"{case}: unexpected release outcome {run}")
-        print(f"{case}: leanfish unsupported: expression; natVal {literal} line {stop + 1}")
+        print(f"{case}: leanfish {outcome[1].decode()}; {expected[-1][1]} line {stop + 1}")
 
     frontier("controls", differential(), [
         ("inductive", "Nat"), ("def", "Control.add"), ("def", "Control.forged"), ("def", "Control.mul"),
@@ -144,16 +147,26 @@ def replay(archive, binary):
         [("inductive", name) for name in ("Eq", "Bool", "Nat")]
         + [("def", name) for name in ("False", "True", "True.intro")]
     )
+    mismatch = 1, b"invalid: product type mismatch"
+    recursor = 2, b"unsupported: positive natural recursor"
     cases = [
-        ("nat-add-native", through_is_zero + [("def", "Nat.add"), ("thm", "addZero")], "2"),
-        ("forged-nat-mul-false", through_intro, "0"),
-        ("nat-lor-sampled", through_is_zero, "7"),
-        ("forged-bool-swapped-beq-false", through_intro + [("def", "Nat.beq")], "0"),
+        ("nat-add-native", through_is_zero + [
+            ("def", "Nat.add"), ("thm", "addZero"), ("natVal", "2"), ("thm", "bad"),
+        ], mismatch),
+        ("forged-nat-mul-false", through_intro + [
+            ("natVal", "0"), ("natVal", "1"), ("def", "Nat.mul"), ("thm", "lem"), ("thm", "bad_eq"),
+        ], mismatch),
+        ("nat-lor-sampled", through_is_zero + [
+            ("natVal", "7"), ("def", "Nat.lor"), ("natVal", "1"), ("thm", "lorZero"),
+        ], recursor),
+        ("forged-bool-swapped-beq-false", through_intro + [
+            ("def", "Nat.beq"), ("natVal", "0"), ("thm", "bad_bool_eq"),
+        ], mismatch),
     ]
     with tarfile.open(archive) as inputs:
-        for case, declarations, literal in cases:
+        for case, records, outcome in cases:
             data = inputs.extractfile(f"bad/bad-prelude/{case}.ndjson").read()
-            frontier(case, data, declarations, literal)
+            frontier(case, data, records, outcome)
             lean = subprocess.run(
                 ["leanchecker", "--from-export", "/dev/stdin"], input=data, capture_output=True, timeout=30
             )
