@@ -94,6 +94,14 @@ pub(crate) fn projection_field(
 }
 
 impl Signature {
+    // A family and its eliminator share checked metadata. Some eliminators
+    // (including fieldless singletons) need no specialized adapter.
+    pub(crate) fn recursor_info(&self) -> Option<&InductiveInfo> {
+        self.inductive
+            .as_deref()
+            .filter(|info| info.family != self.name)
+    }
+
     pub fn sort_identity_domain(&self, arena: &Arena) -> Option<LevelId> {
         if let Expr::Lam { domain, body } = *arena.get(self.body?)
             && let Expr::Sort(level) = *arena.get(domain)
