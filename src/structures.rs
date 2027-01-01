@@ -23,6 +23,200 @@ fn run(input: &str) -> (Result<(), CheckError>, usize, Declarations) {
     (result, decoder.decoded, declarations)
 }
 
+#[test]
+#[ignore = "requires pinned exports from scripts/check-structures.sh"]
+fn large_structure_rollback() {
+    let directory = std::path::PathBuf::from(std::env::var_os("STRUCTURE_EXPORTS").unwrap());
+    let rollback = |file: &str, reason| {
+        let input = std::fs::read_to_string(directory.join(file)).unwrap();
+        let (prefix, _) = input.trim_end().rsplit_once('\n').unwrap();
+        let (result, decoder, declarations) = measure(input.as_bytes());
+        assert_eq!(result, Err(Invalid(reason)), "{file}");
+        assert_eq!(decoder.published_groups, 0);
+        assert_eq!(declarations, run(prefix).2);
+    };
+    let mut successors = Vec::new();
+    for prefix in ["", "Pi"] {
+        for join in ["", "Max", "Imax"] {
+            for variant in ["Shared", "180", "Relevant", "Both"] {
+                successors.push(format!("Successors{prefix}{join}{variant}"));
+            }
+        }
+    }
+    for (family, count) in [
+        ("Annotated25000", 4),
+        ("FreshAnnotated25000", 4),
+        ("UnusedAnnotated14286", 4),
+        ("WideAnnotated4096", 4),
+        ("WideAnnotated31250", 4),
+        ("AnnotatedMax22x128", 4),
+        ("AnnotatedMax96x128", 4),
+        ("AnnotatedMax96x5600", 4),
+        ("AnnotatedMax96x6200", 4),
+        ("AnnotatedMax22x26000", 4),
+        ("DistinctLevels", 4),
+        ("SharedBody950", 4003),
+        ("SharedBody1000", 4003),
+        ("SharedBodyPrefixes2800", 2803),
+        ("SharedBodyPrefixes2900", 2903),
+        ("Successors160", 4),
+        ("SuccessorsMax20Slots", 4),
+        ("SuccessorsMax22Slots", 4),
+        ("SuccessorsApplied1x380", 4),
+        ("SuccessorsApplied64x380", 4),
+        ("SuccessorsApplied128x360", 4),
+        ("SuccessorsApplied128x380", 4),
+        ("AliasMaximum5", 4),
+        ("AliasMaximum800", 4),
+        ("DistinctAliasMaximum4", 4),
+        ("DistinctAliasMaximum5", 4),
+        ("EqualAliasMaximum", 4),
+        ("SuccessorAliasMaximum", 4),
+        ("PiEqualAliasMaximum", 4),
+        ("PiSuccessorAliasMaximum", 4),
+        ("RepeatedAliasMaximum", 4),
+        ("PiRepeatedAliasMaximum", 4),
+        ("DisjointAliasMaximum48", 4),
+        ("PiDisjointAliasMaximum48", 4),
+        ("DisjointAliasMaximum54", 4),
+        ("PiDisjointAliasMaximum54", 4),
+        ("Maximum96", 3),
+        ("DistinctMaximum96", 3),
+        ("Wide225000", 3),
+        ("Wide250000", 3),
+        ("Separate4096", 3),
+        ("WideSeparate225000", 3),
+        ("DistinctAnnotated14286", 4),
+        ("DistinctAnnotated100000", 4),
+        ("Distinct100000", 3),
+        ("Fresh50000", 3),
+    ]
+    .into_iter()
+    .chain(successors.iter().map(|family| (family.as_str(), 4)))
+    {
+        let alias = family == "DistinctLevels"
+            || family.starts_with("SharedBody")
+            || family.contains("AliasMaximum")
+            || family.starts_with("Successors");
+        let file = format!("{family}-valid.ndjson");
+        let input = std::fs::read_to_string(directory.join(&file)).unwrap();
+        let (result, decoder, declarations) = measure(input.as_bytes());
+        assert_eq!(result, Ok(()), "{file}");
+        assert_eq!(decoder.published_groups, 1);
+        assert_eq!(declarations.len(), count);
+        rollback(
+            &format!("{family}-forged.ndjson"),
+            "inductive eliminator or rule",
+        );
+        if matches!(family, "Separate4096" | "WideSeparate225000") {
+            for prefix in ["rec", "rule"] {
+                rollback(
+                    &format!("{family}-{prefix}-domain.ndjson"),
+                    "inductive eliminator or rule",
+                );
+            }
+        } else if alias {
+            rollback(
+                &format!("{family}-level.ndjson"),
+                "constructor field universe",
+            );
+        } else if !matches!(family, "Maximum96" | "Wide225000" | "Wide250000") {
+            rollback(&format!("{family}-domain.ndjson"), "product type mismatch");
+        }
+        if matches!(
+            family,
+            "UnusedAnnotated14286" | "WideAnnotated4096" | "WideAnnotated31250"
+        ) || family.starts_with("AnnotatedMax")
+        {
+            rollback(&format!("{family}-level.ndjson"), "product type mismatch");
+        } else if !alias {
+            continue;
+        }
+        for (fault, reason) in [
+            ("scope", "unbound universe parameter"),
+            ("arity", "universe arity mismatch"),
+        ] {
+            rollback(&format!("{family}-{fault}.ndjson"), reason);
+        }
+    }
+    for (file, reason) in [
+        ("Wide15000-forged.ndjson", "inductive eliminator or rule"),
+        ("Wide50000-forged.ndjson", "inductive eliminator or rule"),
+        ("Wide100000-forged.ndjson", "inductive eliminator or rule"),
+        ("Repeated-forged.ndjson", "inductive eliminator or rule"),
+        ("Repeated-level.ndjson", "constructor field universe"),
+        ("FreshLevels-forged.ndjson", "inductive eliminator or rule"),
+        ("FreshLevels-level.ndjson", "constructor field universe"),
+        ("DepIndex-forged.ndjson", "product type mismatch"),
+    ] {
+        rollback(file, reason);
+    }
+}
+
+#[test]
+#[ignore = "requires pinned exports from scripts/check-structures.sh"]
+fn large_enumeration_rollback() {
+    let directory = std::path::PathBuf::from(std::env::var_os("STRUCTURE_EXPORTS").unwrap());
+    for file in [
+        "forged-last.ndjson",
+        "forged-slot.ndjson",
+        "fresh-last.ndjson",
+        "fresh-slot.ndjson",
+    ] {
+        let input = std::fs::File::open(directory.join(file)).unwrap();
+        let (result, decoder, declarations) = measure(std::io::BufReader::new(input));
+        assert_eq!(result, Err(Invalid("inductive eliminator or rule")));
+        assert_eq!(decoder.published_groups, 0);
+        assert!(declarations.is_empty());
+    }
+}
+
+#[test]
+#[ignore = "requires pinned exports from scripts/check-structures.sh"]
+fn general_groups() {
+    let directory = std::path::PathBuf::from(std::env::var_os("STRUCTURE_EXPORTS").unwrap());
+    let input = std::fs::read_to_string(directory.join("groups.ndjson")).unwrap();
+    let (result, _, entries) = run(&input);
+    result.unwrap();
+    let info = |name| entries[&NameId(name)].inductive.as_deref().unwrap();
+    assert!(info(1).has_projections && info(1).has_eta);
+    assert_eq!(info(1), info(9));
+    assert_eq!(info(1).constructors[0].num_fields, 2);
+    assert_eq!((info(14).num_indices, info(14).num_minors), (2, 3));
+    assert_eq!((info(97).num_indices, info(98).num_indices), (1, 2));
+    assert_eq!(info(98), info(110));
+    assert_eq!((info(110).num_motives, info(110).num_minors), (2, 3));
+    assert_eq!(info(110).constructors[0].rhs.unwrap().index(), 746);
+    for (from, to) in [
+        (
+            r#""body":10,"name":8,"type":5"#,
+            r#""body":10,"name":8,"type":9"#,
+        ),
+        (r#""arg":9,"fn":60"#, r#""arg":21,"fn":60"#),
+        (r#""name":44,"us":[6,1]"#, r#""name":54,"us":[6,1]"#),
+        (r#""rhs":746"#, r#""rhs":716"#),
+        (r#""induct":98"#, r#""induct":97"#),
+        (r#""all":[97,98]"#, r#""all":[98,97]"#),
+    ] {
+        let (prefix, _) = input.split_once(from).unwrap();
+        let before = run(&prefix[..prefix.rfind('\n').unwrap()]).2;
+        let (result, _, after) = run(&change(&input, from, to));
+        assert!(
+            matches!(result, Err(Invalid(_) | Malformed(_))),
+            "{from}: {result:?}"
+        );
+        assert_eq!(before, after, "{from}");
+    }
+    let (prefix, last) = input.trim_end().rsplit_once('\n').unwrap();
+    let mut group: Value = serde_json::from_str(last).unwrap();
+    for field in ["ctors", "recs"] {
+        group["inductive"][field].as_array_mut().unwrap().reverse();
+    }
+    let (result, _, reordered) = run(&format!("{prefix}\n{group}"));
+    result.unwrap();
+    assert_eq!(entries, reordered);
+}
+
 fn stop_record<R: BufRead>(decoder: &export::Decoder<R>) -> (usize, String, Value) {
     let (position, line) = decoder.current_record();
     let record: serde_json::Map<String, Value> = serde_json::from_str(line).unwrap();
@@ -135,6 +329,115 @@ fn mutate(input: &str, expr: Option<u32>, path: &str, replacement: Value) -> Str
 }
 
 #[test]
+#[ignore = "requires pinned exports from scripts/check-structures.sh"]
+fn general_structures() {
+    let directory = std::path::PathBuf::from(std::env::var_os("STRUCTURE_EXPORTS").unwrap());
+    for (family, prior, edits) in [
+        (
+            "Mixer",
+            1,
+            [
+                (r#""str":"u_1""#, r#""str":"freshTarget""#),
+                (r#""us":[7]"#, r#""us":[6]"#),
+                (
+                    r#""body":13,"name":15,"type":13"#,
+                    r#""body":13,"name":15,"type":2"#,
+                ),
+                (r#""rhs":59"#, r#""rhs":58"#),
+            ]
+            .as_slice(),
+        ),
+        (
+            "Couplet",
+            0,
+            &[
+                (r#""ie":2,"sort":5"#, r#""ie":2,"sort":3"#),
+                (r#""us":[1,2]"#, r#""us":[2,1]"#),
+                (r#""arg":16,"fn":35"#, r#""arg":5,"fn":35"#),
+            ],
+        ),
+        (
+            "Crate",
+            4,
+            &[
+                (
+                    r#""body":57,"name":17,"type":4"#,
+                    r#""body":57,"name":17,"type":56"#,
+                ),
+                (
+                    r#""body":65,"name":17,"type":7"#,
+                    r#""body":65,"name":17,"type":4"#,
+                ),
+                (r#""rhs":77"#, r#""rhs":76"#),
+            ],
+        ),
+    ] {
+        let input = std::fs::read_to_string(directory.join(format!("{family}.ndjson"))).unwrap();
+        let (result, _, members) = run(&input);
+        result.unwrap();
+        assert_eq!(members.len(), prior + 3);
+        let prefix = input.rsplit_once(r#"{"inductive""#).unwrap().0;
+        let before = run(prefix).2;
+        assert_eq!(before.len(), prior);
+        let rec = members
+            .values()
+            .find(|member| !before.contains_key(&member.name) && member.recursor.is_some())
+            .unwrap();
+        assert_eq!(rec.recursor, Some(term::Recursor::Direct));
+        let info = rec.inductive.as_deref().unwrap();
+        assert_eq!(members[&info.family].inductive.as_deref(), Some(info));
+        assert_eq!(info.constructors.len(), 1);
+        assert!(info.constructors[0].rhs.is_some());
+        for &(from, to) in edits {
+            let (result, _, after) = run(&change(&input, from, to));
+            assert!(result.is_err(), "{family}: {from}");
+            assert_eq!(before, after);
+        }
+        if family == "Crate" {
+            let dependency = input
+                .lines()
+                .find(|line| line.starts_with(r#"{"inductive""#))
+                .unwrap();
+            let missing = change(&input, &format!("{dependency}\n"), "");
+            let (result, _, entries) = run(&missing);
+            assert_eq!(result, Err(Invalid("unknown constant")));
+            assert!(entries.is_empty());
+            let group = change(
+                input.lines().last().unwrap(),
+                r#""type":59"#,
+                r#""type":81"#,
+            );
+            let wrong_level = format!(
+                r#"{prefix}{{"ie":78,"const":{{"name":1,"us":[0]}}}}
+{{"ie":79,"app":{{"fn":78,"arg":3}}}}
+{{"ie":80,"forallE":{{"name":17,"binderInfo":"default","type":79,"body":57}}}}
+{{"ie":81,"forallE":{{"name":3,"binderInfo":"implicit","type":0,"body":80}}}}
+{group}
+"#
+            );
+            let (result, _, entries) = run(&wrong_level);
+            assert_eq!(result, Err(Invalid("product type mismatch")));
+            assert_eq!(before, entries);
+        }
+    }
+}
+
+#[test]
+fn generated_structure_targets() {
+    for (input, target) in [(BOX, "u"), (STRUCTURES, "u_1")] {
+        run(input).0.unwrap();
+        let renamed = change(
+            input,
+            &format!(r#""str":"{target}""#),
+            r#""str":"freshTarget""#,
+        );
+        let (result, _, entries) = run(&renamed);
+        assert!(matches!(result, Err(Invalid(_))), "{result:?}");
+        assert!(entries.is_empty());
+    }
+}
+
+#[test]
 fn singleton_publication_is_atomic() {
     let input = include_str!("../tests/fixtures/singletons.ndjson");
     let forged = change(input, r#""str":"u""#, r#""str":"lift""#);
@@ -150,6 +453,16 @@ fn singleton_publication_is_atomic() {
         let signature = &entries[&NameId(name)];
         assert_eq!(signature.params.len(), arity);
         assert!(signature.recursor.is_none());
+    }
+    for (family, ctor, rec) in [(1, 3, 4), (9, 10, 11), (13, 14, 15), (17, 19, 20)] {
+        let info = entries[&NameId(family)].inductive.as_deref().unwrap();
+        assert_eq!(entries[&NameId(rec)].inductive.as_deref(), Some(info));
+        assert_eq!(info.family, NameId(family));
+        assert!(entries[&NameId(ctor)].inductive.is_none());
+        assert_eq!(info.constructors.len(), 1);
+        assert_eq!(info.constructors[0].name, NameId(ctor));
+        assert_eq!(info.constructors[0].num_fields, 0);
+        assert!(info.constructors[0].rhs.is_some());
     }
     let (prefix, _) = input.rsplit_once(r#"{"inductive""#).unwrap();
     let (result, _, before) = run(prefix);
@@ -197,31 +510,44 @@ fn checked_members_and_downstream_definition() {
 }
 
 #[test]
+fn failed_projection_preserves_the_checked_prefix() {
+    let input = include_str!("../tests/fixtures/prod-snd.ndjson");
+    let (prefix, _) = input.split_once(r#"{"in":16,"#).unwrap();
+    let (result, _, before) = run(prefix);
+    result.unwrap();
+    assert_eq!(before[&NameId(1)].inductive, before[&NameId(9)].inductive);
+    assert!(before[&NameId(14)].body.is_some());
+    for (path, replacement, error) in [
+        (
+            "/proj/typeName",
+            9,
+            Invalid("projection receiver type mismatch"),
+        ),
+        (
+            "/proj/typeName",
+            7,
+            Unsupported("no verified projection descriptor"),
+        ),
+        ("/proj/idx", 2, Invalid("projection index out of range")),
+        ("/proj/idx", 0, Invalid("product type mismatch")),
+    ] {
+        let forged = mutate(input, Some(53), path, json!(replacement));
+        let (result, _, after) = run(&forged);
+        assert_eq!(result, Err(error));
+        assert_eq!(after, before);
+    }
+}
+
+#[test]
 fn invalid_downstream_terms_do_not_publish() {
-    for (from, to, reason) in [
-        (
-            r#""us":[1,4]"#,
-            r#""us":[4,1]"#,
-            "structure parameter universe",
-        ),
-        (
-            r#""us":[1,4]"#,
-            r#""us":[4,4]"#,
-            "structure elimination universe",
-        ),
-        (
-            r#""body":4,"name":38"#,
-            r#""body":2,"name":38"#,
-            "structure branch or payload",
-        ),
-        (
-            r#""arg":4,"fn":83"#,
-            r#""arg":2,"fn":83"#,
-            "structure branch or payload",
-        ),
+    for (from, to) in [
+        (r#""us":[1,4]"#, r#""us":[4,1]"#),
+        (r#""us":[1,4]"#, r#""us":[4,4]"#),
+        (r#""body":4,"name":38"#, r#""body":2,"name":38"#),
+        (r#""arg":4,"fn":83"#, r#""arg":2,"fn":83"#),
     ] {
         let (result, records, entries) = run(&change(STRUCTURES, from, to));
-        assert_eq!(result, Err(Invalid(reason)));
+        assert_eq!(result, Err(Invalid("product type mismatch")), "{to}");
         assert_eq!((records, entries.len()), (138, 7));
         assert!(!entries.contains_key(&NameId(30)));
     }
@@ -294,7 +620,7 @@ fn shared_namespace_preflights_every_member() {
     );
     let second = change(STRUCTURES, r#""rhs":55"#, r#""rhs":54"#);
     let (result, records, entries) = run(&second);
-    assert_eq!(result, Err(Invalid("structure eliminator or rule")));
+    assert_eq!(result, Err(Invalid("inductive eliminator or rule")));
     assert_eq!((records, entries.len()), (81, 3));
     assert!(entries.contains_key(&NameId(6)));
 }
@@ -355,7 +681,21 @@ fn descriptive_flags_are_typed_but_do_not_authorize_rules() {
         assert!(entries.is_empty());
         for flag in [false, true] {
             let input = mutate(BOX, None, &path, json!(flag));
-            run(&input).0.unwrap();
+            if key == "hasProjections" && !flag {
+                let (result, _, entries) = run(&input);
+                assert_eq!(result, Err(Invalid("eta requires projections")));
+                assert!(entries.is_empty());
+                run(&mutate(
+                    &input,
+                    None,
+                    "/inductive/types/0/hasEta",
+                    json!(false),
+                ))
+                .0
+                .unwrap();
+            } else {
+                run(&input).0.unwrap();
+            }
             declined(&change(&input, r#""rhs":27"#, r#""rhs":26"#));
         }
     }
@@ -434,16 +774,19 @@ fn concealed_negative_occurrence() {
     input.push_str(r#"{"inductive""#);
     input.push_str(&change(group, r#""type":7"#, r#""type":30"#));
     let (result, _, entries) = run(&input);
-    assert_eq!(result, Err(Unsupported("structure formation or field")));
+    assert_eq!(result, Err(Invalid("negative recursive occurrence")));
     assert!(entries.is_empty());
 }
 
 #[test]
-fn unsupported_group_stops_before_binary_structure() {
+fn small_elimination_then_binary_structure() {
     let (result, records, entries) = run(MAGMA);
-    assert_eq!(result, Err(Unsupported("structure shape")));
-    assert_eq!(records, 54);
-    assert!(entries.is_empty());
+    result.unwrap();
+    assert_eq!(records, MAGMA.lines().count());
+    assert_eq!(entries.len(), 6);
+    let info = entries[&NameId(1)].inductive.as_ref().unwrap();
+    assert!(!info.has_projections);
+    assert!(info.constructors[0].rhs.is_none());
     let isolated = MAGMA
         .replacen(MAGMA.lines().nth(53).unwrap(), "", 1)
         .replace("\n\n", "\n");

@@ -3,14 +3,32 @@ cd "$(dirname "$0")/.."
 mkdir -p target
 work=$(mktemp -d target/indexed.XXXXXXXX)
 trap 'rm -rf "$work"' EXIT
+unset LEAN_SYSROOT
 export LEAN_PATH="$work"
-export PATH="$(lean --print-prefix)/bin:$PATH"
+if lean --stdin <<< 'import Lean' >/dev/null 2>&1; then
+    prefix=$(lean --print-prefix)
+else
+    pin=leanprover/lean4:v4.38.0-rc1
+    if ! elan run "$pin" lean --stdin <<< 'import Lean' >/dev/null 2>&1; then
+        if ! command -v elan >/dev/null; then
+            (cd "$work" && apt-get download elan && dpkg-deb -x elan_*.deb .)
+            export PATH="$PWD/$work/usr/bin:$PATH"
+        fi
+        export ELAN_HOME="$PWD/$work/elan"
+        elan toolchain install "$pin"
+    fi
+    prefix=$(elan run "$pin" lean --print-prefix)
+fi
+export PATH="$prefix/bin:$PATH"
 [[ $(lean --githash) == 4b0b4e960f459d46bcc702df65fcda065cba602f ]]
 lean -R tests/fixtures -o "$work/Indexed.olean" tests/fixtures/Indexed.lean
 leanexport Indexed -- compute Compass.follow HiddenAt > "$work/export.ndjson"
 cmp tests/fixtures/indexed.ndjson "$work/export.ndjson"
 lean -R tests/fixtures -o "$work/WeakIndexed.olean" tests/fixtures/WeakIndexed.lean
 leanexport WeakIndexed -- SmallAt > "$work/weak.ndjson"
+sed 's/"isImpredicative":false/"isImpredicative":true/;s/"isK":false/"isK":true/;s/"k":false/"k":true/' \
+    "$work/weak.ndjson" > "$work/small-k.ndjson"
+sed 's/"k":true/"k":false/' "$work/small-k.ndjson" > "$work/mismatched-k.ndjson"
 errors=$work/errors
 if lean tests/fixtures/BadIndexed.lean > "$errors" 2>&1; then
     echo 'Unexpected success for BadIndexed.lean' >&2
@@ -39,11 +57,28 @@ constructor_domains() {
 {"ie":44,"app":{"fn":43,"arg":0}}
 {"ie":45,"lam":{"binderInfo":"default","body":1,"name":3,"type":0}}
 {"ie":46,"app":{"fn":45,"arg":1}}
-{"ie":47,"forallE":{"binderInfo":"implicit","body":10,"name":4,"type":$point}}
-{"ie":48,"forallE":{"binderInfo":"implicit","body":47,"name":3,"type":$carrier}}
+{"il":4,"max":[1,1]}
+{"ie":47,"sort":4}
+{"in":15,"str":{"pre":0,"str":"Carrier"}}
+{"def":{"all":[15],"hints":{"regular":1},"levelParams":[2],"name":15,"safety":"safe","type":42,"value":0}}
+{"ie":48,"const":{"name":15,"us":[1]}}
+{"in":16,"str":{"pre":0,"str":"Again"}}
+{"def":{"all":[16],"hints":{"regular":1},"levelParams":[2],"name":16,"safety":"safe","type":42,"value":48}}
+{"ie":49,"const":{"name":16,"us":[1]}}
+{"ie":50,"forallE":{"binderInfo":"implicit","body":10,"name":4,"type":$point}}
+{"ie":51,"forallE":{"binderInfo":"implicit","body":50,"name":3,"type":$carrier}}
 EOF
-    tail -n 1 "$work/minimal.ndjson" | sed 's/"type":12}/"type":48}/'
+    tail -n 1 "$work/minimal.ndjson" | sed 's/"type":12}/"type":51}/'
 }
+constructor_domains 47 1 > "$work/ctor-max.ndjson"
+constructor_domains 48 1 > "$work/ctor-alias.ndjson"
+constructor_domains 49 1 > "$work/ctor-alias-chain.ndjson"
+constructor_domains 42 1 > "$work/ctor-successor.ndjson"
+constructor_domains 0 2 > "$work/ctor-unbound.ndjson"
+sed '/^{"inductive"/i {"ie":52,"forallE":{"binderInfo":"implicit","body":36,"name":3,"type":47}}
+     /^{"inductive"/s/"type":37}/"type":52}/' "$work/ctor-max.ndjson" > "$work/rec-max.ndjson"
+sed '/^{"inductive"/i {"ie":52,"lam":{"binderInfo":"implicit","body":40,"name":3,"type":47}}
+     /^{"inductive"/s/"rhs":41}/"rhs":52}/' "$work/ctor-max.ndjson" > "$work/rule-max.ndjson"
 constructor_domains 44 1 > "$work/ctor-carrier-conversion.ndjson"
 constructor_domains 0 46 > "$work/ctor-point-conversion.ndjson"
 constructor_domains 3 1 > "$work/bad-ctor-carrier.ndjson"
@@ -133,18 +168,21 @@ compare() {
         2) grep -q '^unsupported:' "$work/stderr" ;;
     esac
 }
-for input in eq minimal ordinary calls; do
+for input in eq minimal ordinary calls ctor-max ctor-alias ctor-alias-chain; do
     compare "$input" 0 0
 done
-for input in renamed-target unneeded-suffix index rule constructor large swapped-universes bad-point bad-ctor-carrier bad-ctor-point; do
+for input in renamed-target unneeded-suffix index rule constructor large swapped-universes bad-point \
+    bad-ctor-carrier bad-ctor-point ctor-successor ctor-unbound rec-max rule-max; do
     compare "$input" 1 1
 done
-compare ctor-carrier-conversion 0 2
-compare ctor-point-conversion 0 2
-compare weak 0 2
-compare conversion 0 2
-compare seed-conversion 0 2
-compare point-conversion 0 2
-compare seed-carrier 0 2
-compare export 0 2
+compare ctor-carrier-conversion 0 0
+compare ctor-point-conversion 0 0
+compare weak 0 0
+compare small-k 0 0
+compare mismatched-k 1 1
+compare conversion 0 0
+compare seed-conversion 0 0
+compare point-conversion 0 0
+compare seed-carrier 0 0
+compare export 0 0
 LEANFISH_TEST_BIN="$binary" cargo test --locked --test cli indexed::

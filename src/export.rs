@@ -17,6 +17,11 @@ mod recursive;
 mod structure;
 mod v31;
 
+pub(crate) use structure::CheckedNat;
+
+#[cfg(kani)]
+pub(crate) use inductive::motive_target;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Version {
     V31,
@@ -154,13 +159,14 @@ struct Constant {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Let {
     name: u32,
     r#type: u32,
     value: u32,
     body: u32,
-    #[serde(flatten)]
-    _extra: IgnoredAny,
+    #[serde(rename = "nondep")]
+    _nondep: bool,
 }
 
 #[derive(Deserialize)]
@@ -207,6 +213,8 @@ impl DeclRefs {
                 .map(|&id| decoder.name(id))
                 .collect::<Result<_, _>>()?,
             ty: arena.resolve(self.r#type)?,
+            inductive: None,
+            body: None,
             recursor: None,
         })
     }
@@ -340,7 +348,8 @@ enum Field {
     LetE(Object<Let>),
     Proj(Object<Projection>),
     Mdata(Object<MetadataExpr>),
-    #[serde(rename = "natVal", alias = "strVal", alias = "byteArrayVal")]
+    NatVal(String),
+    #[serde(rename = "strVal", alias = "byteArrayVal")]
     Literal(serde_json::Value),
     Def(Object<Definition>),
     Opaque(Object<Opaque>),
@@ -358,6 +367,7 @@ enum Line {
     Lam { ie: u32, lam: Object<Binder> },
     App { ie: u32, app: Object<App> },
     Const { ie: u32, constant: Object<Constant> },
+    NatVal { ie: u32, digits: String },
     Theorem { thm: Object<Thm> },
     Axiom { axiom: Object<Axiom> },
     Succ { il: u32, succ: u32 },
@@ -413,22 +423,29 @@ impl Line {
     fn canonical_binder(mut input: &str) -> Option<Self> {
         fn field<'a>(input: &mut &'a str, separator: char) -> Option<&'a str> {
             let rest = input.strip_prefix(separator)?;
-            let (key, value) = rest.strip_prefix(' ').unwrap_or(rest).split_once(':')?;
+            let rest = rest.strip_prefix(' ').unwrap_or(rest).strip_prefix('"')?;
+            let end = rest.bytes().position(|byte| byte == b'"')?;
+            let (key, suffix) = rest.split_at(end);
+            let value = suffix.strip_prefix("\":")?;
             *input = value.strip_prefix(' ').unwrap_or(value);
-            key.strip_prefix('"')?.strip_suffix('"')
+            Some(key)
         }
 
         fn index(input: &mut &str) -> Option<u32> {
-            let mut value = 0u32;
-            for (offset, byte) in input.bytes().enumerate() {
+            let bytes = input.as_bytes();
+            if bytes.first() == Some(&b'0') && bytes.get(1).is_some_and(u8::is_ascii_digit) {
+                return None;
+            }
+            let mut value = 0u64;
+            for (offset, byte) in input.bytes().take(11).enumerate() {
                 if !byte.is_ascii_digit() {
+                    if offset == 0 {
+                        return None;
+                    }
                     *input = &input[offset..];
-                    return (offset != 0).then_some(value);
+                    return u32::try_from(value).ok();
                 }
-                if offset != 0 && value == 0 {
-                    return None;
-                }
-                value = value.checked_mul(10)?.checked_add(u32::from(byte - b'0'))?;
+                value = value * 10 + u64::from(byte - b'0');
             }
             None
         }
@@ -456,21 +473,22 @@ impl Line {
             }))
         }
 
-        fn entry(input: &mut &str, separator: char) -> Option<Field> {
-            match field(input, separator)? {
-                "ie" => Some(Field::Ie(index(input)?)),
-                "lam" => Some(Field::Lam(binder(input)?)),
-                "forallE" => Some(Field::ForallE(binder(input)?)),
-                _ => None,
+        let (mut ie, mut term) = (None, None);
+        for separator in ['{', ','] {
+            match field(&mut input, separator)? {
+                "ie" => ie = Some(index(&mut input)?),
+                kind @ ("lam" | "forallE") => term = Some((kind, binder(&mut input)?)),
+                _ => return None,
             }
         }
-
-        let first = entry(&mut input, '{')?;
-        let second = entry(&mut input, ',')?;
         if !matches!(input, "}" | "}\n") {
             return None;
         }
-        Self::indexed(first, second)
+        match term? {
+            ("lam", lam) => Some(Self::Lam { ie: ie?, lam }),
+            ("forallE", forall_e) => Some(Self::Pi { ie: ie?, forall_e }),
+            _ => None,
+        }
     }
 
     fn indexed(first: Field, second: Field) -> Option<Self> {
@@ -487,6 +505,7 @@ impl Line {
             (Field::Ie(ie), Field::Lam(lam)) => Self::Lam { ie, lam },
             (Field::Ie(ie), Field::App(app)) => Self::App { ie, app },
             (Field::Ie(ie), Field::Const(constant)) => Self::Const { ie, constant },
+            (Field::Ie(ie), Field::NatVal(digits)) => Self::NatVal { ie, digits },
             (Field::Il(il), Field::Succ(succ)) => Self::Succ { il, succ },
             (Field::Il(il), Field::Max(max)) => Self::Max { il, max },
             (Field::Il(il), Field::Imax(imax)) => Self::Imax { il, imax },
@@ -535,6 +554,7 @@ pub struct Decoder<R> {
     version: Option<Version>,
     names: Vec<NameId>,
     canonical: HashMap<(NameId, Component), NameId>,
+    naturals: HashMap<Box<[u8]>, u32>,
 }
 
 impl<R: BufRead> Decoder<R> {
@@ -561,6 +581,7 @@ impl<R: BufRead> Decoder<R> {
             version: None,
             names: vec![NameId(0)],
             canonical: HashMap::new(),
+            naturals: HashMap::new(),
         }
     }
 
@@ -600,23 +621,37 @@ impl<R: BufRead> Decoder<R> {
         Ok((arena.resolve(binder.r#type)?, arena.resolve(binder.body)?))
     }
 
-    fn expr_refs(&self, arena: &Arena, expr: OtherExpr) -> Result<(), CheckError> {
+    fn other_expr(
+        &self,
+        arena: &mut Arena,
+        ie: u32,
+        expr: OtherExpr,
+    ) -> Result<ExprId, CheckError> {
         match expr {
             OtherExpr::LetE(Object(binding)) => {
                 self.name(binding.name)?;
-                arena.resolve(binding.r#type)?;
-                arena.resolve(binding.value)?;
-                arena.resolve(binding.body)?;
+                let ty = arena.resolve(binding.r#type)?;
+                let value = arena.resolve(binding.value)?;
+                let body = arena.resolve(binding.body)?;
+                return arena.push_pending(ie, Expr::Let { ty, value, body });
             }
             OtherExpr::Proj(Object(projection)) => {
-                self.projection(arena, projection)?;
+                let (owner, index, receiver) = self.projection(arena, projection)?;
+                return arena.push_pending(
+                    ie,
+                    Expr::Proj {
+                        owner,
+                        index,
+                        receiver,
+                    },
+                );
             }
             OtherExpr::Mdata(Object(metadata)) => {
                 arena.resolve(metadata.expr)?;
             }
             OtherExpr::Literal => {}
         }
-        Ok(())
+        Err(Unsupported("expression"))
     }
 
     fn projection(
@@ -642,13 +677,18 @@ impl<R: BufRead> Decoder<R> {
         let name = self.name(decl.name)?;
         let ty = arena.resolve(decl.r#type)?;
         let value = arena.resolve(decl.value)?;
-        let mut members = std::collections::HashSet::new();
-        for member in decl.all {
-            if !members.insert(self.name(member)?) {
-                return Err(Malformed("duplicate declaration group member"));
+        let contains_name = if let [member] = decl.all.as_slice() {
+            self.name(*member)? == name
+        } else {
+            let mut members = std::collections::HashSet::new();
+            for &member in &decl.all {
+                if !members.insert(self.name(member)?) {
+                    return Err(Malformed("duplicate declaration group member"));
+                }
             }
-        }
-        if !members.contains(&name) {
+            members.contains(&name)
+        };
+        if !contains_name {
             return Err(Malformed("invalid declaration group"));
         }
         let params = decl
@@ -656,7 +696,7 @@ impl<R: BufRead> Decoder<R> {
             .into_iter()
             .map(|index| self.name(index))
             .collect::<Result<_, _>>()?;
-        if members.len() != 1 {
+        if decl.all.len() != 1 {
             return Err(Unsupported("mutual declaration"));
         }
         Ok(Theorem {
@@ -673,7 +713,11 @@ impl<R: BufRead> Decoder<R> {
         self.names(decl.level_params)
     }
 
-    pub fn next_record(&mut self, arena: &mut Arena) -> Result<Option<Record>, CheckError> {
+    pub fn next_record(
+        &mut self,
+        arena: &mut Arena,
+        declarations: &crate::Declarations,
+    ) -> Result<Option<Record>, CheckError> {
         self.line.clear();
         if self
             .input
@@ -721,6 +765,13 @@ impl<R: BufRead> Decoder<R> {
                 Record::Expr(arena.push(ie, Expr::Sort(level))?)
             }
             Line::BVar { ie, bvar } => Record::Expr(arena.push(ie, Expr::BVar(bvar as usize))?),
+            Line::NatVal { ie, digits } => {
+                arena.check_next(ie)?;
+                let value = crate::natural::decode(digits.as_bytes(), arena.nat.as_ref(), |key| {
+                    *self.naturals.entry(key.into()).or_insert(ie)
+                })?;
+                Record::Expr(arena.push(ie, value)?)
+            }
             Line::Pi {
                 ie,
                 forall_e: Object(binder),
@@ -813,8 +864,7 @@ impl<R: BufRead> Decoder<R> {
             }
             Line::OtherExpr { ie, expr } => {
                 arena.check_next(ie)?;
-                self.expr_refs(arena, expr)?;
-                return Err(Unsupported("expression"));
+                Record::Expr(self.other_expr(arena, ie, expr)?)
             }
             Line::Opaque {
                 opaque: Object(opaque),
@@ -832,7 +882,7 @@ impl<R: BufRead> Decoder<R> {
                 inductive: Object(group),
             } => {
                 group.check_structure(self, arena)?;
-                Record::Structure(group.check_semantics(self, arena)?)
+                Record::Structure(group.check_semantics(self, arena, declarations)?)
             }
         };
         Ok(Some(record))
@@ -942,12 +992,36 @@ mod binder_tests {
     }
 
     #[test]
+    fn noncanonical_keys_use_typed_decoder() {
+        for line in BINDERS {
+            for key in ["ie", "binderInfo", "body", "name", "type", "lam", "forallE"] {
+                if !line.contains(key) {
+                    continue;
+                }
+                let escaped = format!("\\u{:04x}{}", key.as_bytes()[0], &key[1..]);
+                let input = line.replace(key, &escaped);
+                assert!(Line::canonical_binder(&input).is_none());
+                compare_suffix(&input, Ok(()));
+                for extra in ["λ", ":", r#"\""#] {
+                    let input = line.replace(key, &format!("{key}{extra}"));
+                    assert!(Line::canonical_binder(&input).is_none());
+                    compare_suffix(&input, Err(Malformed("invalid export record")));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn malformed_binders_fall_back() {
         let reject = |input: &str| {
             assert!(Line::canonical_binder(input).is_none(), "{input:?}");
             assert!(serde_json::from_str::<Line>(input).is_err(), "{input:?}");
             compare_suffix(input, Err(Malformed("invalid export record")));
         };
+        reject(r#"{"ie":7,"ie":7}"#);
+        let payload = LAM.strip_prefix(r#"{"ie":7,"#).unwrap();
+        let field = payload.strip_suffix('}').unwrap();
+        reject(&format!("{{{field},{field}}}"));
         for line in BINDERS {
             for end in 1..line.len() {
                 reject(&line[..end]);
@@ -961,7 +1035,9 @@ mod binder_tests {
                     "-1",
                     "1.0",
                     "1e0",
+                    "4294967295x",
                     "4294967296",
+                    "10000000000",
                     "18446744073709551616",
                 ] {
                     reject(&line.replace(digit, bad));
@@ -1032,12 +1108,16 @@ fn incremental_shared_decode() {
         ..Gate::default()
     });
     let mut arena = Arena::default();
-    assert_eq!(decoder.next_record(&mut arena), Ok(Some(Record::Metadata)));
+    let declarations = crate::Declarations::new();
+    assert_eq!(
+        decoder.next_record(&mut arena, &declarations),
+        Ok(Some(Record::Metadata))
+    );
     assert_eq!(decoder.input.premature, 0);
     for (offset, line) in lines.enumerate() {
         assert!(decoder.input.available.is_empty());
         decoder.input.available = line;
-        let record = decoder.next_record(&mut arena);
+        let record = decoder.next_record(&mut arena, &declarations);
         assert_eq!(decoder.input.premature, 0);
         let expected = match offset {
             0 => Record::Name(NameId(1)),
@@ -1065,5 +1145,5 @@ fn incremental_shared_decode() {
     assert!(std::ptr::eq(arena.get(domain), arena.get(body)));
     assert_eq!(*arena.get(body), Expr::BVar(0));
     decoder.input.eof = true;
-    assert_eq!(decoder.next_record(&mut arena), Ok(None));
+    assert_eq!(decoder.next_record(&mut arena, &declarations), Ok(None));
 }

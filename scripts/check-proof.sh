@@ -18,28 +18,30 @@ done
 timeout -k 10s 120s kani src/level/atom.rs --target-dir target/proof --harness wide_parameter_rules --exact --output-format terse
 timeout -k 10s 120s kani src/level/atom.rs --target-dir target/proof --harness guarded_level_rules --exact --output-format terse
 timeout -k 10s 120s kani src/level/substitution.rs --target-dir target/proof --harness exact_simultaneous_bindings --exact --output-format terse
-for harness in export::projection::parameter_selection_and_lift export::projection::two_field_projection \
+for harness in export::inductive::{motive_universes,schema::binder_relocation,formation::elimination_permissions} \
+               export::projection::parameter_selection_and_lift export::projection::two_field_projection \
                kernel::prefix_reuse_matches_validation kernel::borrowed_tail_checks_both_variables \
                export::v31::proofs::exact_version export::v31::proofs::polymorphic_values \
                export::recursive::direct_call_operand \
-               export::inductive::motive_universes \
-               export::structure::singleton::singleton_elimination \
+               export::inductive::formation::singleton_elimination \
+               export::inductive::schema::proofs::{prefix_application,structure_formation,structure_rule} \
+               export::structure::natural::natural_identity natural::{decimal_and_typing,decimal_overflow} \
+               indexed::schema::proof::indexed_{constructor,elimination,computation} \
                kernel::eta::proofs::fresh_index kernel::eta::proofs::typed_expansion \
                kernel::unit_like::proofs::unit_like_structure_rule kernel::unit_like::proofs::unit_like_product_rule \
                kernel::definition::complete_signature level::product_universes \
-               kernel::structure::structure_application \
+               kernel::recursor_key kernel::saturated_spine kernel::structure::structure_application \
                kernel::enumeration::{enumeration_application,enumeration_forwarding} \
-               kernel::product::proofs::{formation,scoped_lookup,application,binder_cutoffs,variable_edits}; do
+               kernel::product::conversion::proofs::{natural_successor,beta_zeta,projection_and_iota,structure_eta_guard,proof_irrelevance} \
+               kernel::product::proofs::{formation,scoped_lookup,application,binder_cutoffs,aligned_binders,variable_lift,variable_edits} \
+               kernel::product::proofs::{spine_edits,let_and_projection_cutoffs,projection_selection}; do
     timeout -k 10s 120s cargo kani --lib --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
-for harness in lifted_field structure_rule; do
+for harness in lifted_field structure_rule field_parameters telescope_arguments; do
     timeout -k 10s 120s kani src/export/structure/schema.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
 for harness in only_uniform_direct_fields recursive_calls_in_field_order; do
     timeout -k 10s 120s kani src/export/recursive/field.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
-done
-for harness in proof::indexed_{constructor,elimination,computation}; do
-    timeout -k 10s 120s kani src/indexed/schema.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
 for harness in strictly_positive_function_fields occurrence::higher_order_ih_preserves_bindings; do
     RUSTFLAGS=--edition=2024 timeout -k 10s 120s kani examples/recursive/proofs.rs --target-dir target/proof --harness "$harness" --exact --output-format terse

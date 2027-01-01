@@ -1,18 +1,17 @@
-use super::structure::CheckedGroup;
-use super::{Arena, Component, Constructor, Decoder, InductiveType, NameId, Object, Recursor};
+use super::{Arena, Constructor, Decoder, InductiveType, Object, Recursor};
 use crate::CheckError::{self, Unsupported};
 use crate::indexed::{Candidate, Flags};
 use crate::term;
 use std::io::BufRead;
 
 impl InductiveType {
-    pub(super) fn check_indexed(
+    pub(super) fn indexed_adapter(
         &self,
         ctor: &Constructor,
         rec: &Recursor,
         decoder: &Decoder<impl BufRead>,
         arena: &Arena,
-    ) -> Result<CheckedGroup, CheckError> {
+    ) -> Result<term::Recursor, CheckError> {
         let flags = Flags {
             large: self.has_large_elim,
             is_k: self.is_k,
@@ -28,24 +27,22 @@ impl InductiveType {
         }
         let family = self.decl.signature(decoder, arena)?;
         let constructor = ctor.decl.signature(decoder, arena)?;
-        let mut recursor = rec.decl.signature(decoder, arena)?;
+        let recursor = rec.decl.signature(decoder, arena)?;
         let candidate = Candidate {
             family: (&family).into(),
             ctor: (&constructor).into(),
             rec: (&recursor).into(),
-            target_names: ["u", "u_1"].map(|name| {
-                decoder
-                    .canonical
-                    .get(&(NameId(0), Component::Str(name.into())))
-                    .map(|id| id.0)
-            }),
+            target: decoder
+                .recursor_target(&family.params, &recursor.params, true)
+                .ok()
+                .flatten()
+                .map(|id| id.0),
             params: self.num_params,
             indices: self.num_indices,
             fields: ctor.num_fields,
             rhs: rec.rules.first().map(|Object(rule)| rule.rhs),
             flags,
         };
-        recursor.recursor = Some(term::Recursor::Indexed(candidate.check(arena)?));
-        Ok(CheckedGroup::new(family, [constructor], recursor))
+        Ok(term::Recursor::Indexed(candidate.check(arena)?))
     }
 }

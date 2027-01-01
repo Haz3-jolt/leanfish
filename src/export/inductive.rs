@@ -6,35 +6,30 @@ use std::collections::{HashMap, HashSet};
 use std::io::BufRead;
 
 mod arity;
-pub(super) mod enumeration;
+#[cfg(test)]
+mod enumeration;
+mod formation;
+mod schema;
 
-fn motive_target(
+pub(crate) fn motive_target(
     family: &[NameId],
     levels: &[NameId],
     large: bool,
-    root: impl Fn(usize) -> Option<NameId>,
+    canonical: impl Fn(usize) -> Option<NameId>,
 ) -> Result<Option<NameId>, CheckError> {
-    let invalid = Invalid("recursor universes");
+    const MISMATCH: CheckError = Invalid("recursor universe");
     if !large {
-        return (levels == family).then_some(None).ok_or(invalid);
-    }
-    let [target, inherited @ ..] = levels else {
-        return Err(invalid);
-    };
-    if inherited != family {
-        return Err(invalid);
+        return (levels == family).then_some(None).ok_or(MISMATCH);
     }
     for suffix in 0..=family.len() {
-        let Some(candidate) = root(suffix) else {
-            break;
-        };
-        if !family.contains(&candidate) {
-            return (*target == candidate)
-                .then_some(Some(candidate))
-                .ok_or(invalid);
+        let target = canonical(suffix).ok_or(MISMATCH)?;
+        if !family.contains(&target) {
+            return (levels.split_first() == Some((&target, family)))
+                .then_some(Some(target))
+                .ok_or(MISMATCH);
         }
     }
-    Err(invalid)
+    Err(MISMATCH)
 }
 
 impl<R: BufRead> Decoder<R> {
@@ -103,8 +98,11 @@ fn check_arity(arena: &Arena, ty: u32, expected: u64) -> Result<(), CheckError> 
     }
 }
 
-fn needs_reduction(expr: &Expr) -> bool {
-    matches!(expr, Expr::App { .. } | Expr::Const { .. })
+pub(super) fn needs_reduction(expr: &Expr) -> bool {
+    matches!(
+        expr,
+        Expr::App { .. } | Expr::Const { .. } | Expr::Let { .. } | Expr::Proj { .. }
+    )
 }
 
 impl Recursor {

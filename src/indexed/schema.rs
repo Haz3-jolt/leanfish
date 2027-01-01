@@ -38,7 +38,7 @@ pub struct Candidate {
     pub family: Signature,
     pub ctor: Signature,
     pub rec: Signature,
-    pub target_names: [Option<u32>; 2],
+    pub target: Option<u32>,
     pub params: u32,
     pub indices: u32,
     pub fields: u32,
@@ -67,6 +67,7 @@ impl Terms<'_> {
         self.0(id)
     }
 
+    #[cfg(kani)]
     pub fn recursor(self, value: u32) -> Option<u32> {
         let (_, call) = self.telescope::<4>(value, true).ok()?;
         let (Rec(name, _, _), _) = self.spine::<6>(call).ok()? else {
@@ -149,7 +150,7 @@ impl Schema {
 impl Candidate {
     pub fn validate(&self, terms: Terms<'_>) -> Check<Eliminator> {
         let schema = self.derive(terms)?;
-        schema.check_rec(terms, &self.rec, self.rhs, self.target_names)?;
+        schema.check_rec(terms, &self.rec, self.rhs, self.target)?;
         Ok(Eliminator {
             family: self.family.name,
             rec: self.rec.name,
@@ -233,17 +234,12 @@ impl Schema {
         terms: Terms<'_>,
         rec: &Signature,
         rhs: Option<u32>,
-        [base, suffixed]: [Option<u32>; 2],
+        expected: Option<u32>,
     ) -> Check<()> {
         let &[target, source] = rec.params.as_slice() else {
             return Err(Invalid);
         };
         require(source == self.level && target != 0 && target != source)?;
-        let expected = if base == Some(self.level) {
-            suffixed
-        } else {
-            base
-        };
         require(expected == Some(target))?;
         let tail = self.premises(terms, rec.ty, target, false)?;
         let ([at, major], conclusion) = terms.telescope(tail, false)?;
@@ -262,6 +258,7 @@ pub struct Eliminator {
     ctor: u32,
 }
 
+#[cfg(kani)]
 impl Eliminator {
     pub fn compute(&self, terms: Terms<'_>, probe: &Signature, value: u32) -> Check<u32> {
         let &[level, target] = probe.params.as_slice() else {
