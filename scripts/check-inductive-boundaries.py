@@ -29,7 +29,7 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
                     unused=0, maximum=0, separate_prefixes=False, verify=check, vary_maximum=False,
                     live_joins=0, successor=False, function_field=False, disjoint=False, successors=1,
                     vary_relevant=False, join=None, width=128, maximum_slots=1, applied=False,
-                    shared_depth=0):
+                    shared_depth=0, successive=False):
     records = list(map(json.loads, (directory / "NBox.ndjson").read_text().splitlines()))
     group = records.pop()["inductive"]
     records[1]["str"]["str"] = name
@@ -215,6 +215,8 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
                 alias = levels[-1] + index
                 records.append({"in": alias, "str": dict(pre=0, str=f"Alias{alias}")})
             if not index or shared_depth:
+                if successive:
+                    definition = add(sort=declared + 1 + index)
                 records.append({"def": dict(all=[alias], levelParams=levels, name=alias, type=signature,
                                             value=definition, safety="safe", hints="opaque")})
             arguments = [0] * len(levels)
@@ -362,6 +364,8 @@ large_structure("FreshLevels", 0, 800, fresh=True)
 large_structure("DistinctLevels", 0, 800, distinct=True)
 for depth in (950, 1000):
     large_structure(f"SharedBody{depth}", 0, 4000, width=1, shared_depth=depth)
+for count in (2800, 2900):
+    large_structure(f"SharedBodyPrefixes{count}", 0, count, width=1, shared_depth=count, successive=True)
 large_structure("Successors160", 0, 4000, distinct=True, successors=160)
 for slots in (20, 22):
     large_structure(f"SuccessorsMax{slots}Slots", 0, 4000, successors=170,

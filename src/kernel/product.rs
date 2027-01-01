@@ -41,7 +41,6 @@ enum View<'a> {
     Sort(LevelId),
     Constant(NameId, &'a [LevelId]),
     NormalSort(usize),
-    Alias(usize),
     Instance(NameId, usize),
     Var(usize),
     Pi(Input, Input),
@@ -71,10 +70,9 @@ impl Input {
             },
             Interned(term) => match store.nodes[term] {
                 Node::Sort(sort) => View::NormalSort(sort),
-                Node::Alias(index) => View::Alias(index),
-                Node::Const(name, levels) | Node::Definition(name, levels) => {
-                    View::Instance(name, levels)
-                }
+                Node::Alias(name, levels)
+                | Node::Const(name, levels)
+                | Node::Definition(name, levels) => View::Instance(name, levels),
                 Node::Var(index) => View::Var(index),
                 Node::Pi(domain, body) => View::Pi(Interned(domain), Interned(body)),
                 Node::Lam(domain, body) => View::Lam(Interned(domain), Interned(body)),
@@ -109,7 +107,7 @@ struct ClosedDomains {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 enum Node {
     Sort(usize),
-    Alias(usize),
+    Alias(NameId, usize),
     Const(NameId, usize),
     Definition(NameId, usize),
     Var(usize),
@@ -132,7 +130,7 @@ impl Node {
                 .max(bound(value))
                 .max(bound(body).saturating_sub(1)),
             Self::Proj(_, _, receiver) => bound(receiver),
-            Self::Sort(_) | Self::Alias(_) | Self::Const(..) | Self::Definition(..) => 0,
+            Self::Sort(_) | Self::Alias(..) | Self::Const(..) | Self::Definition(..) => 0,
         }
     }
 
@@ -141,7 +139,7 @@ impl Node {
             Self::Sort(level) => Ok(level),
             Self::App(..)
             | Self::Definition(..)
-            | Self::Alias(_)
+            | Self::Alias(..)
             | Self::Proj(..)
             | Self::Let(..) => Err(CONVERSION),
             _ => Err(Invalid("expected a type")),
@@ -166,14 +164,14 @@ impl Node {
         self,
         argument: Id,
         actual: Id,
-        compare: impl FnOnce(Id, Id) -> Checked<()>,
-    ) -> Checked<(Id, Edit)> {
+        substitutions: &mut Vec<Id>,
+        compare: impl FnOnce(Id, Id, &[Id]) -> Checked<()>,
+    ) -> Checked<Id> {
         match self {
             Self::Pi(domain, body) => {
-                if domain != actual {
-                    compare(actual, domain)?;
-                }
-                Ok((body, Edit::Substitute(argument)))
+                compare(actual, domain, substitutions)?;
+                substitutions.push(argument);
+                Ok(body)
             }
             Self::App(..) | Self::Definition(..) | Self::Proj(..) | Self::Let(..) => {
                 Err(CONVERSION)
@@ -200,7 +198,7 @@ impl Node {
             ),
             Self::Proj(owner, index, receiver) => Self::Proj(owner, index, visit(receiver, depth)?),
             Self::Sort(_)
-            | Self::Alias(_)
+            | Self::Alias(..)
             | Self::Var(_)
             | Self::Const(..)
             | Self::Definition(..) => self,
@@ -216,25 +214,27 @@ pub(crate) fn binding<T: Copy>(context: &[T], index: usize) -> Checked<(T, usize
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Edit {
+enum Edit<'a> {
     Lift(usize),
-    Substitute(Id),
+    Substitute(&'a [Id]),
 }
 
-impl Edit {
+impl Edit<'_> {
     fn variable(
         self,
         index: usize,
         depth: usize,
         replace: impl FnOnce(Id, usize) -> Checked<Node>,
     ) -> Checked<Node> {
-        if index < depth {
+        let Some(offset) = index.checked_sub(depth) else {
             return Ok(Node::Var(index));
-        }
+        };
         match self {
             Self::Lift(shift) => Ok(Node::Var(index.checked_add(shift).ok_or(LIMIT)?)),
-            Self::Substitute(argument) if index == depth => replace(argument, depth),
-            Self::Substitute(_) => Ok(Node::Var(index - 1)),
+            Self::Substitute(arguments) if offset < arguments.len() => {
+                replace(arguments[arguments.len() - 1 - offset], depth)
+            }
+            Self::Substitute(arguments) => Ok(Node::Var(index - arguments.len())),
         }
     }
 }
@@ -306,21 +306,14 @@ struct Store<'a> {
     levels: Vec<Vec<usize>>,
     lowered: HashMap<(NameId, usize, u32), Id>,
     aliases: HashMap<NameId, SortAlias>,
-    deferred: Vec<DeferredSort>,
     remaining: usize,
 }
 
 struct SortAlias {
+    level: LevelId,
     slots: Vec<usize>,
     params: Vec<NameId>,
     sorts: HashMap<Vec<usize>, usize>,
-}
-
-struct DeferredSort {
-    name: NameId,
-    level: LevelId,
-    arguments: Vec<usize>,
-    result: Option<usize>,
 }
 
 impl Store<'_> {
@@ -376,51 +369,16 @@ impl Store<'_> {
         }))
     }
 
-    fn constant(
-        &mut self,
-        scope: &mut Scope,
-        name: NameId,
-        levels: &[LevelId],
-        instance: usize,
-    ) -> Checked<Node> {
+    fn constant(&self, name: NameId, instance: usize) -> Checked<Node> {
         let declaration = self.declarations.get(&name);
         if let Some(decl) = declaration
             && let Some(body) = decl.body
-            && let Expr::Sort(level) = *self.arena.get(body)
+            && matches!(self.arena.get(body), Expr::Sort(_))
         {
-            if levels.len() != decl.params.len() {
+            if self.levels[instance].len() != decl.params.len() {
                 return Err(Invalid("universe arity mismatch"));
             }
-            let alias = match self.aliases.entry(name) {
-                Entry::Occupied(entry) => entry.into_mut(),
-                Entry::Vacant(entry) => {
-                    let slots = scope.parameter_slots(level, &decl.params)?;
-                    entry.insert(SortAlias {
-                        params: slots.iter().map(|&slot| decl.params[slot]).collect(),
-                        slots,
-                        sorts: HashMap::new(),
-                    })
-                }
-            };
-            let arguments = alias
-                .slots
-                .iter()
-                .map(|&slot| scope.sort(levels[slot]))
-                .collect::<Checked<Vec<_>>>()?;
-            let id = alias
-                .sorts
-                .entry(arguments)
-                .or_insert_with_key(|arguments| {
-                    let id = self.deferred.len();
-                    self.deferred.push(DeferredSort {
-                        name,
-                        level,
-                        arguments: arguments.clone(),
-                        result: None,
-                    });
-                    id
-                });
-            return Ok(Node::Alias(*id));
+            return Ok(Node::Alias(name, instance));
         }
         Ok(if declaration.is_some_and(|decl| decl.body.is_some()) {
             Node::Definition(name, instance)
@@ -465,25 +423,27 @@ impl Store<'_> {
             Expr::Const { name, ref levels } => {
                 let instance = self.instance(scope, levels)?;
                 scope.charge_arguments(levels)?;
-                self.constant(scope, name, levels, instance)?
+                self.constant(name, instance)?
             }
-            Expr::Pi { domain, mut body } => {
+            Expr::Pi { domain, mut body } | Expr::Lam { domain, mut body } => {
+                let lambda = matches!(self.arena.get(expr), Expr::Lam { .. });
                 let mut domains = vec![lower(self, domain)?];
-                while let Expr::Pi { domain, body: rest } = *self.arena.get(body) {
+                loop {
+                    let (domain, rest) = match *self.arena.get(body) {
+                        Expr::Pi { domain, body } if !lambda => (domain, body),
+                        Expr::Lam { domain, body } if lambda => (domain, body),
+                        _ => break,
+                    };
                     self.visit()?;
                     domains.push(lower(self, domain)?);
                     body = rest;
                 }
                 let mut result = lower(self, body)?;
+                let binder = if lambda { Node::Lam } else { Node::Pi };
                 for domain in domains.into_iter().rev() {
-                    result = self.intern(Node::Pi(domain, result));
+                    result = self.intern(binder(domain, result));
                 }
                 self.nodes[result]
-            }
-            Expr::Lam { domain, body } => {
-                let domain = lower(self, domain)?;
-                let body = lower(self, body)?;
-                Node::Lam(domain, body)
             }
             Expr::App { function, argument } => {
                 let (head, arguments) = self.spine(function, argument)?;
@@ -531,8 +491,15 @@ impl Store<'_> {
         result
     }
 
-    fn rewrite(&mut self, root: Id, edit: Edit) -> Checked<Id> {
-        if self.loose[root] == 0 {
+    fn substitute(&mut self, root: Id, arguments: &[Id]) -> Checked<Id> {
+        if arguments.is_empty() {
+            return Ok(root);
+        }
+        self.rewrite(root, Edit::Substitute(arguments))
+    }
+
+    fn rewrite(&mut self, root: Id, edit: Edit<'_>) -> Checked<Id> {
+        if self.loose[root] == 0 || edit == Edit::Lift(0) {
             self.visit()?;
             return Ok(root);
         }
@@ -572,15 +539,31 @@ impl Store<'_> {
         results.pop().ok_or(LIMIT)
     }
 
-    fn alias_sort(&mut self, scope: &mut Scope, index: usize) -> Checked<usize> {
-        let deferred = &mut self.deferred[index];
-        if let Some(sort) = deferred.result {
-            return Ok(sort);
+    fn alias_sort(&mut self, scope: &mut Scope, name: NameId, instance: usize) -> Checked<usize> {
+        let alias = match self.aliases.entry(name) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let decl = self.declarations.get(&name).ok_or(CONVERSION)?;
+                let Expr::Sort(level) = *self.arena.get(decl.body.ok_or(CONVERSION)?) else {
+                    return Err(CONVERSION);
+                };
+                let slots = scope.parameter_slots(level, &decl.params)?;
+                entry.insert(SortAlias {
+                    level,
+                    params: slots.iter().map(|&slot| decl.params[slot]).collect(),
+                    slots,
+                    sorts: HashMap::new(),
+                })
+            }
+        };
+        let arguments = alias.slots.iter().map(|&slot| self.levels[instance][slot]);
+        match alias.sorts.entry(arguments.collect()) {
+            Entry::Occupied(entry) => Ok(*entry.get()),
+            Entry::Vacant(entry) => {
+                let sort = scope.instantiate_sort(&alias.params, entry.key(), alias.level)?;
+                Ok(*entry.insert(sort))
+            }
         }
-        let params = &self.aliases[&deferred.name].params;
-        let sort = scope.instantiate_sort(params, &deferred.arguments, deferred.level)?;
-        deferred.result = Some(sort);
-        Ok(sort)
     }
 }
 
@@ -609,7 +592,6 @@ impl<'a> Checker<'a> {
                 levels: vec![Vec::new()],
                 lowered: HashMap::new(),
                 aliases: HashMap::new(),
-                deferred: Vec::new(),
                 remaining: 100_000,
             },
         })
@@ -629,7 +611,7 @@ impl<'a> Checker<'a> {
 
     fn reduce(&mut self, ty: Id, fuel: usize) -> Checked<Id> {
         match self.store.nodes[ty] {
-            Node::Alias(_)
+            Node::Alias(..)
             | Node::Definition(..)
             | Node::Let(..)
             | Node::App(..)
@@ -857,12 +839,35 @@ impl<'a> Checker<'a> {
         result
     }
 
-    fn apply_type(&mut self, function_ty: Id, argument: Id, ty: Id, fuel: usize) -> Checked<Id> {
-        let head = self.expose(function_ty, fuel)?;
-        let (body, edit) = head.application(argument, ty, |actual, expected| {
-            self.compare(actual, expected, fuel)
-        })?;
-        self.store.rewrite(body, edit)
+    fn apply_type(
+        &mut self,
+        mut ty: Id,
+        arguments: impl Iterator<Item = Input>,
+        mut function: Option<&mut Id>,
+        fuel: usize,
+    ) -> Checked<Id> {
+        let mut substitutions = Vec::new();
+        for input in arguments {
+            let (argument, actual) = self.infer(input, fuel)?;
+            if !matches!(self.store.nodes[ty], Node::Pi(..)) {
+                ty = self.store.substitute(ty, &substitutions)?;
+                substitutions.clear();
+                ty = self.reduce(ty, fuel)?;
+            }
+            ty = self.store.nodes[ty].application(
+                argument,
+                actual,
+                &mut substitutions,
+                |actual, domain, prefix| {
+                    let expected = self.store.substitute(domain, prefix)?;
+                    self.compare(actual, expected, fuel)
+                },
+            )?;
+            if let Some(term) = function.as_deref_mut() {
+                *term = self.store.intern(self.store.application(*term, argument));
+            }
+        }
+        self.store.substitute(ty, &substitutions)
     }
 
     pub(crate) fn check_indices(
@@ -894,10 +899,12 @@ impl<'a> Checker<'a> {
         if fields != 0 {
             ty = self.store.rewrite(ty, Edit::Lift(fields))?;
         }
-        for &index in indices {
-            let (argument, actual) = self.infer(index, DEPTH - 1)?;
-            ty = self.apply_type(ty, argument, actual, DEPTH - 1)?;
-        }
+        let ty = self.apply_type(
+            ty,
+            indices.iter().copied().map(Input::Export),
+            None,
+            DEPTH - 1,
+        )?;
         self.expose(ty, DEPTH)?.universe()?;
         Ok(())
     }
@@ -931,6 +938,25 @@ impl<'a> Checker<'a> {
         Ok((term, self.store.intern(sort)))
     }
 
+    fn lambda(&mut self, mut expr: Input, fuel: usize) -> Checked<(Id, Id)> {
+        let start = self.context.len();
+        while let View::Lam(domain, body) = expr.view(&self.store) {
+            if self.context.len() != start {
+                self.store.visit()?;
+            }
+            let (domain, ty) = self.infer(domain, fuel)?;
+            self.expose(ty, fuel)?
+                .bind_domain(domain, &mut self.context)?;
+            expr = body;
+        }
+        let (mut term, mut ty) = self.infer(expr, fuel)?;
+        for &domain in self.context[start..].iter().rev() {
+            term = self.store.intern(Node::Lam(domain, term));
+            ty = self.store.intern(Node::Pi(domain, ty));
+        }
+        Ok((term, ty))
+    }
+
     fn infer(&mut self, input: impl Into<Input>, fuel: usize) -> Checked<(Id, Id)> {
         let fuel = self.store.step(fuel)?;
         let expr = input.into();
@@ -942,11 +968,6 @@ impl<'a> Checker<'a> {
             View::NormalSort(sort) => {
                 let successor = self.scope.successor(sort)?;
                 (Node::Sort(sort), self.store.intern(Node::Sort(successor)))
-            }
-            View::Alias(index) => {
-                let sort = self.store.alias_sort(&mut self.scope, index)?;
-                let successor = self.scope.successor(sort)?;
-                (Node::Alias(index), self.store.intern(Node::Sort(successor)))
             }
             View::Instance(name, levels) => {
                 if let Some(&judgment) = self.constants.get(&(name, levels)) {
@@ -977,9 +998,7 @@ impl<'a> Checker<'a> {
                     Entry::Occupied(entry) => return Ok(*entry.get()),
                     Entry::Vacant(entry) => entry,
                 };
-                let node = self
-                    .store
-                    .constant(&mut self.scope, name, levels, instance)?;
+                let node = self.store.constant(name, instance)?;
                 let lower = |scope: &mut Scope| {
                     self.store
                         .lower(scope, decl.ty, DEPTH, Some(&mut HashMap::new()))
@@ -999,23 +1018,15 @@ impl<'a> Checker<'a> {
                 entry.insert(judgment);
                 return Ok(judgment);
             }
-            View::Pi(..) => {
+            View::Pi(..) | View::Lam(..) => {
                 let start = self.context.len();
-                let result = self.product(expr, fuel);
+                let result = if matches!(expr.view(&self.store), View::Pi(..)) {
+                    self.product(expr, fuel)
+                } else {
+                    self.lambda(expr, fuel)
+                };
                 self.context.truncate(start);
                 return result;
-            }
-            View::Lam(domain, body) => {
-                let (domain, ty) = self.infer(domain, fuel)?;
-                self.expose(ty, fuel)?
-                    .bind_domain(domain, &mut self.context)?;
-                let result = self.infer(body, fuel);
-                self.context.pop();
-                let (body, ty) = result?;
-                (
-                    Node::Lam(domain, body),
-                    self.store.intern(Node::Pi(domain, ty)),
-                )
             }
             View::App(mut head, argument) => {
                 let mut arguments = vec![argument];
@@ -1024,14 +1035,10 @@ impl<'a> Checker<'a> {
                     arguments.push(argument);
                     head = function;
                 }
-                let (mut function, mut function_ty) = self.infer(head, fuel)?;
-                for argument in arguments.into_iter().rev() {
-                    let (argument, ty) = self.infer(argument, fuel)?;
-                    function_ty = self.apply_type(function_ty, argument, ty, fuel)?;
-                    let applied = self.store.application(function, argument);
-                    function = self.store.intern(applied);
-                }
-                return Ok((function, function_ty));
+                let (mut function, ty) = self.infer(head, fuel)?;
+                let ty =
+                    self.apply_type(ty, arguments.into_iter().rev(), Some(&mut function), fuel)?;
+                return Ok((function, ty));
             }
             View::Let(ty, value, body) => {
                 let (annotation, _) = self.infer_type(ty, fuel)?;
@@ -1044,7 +1051,7 @@ impl<'a> Checker<'a> {
                 self.context.pop();
                 self.lets.remove(&slot);
                 let (body, ty) = result?;
-                let ty = self.store.rewrite(ty, Edit::Substitute(value))?;
+                let ty = self.store.substitute(ty, &[value])?;
                 (Node::Let(annotation, value, body), ty)
             }
             View::Proj(owner, index, receiver) => {

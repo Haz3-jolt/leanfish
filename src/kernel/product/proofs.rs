@@ -65,24 +65,37 @@ fn scoped_lookup() {
 }
 
 #[kani::proof]
+#[kani::unwind(3)]
 fn application() {
     let function: Node = kani::any();
     let argument: Id = kani::any();
     let actual: Id = kani::any();
     let convertible: bool = kani::any();
-    let result = function.application(argument, actual, |left, right| {
+    let expected: Id = kani::any();
+    let previous: Id = kani::any();
+    let mut arguments = Vec::with_capacity(2);
+    arguments.push(previous);
+    let result = function.application(argument, actual, &mut arguments, |left, right, prefix| {
         assert_eq!(left, actual);
         assert!(matches!(function, Node::Pi(domain, _) if domain == right));
-        convertible.then_some(()).ok_or(CONVERSION)
+        assert_eq!(prefix.len(), 1);
+        assert_eq!(prefix[0], previous);
+        (left == expected || convertible)
+            .then_some(())
+            .ok_or(CONVERSION)
     });
+    assert_eq!(arguments[0], previous);
     match function {
-        Node::Pi(domain, body) if convertible || domain == actual => {
-            assert_eq!(result, Ok((body, Edit::Substitute(argument))));
+        Node::Pi(domain, body) if convertible || expected == actual => {
+            assert_eq!(result, Ok(body));
+            assert_eq!(arguments.len(), 2);
+            assert_eq!(arguments[1], argument);
             kani::cover!(argument != actual);
-            kani::cover!(domain != actual && convertible);
+            kani::cover!(domain != actual && expected != actual && convertible);
         }
         _ => {
             assert!(result.is_err());
+            assert_eq!(arguments.len(), 1);
             kani::cover!(matches!(function, Node::Pi(..)));
         }
     }
@@ -127,7 +140,7 @@ fn binder_cutoffs() {
     leaf(Node::Var(left));
     leaf(Node::Const(kani::any(), right));
     leaf(Node::Definition(kani::any(), right));
-    leaf(Node::Alias(left));
+    leaf(Node::Alias(kani::any(), left));
     kani::cover!(left == right && first != second && matches!(product, Node::Pi(..)));
     kani::cover!(depth == DEPTH - 1 && matches!(lambda, Node::Lam(..)));
     kani::cover!(matches!(application, Node::App(..)));
@@ -214,13 +227,43 @@ fn variable_lift() {
 
 fn check_replacement(argument: Id, depth: usize, replacement: Node) {
     let mut called = false;
-    let substituted = Edit::Substitute(argument).variable(depth, depth, |term, amount| {
+    let substituted = Edit::Substitute(&[argument]).variable(depth, depth, |term, amount| {
         called = true;
         assert_eq!((term, amount), (argument, depth));
         Ok(replacement)
     });
     assert!(called);
     assert_eq!(substituted, Ok(replacement));
+}
+
+#[kani::proof]
+fn spine_edits() {
+    let index: usize = kani::any();
+    let depth: usize = kani::any();
+    let argument: Id = kani::any();
+    let earlier: Id = kani::any();
+    let arguments = [earlier, argument];
+    let edit = Edit::Substitute(&arguments);
+    let replace = |term, amount| Ok(Node::App(term, amount));
+    assert_eq!(
+        edit.variable(depth, depth, replace),
+        Ok(Node::App(argument, depth))
+    );
+    if let Some(next) = depth.checked_add(1) {
+        assert_eq!(
+            edit.variable(next, depth, replace),
+            Ok(Node::App(earlier, depth))
+        );
+        kani::cover!(earlier != argument && next == usize::MAX);
+    }
+    if index < depth {
+        assert_eq!(edit.variable(index, depth, replace), Ok(Node::Var(index)));
+    } else if index - depth >= 2 {
+        assert_eq!(
+            edit.variable(index, depth, replace),
+            Ok(Node::Var(index - 2))
+        );
+    }
 }
 
 #[kani::proof]
@@ -240,12 +283,13 @@ fn variable_edits() {
         check_replacement(argument, depth, Node::App(first, second));
         check_replacement(argument, depth, Node::Const(name, first));
         check_replacement(argument, depth, Node::Definition(name, first));
-        check_replacement(argument, depth, Node::Alias(first));
+        check_replacement(argument, depth, Node::Alias(name, first));
         check_replacement(argument, depth, Node::Let(first, second, third));
         check_replacement(argument, depth, Node::Proj(name, first, second));
         kani::cover!(depth > 1);
     } else {
-        let substituted = Edit::Substitute(argument).variable(index, depth, |_, _| unreachable!());
+        let substituted =
+            Edit::Substitute(&[argument]).variable(index, depth, |_, _| unreachable!());
         if index < depth {
             assert_eq!(substituted, Ok(Node::Var(index)));
             kani::cover!(true);

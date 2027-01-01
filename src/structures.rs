@@ -57,6 +57,8 @@ fn large_structure_rollback() {
         ("DistinctLevels", 4),
         ("SharedBody950", 4003),
         ("SharedBody1000", 4003),
+        ("SharedBodyPrefixes2800", 2803),
+        ("SharedBodyPrefixes2900", 2903),
         ("Successors160", 4),
         ("SuccessorsMax20Slots", 4),
         ("SuccessorsMax22Slots", 4),

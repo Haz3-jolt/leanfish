@@ -48,9 +48,10 @@ family overlay during constructor checking. A constant node carries its name
 and an interned list of normalized universe arguments. `Scope::with_arguments`
 checks arity and caller scope before lowering the closed signature in that
 instance. Inference uses the checked signature even for a definition whose
-body is a sort. The term, including one nested in a product, can instead
-refer to a deferred sort keyed by declaration name and normalized arguments
-at every formal slot occurring in its level. For aliases and sort identities,
+body is a sort. The alias term captures the full normalized instance, including
+when lowered inside a product. Only conversion discovers which formal slots
+occur in the body and keys its normalized result by declaration and the
+arguments at those slots. For aliases and sort identities,
 `Scope::parameter_slots` walks each immutable level root once per scope,
 including both operands of `max` and `imax`. The cache stores the referenced
 names. Each declaration selects its own slots in formal order, even for a
@@ -98,14 +99,18 @@ is closed. Other terms use ordinary inference, including non-sort arguments.
   recursive depth for domains and the final body. `Scope::product_sort`
   folds `imax` from the last domain back to the first. Restore the original
   context length on both success and failure.
-  For a lambda with the same domain, infer the body type in that context
-  and build the corresponding product. No proposition shortcut skips a
-  domain, even when `v = 0`.
+  For consecutive lambdas, extend the context iteratively, infer the final
+  body once, then rebuild the lambdas and their products in reverse binder
+  order. No proposition shortcut skips a domain, even when `v = 0`.
 * For `f a`, require a product type of `f` in weak head form and conversion of the
   inferred argument type and domain. Substitute **a**, not its type, in
-  the codomain. At cutoff `d`, keep smaller indices, replace `#d` by
-  `a` lifted by `d`, and lower larger indices by one. Lifting shifts only
-  indices at or above the cutoff. Only a binder body increases the cutoff.
+  the codomain. Across consecutive products, retain the checked arguments
+  in application order. Instantiate only the next domain and the final
+  result, flushing the prefix before reducing a non-product head. At cutoff
+  `d`, keep smaller indices, replace `#(d+i)` for `i < n` by argument
+  `args[n-1-i]` lifted by `d`, and lower larger indices by `n`. Lifting
+  shifts only indices at or above the cutoff. Only a binder body increases
+  the cutoff.
 * For an ordinary `let`, form the annotation and check the value even if
   unused. Store both in the prefix; lift the value at each use in the body
   and substitute it out of the result type. Neither value of `nondep` changes
@@ -115,8 +120,8 @@ is closed. Other terms use ordinary inference, including non-sort arguments.
   theorem. Compare the entire inferred type of the value with the same
   lowered declaration. Complete pending lets and projections only on success.
   Exceeding 128 nested recursive steps or 100,000 combined visits per checker
-  declines. Products along a telescope and applications along a spine charge
-  visits rather than recursion depth. Rewrites use an explicit stack, visiting
+  declines. Products and lambdas along a telescope and applications along a
+  spine charge visits rather than recursion depth. Rewrites use an explicit stack, visiting
   children in reverse order so rebuilding pops them in their original order.
   Each interned node records the number of enclosing binders needed to close
   it; an edit below that many local binders or more cannot affect it.
@@ -135,15 +140,14 @@ is closed. Other terms use ordinary inference, including non-sort arguments.
   LEAN-14 `level::product_universes` checks the fold up to four domains over
   three numeric levels. Actual sort IDs are **not** numbers to maximize:
   production uses the guarded level join, not the proof callback.
-* `application`: arbitrary inputs select the codomain and substitution of
-  the supplied term exactly for a product with a matching domain ID or a
-  successful comparison of the actual type with the domain. The comparison
-  result is symbolic; the proof does not establish alias conversion itself.
+* `application`: with one prior argument, only a product whose domain check
+  succeeds returns its codomain and appends the supplied term. The proof
+  checks the comparison inputs, not domain instantiation or conversion.
 * `binder_cutoffs` checks child selection, binder depth, reconstruction and
   the loose-variable bound for arbitrary child bounds at cutoffs below 128.
-  `variable_lift` and `variable_edits` check
+  `variable_lift`, `variable_edits` and `spine_edits` check
   the index laws, overflow and replacement callback arguments for arbitrary
-  machine indices.
+  machine indices, including the order of a pair of substitutions.
 * `let_and_projection_cutoffs` checks all three let operands and the
   projection receiver, including call counts, cutoffs and reconstruction
   with arbitrary replacement IDs. `projection_selection` checks family, head, arity

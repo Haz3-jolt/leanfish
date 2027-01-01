@@ -53,6 +53,68 @@ fn wide_product_rechecks_open_domains_and_restores_the_prefix() {
 }
 
 #[test]
+fn flat_lambdas_restore_the_prefix_and_keep_nested_depth_bounded() {
+    let mut arena = Arena::default();
+    let prop = arena.push(0, Expr::Sort(LevelId::ZERO)).unwrap();
+    let mut valid = arena.push(1, Expr::BVar(0)).unwrap();
+    let mut invalid = arena.push(2, Expr::BVar(DEPTH + 1)).unwrap();
+    let mut nested = prop;
+    for index in 0..DEPTH as u32 {
+        let next = 3 + 3 * index;
+        let lambda = |body| Expr::Lam { domain: prop, body };
+        valid = arena.push(next, lambda(valid)).unwrap();
+        invalid = arena.push(next + 1, lambda(invalid)).unwrap();
+        nested = arena
+            .push(
+                next + 2,
+                Expr::Lam {
+                    domain: nested,
+                    body: prop,
+                },
+            )
+            .unwrap();
+    }
+    let declarations = Declarations::new();
+    let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
+    checker.push_type(prop).unwrap();
+    let prefix = checker.context.clone();
+    let (term, _) = checker.infer(valid, DEPTH).unwrap();
+    assert_eq!(checker.context, prefix);
+    assert_eq!(
+        checker.store.lower(&mut checker.scope, valid, DEPTH, None),
+        Ok(term)
+    );
+    assert_eq!(
+        checker.infer(invalid, DEPTH),
+        Err(Invalid("unbound variable"))
+    );
+    assert_eq!(checker.context, prefix);
+    assert_eq!(checker.infer(nested, DEPTH), Err(LIMIT));
+    assert_eq!(checker.context, prefix);
+    checker.store.remaining = DEPTH;
+    assert_eq!(checker.infer(valid, DEPTH), Err(LIMIT));
+    assert_eq!(checker.context, prefix);
+}
+
+#[test]
+fn spine_substitution_lifts_open_arguments_without_capturing_local_binders() {
+    let arena = Arena::default();
+    let declarations = Declarations::new();
+    let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
+    let store = &mut checker.store;
+    let [local, newest, oldest, outer] = [0, 1, 2, 3].map(|index| store.intern(Node::Var(index)));
+    let body = store.intern(Node::App(oldest, newest));
+    let body = store.intern(Node::App(body, local));
+    let body = store.intern(Node::App(body, outer));
+    let product = store.intern(Node::Pi(newest, body));
+    let applied = store.substitute(product, &[local, newest]).unwrap();
+    let expected = store.intern(Node::App(newest, oldest));
+    let expected = store.intern(Node::App(expected, local));
+    let expected = store.intern(Node::App(expected, newest));
+    assert_eq!(store.nodes[applied], Node::Pi(local, expected));
+}
+
+#[test]
 fn lowering_does_not_authorize_a_projection() {
     let mut arena = Arena::default();
     let prop = arena.push(0, Expr::Sort(LevelId::ZERO)).unwrap();
@@ -132,21 +194,24 @@ fn sort_alias_reuse_tracks_the_instantiated_body() {
         .unwrap();
     let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
     let initial = checker.infer(first, DEPTH).unwrap();
-    assert_eq!(checker.infer(equivalent, DEPTH).unwrap(), initial);
+    let same_sort = checker.infer(equivalent, DEPTH).unwrap();
+    assert_ne!(same_sort.0, initial.0);
+    assert_eq!(same_sort.1, initial.1);
     assert_eq!(checker.declared_types[&name].types.len(), 1);
-    assert_eq!(checker.store.aliases[&name].sorts.len(), 1);
-    assert_eq!(checker.store.deferred[0].result, None);
+    assert!(checker.store.aliases.is_empty());
     let changed = checker.infer(different, DEPTH).unwrap();
     assert_eq!(checker.declared_types[&name].types.len(), 2);
     assert_ne!(changed.0, initial.0);
     assert_ne!(changed.1, initial.1);
     checker.compare(changed.0, initial.1, DEPTH).unwrap();
-    assert_eq!(checker.store.deferred[0].result, None);
+    assert_eq!(checker.store.aliases[&name].sorts.len(), 1);
+    checker.compare(initial.0, same_sort.0, DEPTH).unwrap();
+    assert_eq!(checker.store.aliases[&name].sorts.len(), 2);
     assert_eq!(
         checker.compare(initial.0, changed.0, DEPTH),
         Err(Invalid("product type mismatch"))
     );
-    assert_eq!(checker.store.deferred[0].result, Some(0));
+    assert_eq!(checker.store.aliases[&name].sorts.len(), 2);
     let reordered = checker.infer(permuted, DEPTH).unwrap();
     assert_ne!(reordered.0, changed.0);
     assert_eq!(reordered.1, changed.1);
@@ -293,13 +358,7 @@ fn deferred_alias_in_a_signature_keeps_the_callers_universe() {
     let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
     let (_, higher_ty) = checker.infer(higher, DEPTH).unwrap();
     let (_, lower_ty) = checker.infer(lower, DEPTH).unwrap();
-    assert!(
-        checker
-            .store
-            .deferred
-            .iter()
-            .all(|sort| sort.result.is_none())
-    );
+    assert!(checker.store.aliases.is_empty());
     assert_eq!(checker.ensure_sort(valid), checker.scope.sort(one));
     assert_eq!(
         checker.ensure_sort(invalid),
@@ -371,10 +430,14 @@ fn unresolved_definitions_require_conversion() {
     let alias = Node::Definition(NameId(1), 0);
     let rigid = Node::Const(NameId(2), 0);
     assert_eq!(alias.universe(), Err(CONVERSION));
-    assert_eq!(alias.application(0, 0, |_, _| Err(LIMIT)), Err(CONVERSION));
+    let mut arguments = Vec::new();
+    assert_eq!(
+        alias.application(0, 0, &mut arguments, |_, _, _| Err(LIMIT)),
+        Err(CONVERSION)
+    );
     assert_eq!(rigid.universe(), Err(Invalid("expected a type")));
     assert_eq!(
-        rigid.application(0, 0, |_, _| Err(LIMIT)),
+        rigid.application(0, 0, &mut arguments, |_, _, _| Err(LIMIT)),
         Err(Invalid("expected a function"))
     );
     let arena = Arena::default();

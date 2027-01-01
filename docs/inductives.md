@@ -142,7 +142,11 @@ with shared, separately encoded, alternating and fully fresh copies of
 minor domains (including both operands). Both checkers reject a substituted
 last rule, a misplaced minor, a wrong final rule body and a fresh final
 minor with the wrong constructor. `large_enumeration_rollback` checks that
-none of these forged groups publishes any declaration. `Certificate`
+none of these forged groups publishes any declaration. `wide_enumeration_telescopes`
+also applies recursors with up to 180 constructors under `p : Prop, h : p`,
+using a motive returning `p` and checking even the last unselected minor.
+`flat_enumeration_lambdas` wraps `pickOn` in 100 or 128 extra binders and
+checks a mutation of the second minor. `Certificate`
 exercises a checked constant alias for Prop. The pinned differential checks
 a forged last rule argument at 15,000 parameters and at 800 fields of a
 128-universe alias. `Annotated25000` tests a shared checked `outParam Type`
@@ -182,7 +186,9 @@ for each field; `DistinctLevels` varies unused arguments. Both 800-instance
 cases also change the relevant universe argument of field 800. `DistinctLevels`
 also tests an unbound or missing unused argument. `SharedBody950` and
 `SharedBody1000` use 4,000 distinct one-parameter definitions sharing a
-body with 950 or 1,000 nested `max` nodes. Each checks a forged rule,
+body with 950 or 1,000 nested `max` nodes. `SharedBodyPrefixes2800` and
+`SharedBodyPrefixes2900` give each alias a different successive prefix of
+one `max` chain, with declared type `Sort (succ u)`. Each checks a forged rule,
 a raised field level, scope and arity. `Successors180` repeats
 these controls on 4,000 fields with 128 arguments and a declared sort
 180 successors above its sole referenced parameter. `Successors160` lowers

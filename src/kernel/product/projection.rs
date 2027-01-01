@@ -1,4 +1,4 @@
-use super::{Checked, Checker, Edit, Id, Invalid, NameId, Node, Unsupported};
+use super::{Checked, Checker, Id, Invalid, NameId, Node, Unsupported};
 use crate::term::projection_field;
 
 impl Checker<'_> {
@@ -52,14 +52,14 @@ impl Checker<'_> {
             let Node::Pi(_, body) = self.store.nodes[telescope] else {
                 return Err(MISSING);
             };
-            telescope = self.store.rewrite(body, Edit::Substitute(argument))?;
+            telescope = self.store.substitute(body, &[argument])?;
         }
         for earlier in 0..index {
             let Node::Pi(_, body) = self.store.nodes[telescope] else {
                 return Err(MISSING);
             };
             let projection = self.store.intern(Node::Proj(owner, earlier, receiver));
-            telescope = self.store.rewrite(body, Edit::Substitute(projection))?;
+            telescope = self.store.substitute(body, &[projection])?;
         }
         let Node::Pi(field, _) = self.store.nodes[telescope] else {
             return Err(MISSING);

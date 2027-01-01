@@ -135,9 +135,34 @@ fn let_field_relocation() {
 }
 
 #[test]
+fn flat_enumeration_lambdas() {
+    let switch = include_str!("../fixtures/enumeration.ndjson");
+    let suffix = include_str!("../fixtures/enumeration-application.ndjson");
+    let (body, declaration) = suffix.trim_end().rsplit_once('\n').unwrap();
+    for count in [100, 128] {
+        let mut records = Vec::new();
+        let mut declaration: Value = serde_json::from_str(declaration).unwrap();
+        let (mut ty, mut value) = (39, 36);
+        for index in 0..count {
+            let next = 40 + index * 2;
+            records.push(binder(next, "forallE", 22, ty));
+            records.push(binder(next + 1, "lam", 22, value));
+            (ty, value) = (next, next + 1);
+        }
+        declaration["def"]["type"] = json!(ty);
+        declaration["def"]["value"] = json!(value);
+        records.push(declaration);
+        let input = append(&format!("{switch}{body}\n"), &records);
+        compare(&input, "", 0);
+        let invalid = input.replace(r#""fn":29,"arg":6"#, r#""fn":29,"arg":5"#);
+        compare(&invalid, "invalid", 1);
+    }
+}
+
+#[test]
 fn wide_enumeration_telescopes() {
     let switch = include_str!("../fixtures/enumeration.ndjson");
-    for count in [124, 125, 128] {
+    for count in [124, 125, 128, 180] {
         let (prefix, mut record) = group_inputs(switch, false).pop().unwrap();
         let group = &mut record["inductive"];
         let mut records = Vec::new();
@@ -145,6 +170,7 @@ fn wide_enumeration_telescopes() {
         let mut variables = Vec::new();
         let mut constructors = Vec::new();
         let mut next = 22;
+        let first_constructor = next + 1;
         for tag in 0..count {
             let name = 6 + tag;
             records.push(json!({"in":name,"str":{"pre":1,"str":format!("case{tag}")}}));
@@ -178,13 +204,41 @@ fn wide_enumeration_telescopes() {
         rec["type"] = json!(telescope("forallE", major));
         rec["numMinors"] = json!(count);
         let mut rules = Vec::new();
-        for (tag, variable) in variables.into_iter().rev().enumerate() {
+        for (tag, &variable) in variables.iter().rev().enumerate() {
             let rhs = telescope("lam", variable);
             rules.push(json!({"ctor":6+tag,"nfields":0,"rhs":rhs}));
         }
         rec["rules"] = Value::Array(rules);
         let input = append(&prefix, &records);
-        verdict(&append(&input, std::slice::from_ref(&record)), "");
+        let declared = append(&input, std::slice::from_ref(&record));
+        verdict(&declared, "");
+        let name = 6 + count;
+        let prop = next;
+        let mut applied = vec![
+            json!({"in":name,"str":{"pre":0,"str":"select"}}),
+            json!({"ie":prop,"sort":0}),
+            json!({"ie":next+1,"const":{"name":4,"us":[0]}}),
+            binder(next + 2, "lam", 1, variables[2]),
+            app(next + 3, next + 1, next + 2),
+        ];
+        next += 4;
+        for _ in 0..count {
+            applied.push(app(next, next - 1, 5));
+            next += 1;
+        }
+        let last_minor = applied.len() - 1;
+        applied.extend([
+            app(next, next - 1, first_constructor),
+            binder(next + 1, "lam", 5, next),
+            binder(next + 2, "lam", prop, next + 1),
+            binder(next + 3, "forallE", 5, 6),
+            binder(next + 4, "forallE", prop, next + 3),
+            json!({"def":{"name":name,"all":[name],"hints":{"regular":1},"levelParams":[],
+                          "safety":"safe","type":next+4,"value":next+2}}),
+        ]);
+        compare(&append(&declared, &applied), "", 0);
+        applied[last_minor]["app"]["arg"] = json!(6);
+        compare(&append(&declared, &applied), "invalid", 1);
         let rules = &mut record["inductive"]["recs"][0]["rules"];
         rules[count - 1]["rhs"] = rules[0]["rhs"].clone();
         assert!(

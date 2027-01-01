@@ -76,7 +76,7 @@ impl Checker<'_> {
     }
 
     fn instantiate(&mut self, body: Id, value: Id) -> Checked<Id> {
-        self.store.rewrite(body, Edit::Substitute(value))
+        self.store.substitute(body, &[value])
     }
 
     pub(super) fn spine(&mut self, mut term: Id) -> Checked<(Id, Vec<Id>)> {
@@ -236,8 +236,8 @@ impl Checker<'_> {
                 continue;
             }
             let next = match self.store.nodes[head] {
-                Node::Alias(index) => {
-                    let sort = self.store.alias_sort(&mut self.scope, index)?;
+                Node::Alias(name, instance) => {
+                    let sort = self.store.alias_sort(&mut self.scope, name, instance)?;
                     self.store.intern(Node::Sort(sort))
                 }
                 Node::Definition(name, levels) => {
