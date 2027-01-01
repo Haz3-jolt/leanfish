@@ -58,7 +58,7 @@ for the generated motive level name. Freshness here does not replace that check.
 General integration still needs checked family facts and validation of the
 rest of the recursor before publication. LEAN-59 owns that boundary.
 
-## Differential (R-1063)
+## Differential (R-1101)
 
 Use Rust 1.100.0, Python 3 and the bundled `lean`, `leanexport` and `leanchecker`
 from Lean 4.38.0-rc1 (`4b0b4e960f459d46bcc702df65fcda065cba602f`) on PATH:
@@ -134,13 +134,17 @@ including unwinding assertions:
 These are bounded implementation checks, not proofs of the adapter, decoder,
 universe normalization, unknown-input handling, arbitrary sizes or consistency.
 
-## Paired replay (R-1063)
+## Local paired replay (R-1101)
 
-The pinned second parent is `8de7d1f07ad463ab84623f0becc4e5fd3559a87f`.
-The local locked release comparison
-(`python3 -B scripts/check-arena.py "$ARCHIVE" "$BASE_BIN" "$HEAD_BIN"`)
-used that base and the merged tree. All 493 public cb9adefe outcomes and
-first blockers were unchanged:
+Factory merged `eef75463ee4932f5950d07bb4b23786732f87c82` into C-41.
+The local merge `5adb836311f4981605b1047edfc5f28ee767ce19` has that exact
+merge base. It retains the base's indexed differential and CI workflow and
+the reviewed head's proof registrations. The Init-only fallback in the
+indexed differential passed. This is **not** the post-publication replay.
+
+With separate locked release builds of that base and local merge,
+`python3 -B scripts/check-arena.py "$ARCHIVE" "$BASE_BIN" "$HEAD_BIN"`
+reported all 493 public cb9adefe outcomes and first blockers unchanged:
 
 | Inputs | Decisions on both | Declines on both |
 |---|---|---|
@@ -156,15 +160,35 @@ The four declining targets above had 0, 4, 12 and 5
 verified declarations respectively. **Zero new fully checked declarations
 or complete decisions relative to the pinned base.** Full Mathlib was not mounted.
 
-P-6814 confirmed parity for the previous pair only. Compared with the stale
-first parent `85115f7af1fb1b3ec63b632a62cdf49bf73ba325`, the merge restores
-all 12 decisions in P-6974: 11 accepts and one invalid previously declined at
-`structure shape`. These are inherited from the pinned base, not new gains.
+## Independent replay (AC-14, HOLD)
 
-**AC-14 verification protocol.** Per P-6980, pin the published C-41 `head_sha`
-after T-405 and the integrated base above, not a floating main. On another
-refresh, recompute the merge base and repeat.
-Record both full revisions, transitions, first blockers and execution errors
-for independent cb9adefe and full Mathlib runs on the item board. Require
-zero wrong or lost decisions and zero errors, passing CI and independent
-review on that same head. The general motive check remains isolated.
+P-7254 confirmed restoration of 11 accepts and one invalid, not new gains.
+Its Mathlib runs both declined at `expression`, but its head
+`1933a9f6d3704f9eeb26871363846e9c64d09155` had merge base
+`8de7d1f07ad463ab84623f0becc4e5fd3559a87f`, not the measured `eef75463ee49`.
+Neither that report nor the local comparison closes AC-14.
+
+Per P-7394, after Factory publishes T-423, pin the full SHAs once. With
+up-to-date remote refs, run `verify_pair` before building and again after
+measurement **without reassigning either SHA**:
+
+```bash
+set -euo pipefail
+base_sha=eef75463ee4932f5950d07bb4b23786732f87c82
+head_sha=$(factory change status C-41 | jq -er .head_sha)
+verify_pair() {
+    test "$base_sha" = "$(git rev-parse origin/main)" &&
+    test "$head_sha" = "$(git rev-parse origin/factory/lean-32)" &&
+    test "$base_sha" = "$(git merge-base "$base_sha" "$head_sha")"
+}
+verify_pair
+printf 'base=%s head=%s\n' "$base_sha" "$head_sha"
+```
+
+On mismatch, refresh through Factory and repeat. The independent operator
+must build both pinned revisions with `cargo build --release --locked`, run
+the public comparison above and replay full Mathlib separately on both via
+stdin. Record both full revisions, decision transitions, first blockers and
+execution errors on the item board. Require zero wrong or lost decisions and
+zero errors, uninterrupted proofs, passing CI and independent review on that
+same published head. General Prop publication remains disabled pending LEAN-59.
