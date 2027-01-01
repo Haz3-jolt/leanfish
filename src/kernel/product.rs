@@ -10,6 +10,7 @@ mod proofs;
 mod tests;
 
 pub(super) const DOMAIN: CheckError = Unsupported("product as a binder domain");
+pub(super) const STRING: CheckError = Unsupported("string requires scoped inference");
 const LIMIT: CheckError = Unsupported("scoped product limit");
 const CONVERSION: CheckError = Unsupported("product requires conversion");
 const DEPTH: usize = 128;
@@ -20,6 +21,8 @@ type Checked<T> = Result<T, CheckError>;
 #[cfg_attr(kani, derive(kani::Arbitrary))]
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 enum Node {
+    StringType,
+    Text(u32),
     Sort(usize),
     Var(usize),
     Pi(Id, Id),
@@ -69,7 +72,7 @@ impl Node {
             Self::App(function, argument) => {
                 Self::App(visit(function, depth)?, visit(argument, depth)?)
             }
-            Self::Sort(_) | Self::Var(_) => self,
+            Self::Sort(_) | Self::Var(_) | Self::StringType | Self::Text(_) => self,
         })
     }
 }
@@ -163,6 +166,12 @@ impl Checker<'_> {
     fn infer(&mut self, expr: ExprId, fuel: usize) -> Checked<(Id, Id)> {
         let fuel = self.step(fuel)?;
         let (term, ty) = match *self.arena.get(expr) {
+            Expr::Text(name, _) => {
+                if self.arena.strings.string_type() != Some(name) {
+                    return Err(Unsupported("unchecked string prelude"));
+                }
+                (Node::Text(expr.index()), self.intern(Node::StringType))
+            }
             Expr::Sort(level) => {
                 let sort = self.scope.sort(level)?;
                 let successor = self.scope.sort_type(level)?;
@@ -176,9 +185,21 @@ impl Checker<'_> {
                 )
             }
             Expr::Const { name, ref levels } => {
-                return with_constant(self.declarations, name, levels, &mut self.scope, |_, _| {
-                    Err(Unsupported("constant in scoped product"))
-                });
+                let sort = with_constant(
+                    self.declarations,
+                    name,
+                    levels,
+                    &mut self.scope,
+                    |ty, scope| {
+                        if self.arena.strings.string_type() == Some(name)
+                            && let Expr::Sort(level) = *self.arena.get(ty)
+                        {
+                            return scope.sort(level);
+                        }
+                        Err(Unsupported("constant in scoped product"))
+                    },
+                )?;
+                (Node::StringType, self.intern(Node::Sort(sort)))
             }
             ref binder @ (Expr::Pi { domain, body } | Expr::Lam { domain, body }) => {
                 let (domain, ty) = self.infer(domain, fuel)?;

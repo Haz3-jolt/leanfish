@@ -45,7 +45,7 @@ fn check_records<R: BufRead>(
             | export::Record::Expr(_)
             | export::Record::Level(_) => continue,
             export::Record::Structure(group) => {
-                group.publish(declarations)?;
+                decoder.publish_group(group, &mut arena, declarations)?;
                 #[cfg(test)]
                 {
                     decoder.published_groups += 1;
@@ -66,6 +66,9 @@ fn check_records<R: BufRead>(
             judgment,
             decoder.allows_scoped_products(&declaration),
         )?;
+        if is_definition {
+            decoder.observe_encoding(&mut arena, &declaration, declarations);
+        }
         let identity_domain = if is_definition
             && let term::Expr::Lam { domain, body } = *arena.get(declaration.value)
             && arena.get(body) == &term::Expr::BVar(0)

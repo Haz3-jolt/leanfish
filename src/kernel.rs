@@ -167,7 +167,9 @@ pub(super) fn check_declaration(
     };
     if allows_scoped_products
         && let Err(Unsupported(_)) = result
-        && (result == Err(product::DOMAIN) || simple.saw_product_domain)
+        && (result == Err(product::DOMAIN)
+            || result == Err(product::STRING)
+            || simple.saw_product_domain)
     {
         return product::check(arena, declaration, declarations, theorem);
     }
@@ -276,6 +278,7 @@ fn check_simple_domain(
         Expr::Const { .. } => Err(Unsupported("constant in a type")),
         Expr::App { .. } => Err(Unsupported("application in a type")),
         Expr::Lam { .. } => Err(Invalid("lambda used as a type")),
+        Expr::Text(..) => Err(Invalid("string used as a type")),
     }
 }
 
@@ -319,6 +322,11 @@ fn check_domain(
     scope: &mut Scope,
     declarations: &Declarations,
 ) -> Result<BinderType, CheckError> {
+    if let Expr::Const { name, .. } = arena.get(expr)
+        && arena.strings.string_type() == Some(*name)
+    {
+        return Err(product::STRING);
+    }
     let expr = type_head(arena, expr, scope, declarations)?;
     let Expr::Pi { domain, body } = *expr else {
         return check_simple_domain(context, expr, |id| scope.sort(id));
@@ -461,6 +469,7 @@ fn infer<const DEFINITION: bool>(
     'visit: loop {
         let mut replacement = None;
         let mut ty = match *arena.get(value) {
+            Expr::Text(..) => return Err(product::STRING),
             Expr::Lam { domain, body } => {
                 let binder = simple.binder(arena, &mut context, domain, scope)?;
                 context.push(binder);

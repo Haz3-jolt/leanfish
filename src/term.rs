@@ -26,6 +26,7 @@ pub(crate) fn model_index(id: ExprId) -> usize {
 #[cfg_attr(test, derive(Clone))]
 #[derive(Debug, Eq, PartialEq)]
 pub enum Expr {
+    Text(NameId, Box<[u8]>),
     Sort(LevelId),
     BVar(usize),
     Const {
@@ -88,6 +89,7 @@ pub struct EnumerationRecursor {
 #[derive(Default)]
 pub struct Arena {
     expressions: Vec<Expr>,
+    pub strings: crate::export::string::Prelude,
     pub levels: Levels,
 }
 
@@ -96,6 +98,7 @@ impl Arena {
     pub(crate) fn model(expressions: Vec<Expr>) -> Self {
         Self {
             expressions,
+            strings: Default::default(),
             levels: Levels::default(),
         }
     }

@@ -1,0 +1,152 @@
+# String literal typing (LEAN-72, extending LEAN-25)
+
+- AC-1: Require the checked prelude, preserve exact UTF-8, reject malformed
+  payloads and never type byte arrays as text. Test: `cargo test --locked string`
+- AC-2: Check the unmodified prefix including `"Lean"` at record 11210 and
+  `AddMonoid.nsmul_zero._autoParam` at 11260, reporting the first stop if
+  prerequisites are missing. Test: `cargo test --release --locked --lib mathlib_auto_param -- --ignored --nocapture < target/operator-inputs/mathlib-11260.ndjson`
+
+## Rule
+
+The 3.2.0 decoder requires a JSON string for both fields. `read_line` and
+Serde handle UTF-8, escapes and surrogate pairs. `strVal` preserves the
+decoded Rust `String` without normalization or a trailing terminator.
+`byteArrayVal` requires an even number of lowercase ASCII hex digits after
+unescaping, including zero digits. Each pair denotes one byte, high nibble
+first. These bytes need not be UTF-8. Nonconsecutive expression indices and
+malformed payloads are errors, including after a complete theorem.
+
+In `src/export/string.rs`, `Literal::infer` takes an optional private-field
+`CheckedPrelude`, following LEAN-17's witness interface. Given the witness,
+the result carries the corresponding type identity and exact payload:
+UTF-8 bytes for text, unchanged bytes for a byte array. Equal bytes do not
+make terms of these two types equal. The decoder inserts `Expr::Text` only
+for the distinguished string identity. There is **no** byte-array term,
+`String.toByteArray` reduction, equality decision or UTF-8 computation rule.
+
+`src/export/string/prelude.rs` accumulates evidence in the current arena.
+Names select candidates via canonical name components, not export indices.
+Only successfully published checked groups contribute; ordinary definitions
+with those names do not. Constructor types use the recursive schema matcher
+with explicit universe instances and binder slots, except for direct
+inspection of the `UInt8` field and final string constructor. The dependencies are:
+
+1. Checked polymorphic `Eq` with `refl`, `List` with `nil` and `cons`,
+   `Array.mk : ∀ {α : Type u}, List α → Array α`, and the checked `UInt8`
+   and `Char` families with `ofBitVec` and `mk` respectively.
+2. `ByteArray : Type` with `ByteArray.mk : Array.{0} UInt8 → ByteArray`.
+3. A checked safe `List.utf8Encode : List Char → ByteArray` whose body
+   packages `List.flatMap String.utf8EncodeChar` via `Array.mk` and
+   `ByteArray.mk`. Check the character encoder's signature, too.
+4. `ByteArray.IsValidUTF8 : ByteArray → Prop` with precisely the introduction
+   telescope `∀ {b} (s : List Char), b = List.utf8Encode s → ByteArray.IsValidUTF8 b`.
+5. A distinct `String : Type` with exactly `String.ofByteArray :
+   ∀ (b : ByteArray), ByteArray.IsValidUTF8 b → String`.
+
+This is a **typing-only** interface. It does not establish the `BitVec`
+width, the semantics of the character encoder or the relationship between
+that implementation and Rust UTF-8. Those are not premises for treating a
+literal as opaque data of an inhabited type: `List.nil` at `Char`, its
+checked encoding and reflexivity supply a witness via the two constructors.
+Do not expose the stored bytes through projection or conversion on this basis.
+The scoped checker validates the type reference, including arity, and types
+the closed literal only with its own arena's witness. Unsupported prerequisites
+decline, including for unused literals. No identities survive `check_export`.
+
+## Evidence and limits
+
+`src/export/string/proofs.rs` uses Kani on the implementation. For one
+arbitrary Unicode scalar, `scalar_and_typing` checks the UTF-8 width, prefix
+and six-bit groups. For arbitrary inputs of length 0–4 bytes,
+`hex_and_typing` checks acceptance against the lowercase hex predicate and
+the numeric value and order of each byte. Both check conditional typing and
+the exact selected identity, assuming distinct identities. This does not
+prove JSON or UTF-8 decoding, arbitrary-length sequences, witness provenance,
+conversion or kernel soundness.
+
+`export::string::prelude::string_constructor` checks the production final
+constructor gate on a two-product model with arbitrary domain, predicate,
+result and expected identities, binder index and validity availability.
+Success requires the right three heads, `#0`, distinct string and byte-array
+identities and a registered predicate. This assumes monomorphic heads in the
+model and does not prove the preceding group checks or the full checker.
+
+Run `bash scripts/check-proof.sh` independently of the Lean toolchain.
+`authenticated_utf8_inference` and `checked_publication_is_atomic_and_environment_local`
+exercise the release code on modeled checked signatures for the last groups,
+assuming the earlier dependencies. They are not real-prelude replay. The CLI
+tests also check aliases, unsafe declarations and checked impostor groups.
+
+`bash scripts/check-strings.sh --typing` requires both the pinned Lean checker
+and the release binary to accept `sampleText : String` in its exported
+prelude and neither to accept a byte-array replacement. Unlike the parser
+regressions, this is an explicit, currently blocked end-to-end check.
+
+Run `bash scripts/check-strings.sh` with `lean`, `leanexport` and
+`leanchecker-paranoid` from the
+[pinned toolchain](../tests/fixtures/README.md) on `PATH`. It checks the
+Lean scanner, builds the locked release and compares exports over stdin.
+`Strings.lean` proves three byte equalities by `rfl`. The six records in
+`tests/fixtures/string-literals.ndjson` are independent suffixes, each
+reindexed to 7 after `identity.ndjson`, not a single stream. The script
+compares them to the actual exported payloads. `BadStrings.lean` must fail
+on Latin-1, composed versus decomposed text and a byte array used as text.
+
+In the prior LEAN-25 differential, Lean 4.38.0-rc1 accepts `ForgedStrings.lean` in a `prelude` module: unsafe
+aliases of `False` under the two literal type names allow literal proofs of
+`False`. `--export-unsafe` and explicit roots retain the aliases. This is
+why source acceptance is not authorization. `leanchecker-paranoid --from-export`
+accepts the valid stream but rejects the forged proof of `impossible` with
+unknown constant `String`. The checker passes `Array` (record 149) but
+declines the valid stream at the `LT.lt` projection (record 221) and
+the forged stream at the unsafe definition (record 19),
+after checking `False` at record 17. Both stop before the literal. The
+isolated tests exercise the gate directly.
+
+## Replay and limitations
+
+Local locked release stdin replay against `eef7546` on the `cb9adefe`
+public archive: identical verdicts, 64/258 valid accepted, 69/235 invalid
+rejected (41 invalid, 28 malformed), 360 declines, no wrong answers, losses
+or errors. **No fully checked string gain.**
+
+One decline diagnostic changes. In `bad-prelude/str-wrong-ctor-lit`, both
+the base and the merge check the fieldless `String` with constructor
+`String.empty` at record 65. Both decline `"abc"` at record 66, now as
+`unchecked string prelude` rather than `expression`. The pinned Lean default
+kernel accepts this export on replay. That does not establish the prelude
+identity needed to type literals or reduce them to bytes.
+
+The three renovation streams pass `Array` at record 149 for 161 and 162,
+and 187 for 169. All pass `LT` at 216 but decline at the first
+[projection](projections.md) in `LT.lt` at 221, before reaching a literal.
+`bad-prelude/unsafe-string-false`
+passes `False` at record 19 and stops at record 20 (definition safety).
+Pinned `leanchecker-paranoid --from-export`
+accepts 161 and rejects 162, 169 and the unsafe export.
+With each literal isolated after identity:
+
+| Case | Payloads | Result |
+| --- | --- | --- |
+| `161_stringToByteArray` | `aé`, `61c3a9` | Both decline; bytes agree in the conditional rule |
+| `162_stringToByteArrayLatin1` | `aé`, `61e9` | Both decline; bytes differ |
+| `169_byteArrayNotString` | `[171]` | Malformed array instead of hex string |
+| `unsafe-string-false` | `x` | Declines without checked prelude |
+
+The release regression on the staged Mathlib prefix first declines at
+record **197** (`proj`), before the prelude. The pinned Lean differential
+for this revision and checked real-prelude release acceptance remain blocked.
+
+**Diagnostic only:** the operator's `trial332` (`ce6c864f`) stops at theorem
+11086 (work budget) on the unchanged prefix, with or without this gate.
+For an isolated input remove just the eight `thm`/`def` records from 11086
+through 11209, retaining all expressions and adding no signatures. The
+original trial declines at the original 11210 (`strVal`, now 11202). A
+scratch adaptation with the prelude gate and a closed text leaf in the
+trial's scoped checker accepts this isolated stream through the original
+11260. Its first text payload is `[76, 101, 97, 110]`; substituting `aé😀`
+with a trailing NUL gives `[97, 195, 169, 240, 159, 152, 128, 0]`. Switching
+to the equal-byte `byteArrayVal`, or separately renaming the string
+constructor, byte-array constructor, validity family or encoder, declines
+at the first literal. None of this establishes release coverage.
+Full unmodified replay, paired comparisons, CI and review remain required.

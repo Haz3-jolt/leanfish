@@ -87,7 +87,7 @@ impl Fields<'_> {
                     instance.sort(sort(self.arena.get(ty))?)
                 })
             }
-            Expr::Lam { .. } => Err(OUTSIDE),
+            Expr::Lam { .. } | Expr::Text(..) => Err(OUTSIDE),
         }
     }
 }

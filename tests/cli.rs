@@ -16,6 +16,8 @@ mod projections;
 mod recursive;
 #[path = "cli/singleton.rs"]
 mod singleton;
+#[path = "cli/strings.rs"]
+mod strings;
 #[path = "cli/v31.rs"]
 mod v31;
 #[path = "cli/wide.rs"]
@@ -116,7 +118,7 @@ fn record_keys_and_order() {
     for suffix in [
         r#"{"natVal":0,"ie":7}"#,
         r#"{"ie":7,"strVal":"text"}"#,
-        r#"{"byteArrayVal":[],"ie":7}"#,
+        r#"{"byteArrayVal":"","ie":7}"#,
     ] {
         verdict(&format!("{stream}{suffix}"), "unsupported");
     }

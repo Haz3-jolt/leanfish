@@ -8,8 +8,9 @@ mod field;
 mod schema;
 
 use field::{Field, Head, classify, de_bruijn};
+use schema::Constructor;
 pub(super) use schema::Family;
-use schema::{Constructor, Term};
+pub(super) use schema::Term;
 
 type Name = NameId;
 
@@ -43,7 +44,7 @@ fn levels_match(arena: &Arena, expected: &[Universe], actual: &[LevelId]) -> boo
 }
 
 impl Term {
-    fn matches(&self, arena: &Arena, id: ExprId, depth: usize) -> bool {
+    pub(super) fn matches(&self, arena: &Arena, id: ExprId, depth: usize) -> bool {
         match (self, arena.get(id)) {
             (Self::Sort(level), Expr::Sort(actual)) => level.matches(arena, *actual),
             (Self::Var(slot), Expr::BVar(index)) => de_bruijn(*slot, depth) == Some(*index),

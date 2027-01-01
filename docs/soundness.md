@@ -171,8 +171,9 @@ checks nor invalid judgments are retried.
 For [polymorphic 3.1.0 declarations](export31.md), the simple walk's
 decline is final: the retry could introduce an incompatible implicit `imax`.
 The scoped retry does not reuse the prefix cache or a partial typing result.
-It validates constant lookups and universe arguments but declines rather than
-interning a constant. A product used only as a theorem term does not by
+It validates constant lookups and universe arguments and declines all constants
+except [authenticated `String`](strings.md). This type in a domain or a text
+literal in inference can also trigger a fresh scoped check. A product used only as a theorem term does not by
 itself trigger this fallback.
 
 Contexts list binder types oldest first; `#0` is the newest variable. A
@@ -337,11 +338,14 @@ five for application, three each for `guarded_level_rules`,
 `exact_simultaneous_bindings` and `complete_signature`, and two each
 for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
 The five [scoped product harnesses](products.md) have fifteen covers in total.
+The three [string and byte literal harnesses](strings.md) have ten covers.
+The two [projection harnesses](projections.md) have six covers.
 The six [structure harnesses](structures.md) have fifteen covers;
 the shared `motive_universes` harness has three more.
 The four [enumeration harnesses](enumerations.md) have eleven covers.
 The two eta harnesses have seven covers and the two recursive-field
 harnesses have three. The operand harness has three more.
+The two [recursive occurrence harnesses](recursive.md) have five covers.
 The two [export profile harnesses](export31.md) have five.
 The three [indexed harnesses](indexed.md) have eight covers.
 The [singleton elimination harness](singletons.md) has four covers.
@@ -444,9 +448,13 @@ sufficient memory. No consistency, resource bound or full Lean result follows.
 Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
 mutual groups, axioms, unsafe or partial definitions, opaque declarations,
-quotients, inductives outside the [supported schemas](inductives.md), recursive
-reduction, type aliases, lets, projections,
-literals and expression metadata. Outside the scoped product fragment the
+quotients, inductives and recursors outside the [supported schemas](inductives.md),
+recursive reduction, type aliases, lets, projections, unsupported literals and expression
+metadata.
+[String and byte literals](strings.md) have separate payload checks. Text
+requires the authenticated prelude in the same arena; this fragment still
+stops earlier on the real prelude. Byte arrays decline even with a witness.
+Outside the scoped product fragment the
 checker also declines applications in types, general products as theorem terms and
 computed types as `Sort` arguments. Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the

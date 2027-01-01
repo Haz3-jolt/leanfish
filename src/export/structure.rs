@@ -14,7 +14,7 @@ mod singleton;
 use schema::{Mismatch, Node, Schema};
 
 #[derive(Debug, Eq, PartialEq)]
-pub struct CheckedGroup(Vec<Signature>);
+pub struct CheckedGroup(pub(super) Vec<Signature>);
 
 fn project(arena: &Arena, params: &[NameId], id: ExprId) -> Result<Node<NameId, ExprId>, Mismatch> {
     let param = |level| match arena.levels.get(level) {
@@ -22,6 +22,7 @@ fn project(arena: &Arena, params: &[NameId], id: ExprId) -> Result<Node<NameId, 
         _ => Err(Mismatch::Conversion),
     };
     Ok(match *arena.get(id) {
+        Expr::Text(..) => return Err(Mismatch::Conversion),
         Expr::Sort(level) => Node::Sort(param(level)?),
         Expr::Const { name, ref levels } => schema::constant(name, params, levels, param)?,
         Expr::BVar(index) => Node::Var(index),
