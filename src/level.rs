@@ -186,11 +186,27 @@ impl<'a> Scope<'a> {
                 Level::Max(left, right) | Level::IMax(left, right) => pending.extend([left, right]),
             }
         }
-        Ok(params
+        Ok(Self::slots(params, &used))
+    }
+
+    pub(crate) fn visited_parameter_slots(&self, params: &[NameId]) -> Vec<usize> {
+        let used = self
+            .memo
+            .keys()
+            .filter_map(|&id| match self.levels.get(id) {
+                Some(Level::Param(name)) => Some(name),
+                _ => None,
+            })
+            .collect();
+        Self::slots(params, &used)
+    }
+
+    fn slots(params: &[NameId], used: &HashSet<NameId>) -> Vec<usize> {
+        params
             .iter()
             .enumerate()
             .filter_map(|(slot, name)| used.contains(name).then_some(slot))
-            .collect())
+            .collect()
     }
 
     pub fn with_arguments<T>(

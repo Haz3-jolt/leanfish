@@ -18,14 +18,18 @@ every binder and check the terminal body. For closed constants, one checker cach
 the term and instantiated type by name and interned
 vector of normalized universe arguments after successful inference. Each
 constant inference costs a visit, checks arity and resolves the arguments
-in the caller's scope. For a declared `Sort u`, the checker separately
-reuses successful type lowering by declaration and normalized arguments
-at the formal slots occurring in `u`, in declaration order. The slot walk
-includes both operands of `max` and `imax`. This does not identify the terms
-or use the body's slots. On a miss, charge and bind only those slots for
-the declared sort. Other signatures still charge and bind the full argument
-vector. Both use the scope's normalization budget, not product visits. Lowering under
-a temporary universe substitution never consults either judgment cache.
+in the caller's scope. For polymorphic declarations the checker separately
+reuses successful signature lowering by name and the normalized arguments
+at the formal slots used by the signature, in declaration order. The first
+lowering binds the full instance. Its fresh level memo records parameters
+from every domain, result and nested constant argument, including scope-only
+visits to a discarded `imax` operand. `Scope::visited_parameter_slots` reads
+those keys before restoring the caller's memo. This does not identify the
+terms or use the definition body's slots. Subsequent misses bind only the
+recorded slots to already normalized caller arguments. Visiting each formal
+level in the fresh memo costs normalization work, so binding does not also
+charge per slot. Lowering under a temporary universe substitution never
+consults either judgment cache.
 The fallback shares earlier verified declarations with the simple walk.
 `Checker` also checks [inductive telescopes](inductives.md), with an isolated
 family overlay during constructor checking. A constant node carries its name

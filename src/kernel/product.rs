@@ -151,13 +151,53 @@ pub(crate) struct Checker<'a> {
     pub(crate) scope: Scope<'a>,
     context: Vec<Id>,
     constants: HashMap<(NameId, usize), (Id, Id)>,
-    declared_sorts: HashMap<NameId, DeclaredSort>,
+    declared_types: HashMap<NameId, DeclaredType>,
     store: Store,
 }
 
-struct DeclaredSort {
+struct DeclaredType {
     slots: Vec<usize>,
     types: HashMap<Vec<usize>, Id>,
+}
+
+impl DeclaredType {
+    fn instantiate(
+        entry: Entry<'_, NameId, Self>,
+        scope: &mut Scope,
+        params: &[NameId],
+        levels: &[LevelId],
+        lower: impl FnOnce(&mut Scope) -> Checked<Id>,
+    ) -> Checked<Id> {
+        let key = |scope: &mut Scope, slots: &[usize]| {
+            slots
+                .iter()
+                .map(|&slot| scope.sort(levels[slot]))
+                .collect::<Checked<Vec<_>>>()
+        };
+        let cache = match entry {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let (ty, slots) = scope.with_arguments(params, levels, |scope| {
+                    let ty = lower(scope)?;
+                    Ok((ty, scope.visited_parameter_slots(params)))
+                })?;
+                let types = HashMap::from([(key(scope, &slots)?, ty)]);
+                entry.insert(Self { slots, types });
+                return Ok(ty);
+            }
+        };
+        match cache.types.entry(key(scope, &cache.slots)?) {
+            Entry::Occupied(entry) => Ok(*entry.get()),
+            Entry::Vacant(entry) => {
+                let (params, arguments): (Vec<_>, Vec<_>) = cache
+                    .slots
+                    .iter()
+                    .map(|&slot| (params[slot], levels[slot]))
+                    .unzip();
+                Ok(*entry.insert(scope.with_arguments(&params, &arguments, lower)?))
+            }
+        }
+    }
 }
 
 struct Store {
@@ -457,7 +497,7 @@ impl<'a> Checker<'a> {
             scope: Scope::new(&arena.levels, params)?,
             context: Vec::new(),
             constants: HashMap::new(),
-            declared_sorts: HashMap::new(),
+            declared_types: HashMap::new(),
             store: Store {
                 nodes: Vec::new(),
                 loose: Vec::new(),
@@ -747,41 +787,20 @@ impl<'a> Checker<'a> {
                     levels,
                     instance,
                 )?;
-                let mut lower = |scope: &mut Scope, params: &[NameId], levels: &[LevelId]| {
-                    scope.charge_arguments(levels)?;
-                    scope.with_arguments(params, levels, |scope| {
-                        self.store
-                            .lower(self.arena, self.declarations, scope, decl.ty, DEPTH)
-                    })
+                let lower = |scope: &mut Scope| {
+                    self.store
+                        .lower(self.arena, self.declarations, scope, decl.ty, DEPTH)
                 };
-                let ty = if !levels.is_empty()
-                    && let Expr::Sort(level) = *self.arena.get(decl.ty)
-                {
-                    let cache = match self.declared_sorts.entry(name) {
-                        Entry::Occupied(entry) => entry.into_mut(),
-                        Entry::Vacant(entry) => entry.insert(DeclaredSort {
-                            slots: self.scope.parameter_slots(level, &decl.params)?,
-                            types: HashMap::new(),
-                        }),
-                    };
-                    let arguments = cache
-                        .slots
-                        .iter()
-                        .map(|&slot| self.scope.sort(levels[slot]))
-                        .collect::<Checked<Vec<_>>>()?;
-                    match cache.types.entry(arguments) {
-                        Entry::Occupied(entry) => *entry.get(),
-                        Entry::Vacant(entry) => {
-                            let (params, arguments): (Vec<_>, Vec<_>) = cache
-                                .slots
-                                .iter()
-                                .map(|&slot| (decl.params[slot], levels[slot]))
-                                .unzip();
-                            *entry.insert(lower(&mut self.scope, &params, &arguments)?)
-                        }
-                    }
+                let ty = if levels.is_empty() {
+                    self.scope.with_arguments(&decl.params, levels, lower)?
                 } else {
-                    lower(&mut self.scope, &decl.params, levels)?
+                    DeclaredType::instantiate(
+                        self.declared_types.entry(name),
+                        &mut self.scope,
+                        &decl.params,
+                        levels,
+                        lower,
+                    )?
                 };
                 let judgment = (self.store.intern(node), ty);
                 entry.insert(judgment);

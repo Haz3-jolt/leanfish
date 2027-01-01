@@ -30,11 +30,11 @@ fn sort_alias_reuse_tracks_the_instantiated_body() {
     let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
     let initial = checker.infer(first, DEPTH).unwrap();
     assert_eq!(checker.infer(equivalent, DEPTH).unwrap(), initial);
-    assert_eq!(checker.declared_sorts[&name].types.len(), 1);
+    assert_eq!(checker.declared_types[&name].types.len(), 1);
     assert_eq!(checker.store.aliases[&name].sorts.len(), 1);
     assert_eq!(checker.store.deferred[0].result, None);
     let changed = checker.infer(different, DEPTH).unwrap();
-    assert_eq!(checker.declared_sorts[&name].types.len(), 2);
+    assert_eq!(checker.declared_types[&name].types.len(), 2);
     assert_ne!(changed.0, initial.0);
     assert_ne!(changed.1, initial.1);
     checker
@@ -79,11 +79,55 @@ fn sharing_a_declared_sort_does_not_identify_rigid_constants() {
     let (left, left_ty) = checker.infer(first, DEPTH).unwrap();
     let (right, right_ty) = checker.infer(second, DEPTH).unwrap();
     assert_eq!(left_ty, right_ty);
-    assert_eq!(checker.declared_sorts[&name].types.len(), 1);
+    assert_eq!(checker.declared_types[&name].types.len(), 1);
     assert_eq!(
         checker.store.compare(&mut checker.scope, left, right),
         Err(Invalid("product type mismatch"))
     );
+}
+
+#[test]
+fn product_signature_tracks_domain_and_initially_discarded_result_slots() {
+    use crate::level::Level;
+    use crate::term::Signature;
+
+    let mut arena = Arena::default();
+    let zero = LevelId::ZERO;
+    let one = arena.levels.push(1, Level::Succ(zero)).unwrap();
+    let two = arena.levels.push(2, Level::Succ(one)).unwrap();
+    let params = vec![NameId(2), NameId(3), NameId(4), NameId(5)];
+    let domain_level = arena.levels.push(3, Level::Param(params[2])).unwrap();
+    let left = arena.levels.push(4, Level::Param(params[0])).unwrap();
+    let right = arena.levels.push(5, Level::Param(params[3])).unwrap();
+    let result = arena.levels.push(6, Level::IMax(left, right)).unwrap();
+    let domain = arena.push(0, Expr::Sort(domain_level)).unwrap();
+    let body = arena.push(1, Expr::Sort(result)).unwrap();
+    let name = NameId(1);
+    let signature = Signature {
+        name,
+        params,
+        ty: arena.push(2, Expr::Pi { domain, body }).unwrap(),
+        body: None,
+        inductive: None,
+        recursor: None,
+    };
+    let mut instance = |index, levels| arena.push(index, Expr::Const { name, levels }).unwrap();
+    let first = instance(3, Box::new([zero, zero, one, zero]));
+    let unused = instance(4, Box::new([zero, one, one, zero]));
+    let changed_domain = instance(5, Box::new([zero, zero, two, zero]));
+    let live = instance(6, Box::new([zero, zero, one, one]));
+    let changed_result = instance(7, Box::new([two, zero, one, one]));
+    let declarations = Declarations::from([(name, signature)]);
+    let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
+    let initial = checker.infer(first, DEPTH).unwrap();
+    let shared = checker.infer(unused, DEPTH).unwrap();
+    assert_ne!(initial.0, shared.0);
+    assert_eq!(initial.1, shared.1);
+    assert_eq!(checker.declared_types[&name].types.len(), 1);
+    assert_ne!(checker.infer(changed_domain, DEPTH).unwrap().1, initial.1);
+    let live = checker.infer(live, DEPTH).unwrap().1;
+    assert_ne!(live, initial.1);
+    assert_ne!(checker.infer(changed_result, DEPTH).unwrap().1, live);
 }
 
 #[test]

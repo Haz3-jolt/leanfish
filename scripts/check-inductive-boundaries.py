@@ -28,7 +28,7 @@ def check(path, valid=True, lean_error=b"Invalid recursor", rust_error=b"inducti
 def large_structure(name, parameters, fields, fresh=False, distinct=False, annotated=False,
                     unused=0, maximum=0, separate_prefixes=False, verify=check, vary_maximum=False,
                     live_joins=0, successor=False, function_field=False, disjoint=False, successors=1,
-                    vary_relevant=False, join=None):
+                    vary_relevant=False, join=None, width=128, maximum_slots=1, applied=False):
     records = list(map(json.loads, (directory / "NBox.ndjson").read_text().splitlines()))
     group = records.pop()["inductive"]
     records[1]["str"]["str"] = name
@@ -127,7 +127,7 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
             ctor_params[-1] = add(sort=expressions[params[-1]]["sort"])
     if not parameters:
         alias = 10 + maximum
-        levels = list(range(alias + 1, alias + 129))
+        levels = list(range(alias + 1, alias + 1 + width))
         for index in [alias, *levels]:
             records.append({"in": index, "str": dict(pre=0, str=f"Alias{index}")})
         param = right + 1 if disjoint else root + 2 if maximum else 3
@@ -135,6 +135,13 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
         value = param
         declared = param + 1
         if successors > 1:
+            if maximum_slots > 1:
+                for index, name_id in enumerate(levels[-maximum_slots:-1]):
+                    other = declared + 1 + 2 * index
+                    records.extend([dict(il=other, param=name_id), dict(il=other + 1, max=[other, value])])
+                    value = other + 1
+                declared = value + 1
+                records.append(dict(il=declared, succ=value))
             if join:
                 other = declared + 1
                 declared = other + 2
@@ -181,8 +188,14 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
                             dict(il=wide + 2, imax=[wide + 1, 0]),
                             dict(il=wide + 3, max=[wide + 2, param])])
             value = wide + 3
-        records.append({"def": dict(all=[alias], levelParams=levels, name=alias, type=add(sort=declared),
-                                    value=add(sort=value), safety="safe", hints="opaque")})
+        signature, definition = add(sort=declared), add(sort=value)
+        if applied:
+            domain = add(sort=1)
+            signature = bind([domain], signature)
+            definition = bind([domain], definition, "lam")
+            operand = add(sort=0)
+        records.append({"def": dict(all=[alias], levelParams=levels, name=alias, type=signature,
+                                    value=definition, safety="safe", hints="opaque")})
         aliases = []
         for index in range(fields if fresh or distinct or successors > 1 else 2):
             arguments = [0] * len(levels)
@@ -194,7 +207,7 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
                 for bit in range(index.bit_length()):
                     arguments[bit] = (index >> bit) & 1
             if vary_relevant:
-                arguments[-1] = numerals[index]
+                arguments[-maximum_slots:] = [numerals[index]] * maximum_slots
                 if join:
                     arguments[63] = numerals[fields - 1 - index]
             elif disjoint:
@@ -205,6 +218,8 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
                 arguments[-2] = root - index if vary_maximum else root
             aliases.append(add(const=dict(name=alias, us=arguments)))
         field_types = [bind([term], add(sort=0)) for term in aliases] if function_field else aliases
+        if applied:
+            field_types = [add(app=dict(fn=term, arg=operand)) for term in aliases]
 
     def domains(shift):
         if parameters:
@@ -272,7 +287,7 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
         verify(write("domain"), False, b"application type mismatch", b"product type mismatch")
     if not parameters:
         arguments = expressions[aliases[-1]]["const"]["us"]
-        slot = 63 if join and vary_relevant else -1
+        slot = 63 if join and vary_relevant else -maximum_slots
         original = arguments[slot]
         if vary_relevant:
             arguments[slot] = numerals[fields]
@@ -313,6 +328,12 @@ large_structure("Repeated", 0, 800)
 large_structure("FreshLevels", 0, 800, fresh=True)
 large_structure("DistinctLevels", 0, 800, distinct=True)
 large_structure("Successors160", 0, 4000, distinct=True, successors=160)
+for slots in (20, 22):
+    large_structure(f"SuccessorsMax{slots}Slots", 0, 4000, successors=170,
+                    vary_relevant=True, maximum_slots=slots)
+for width, depth in [(1, 380), (64, 380), (128, 360), (128, 380)]:
+    large_structure(f"SuccessorsApplied{width}x{depth}", 0, 2000, successors=depth,
+                    vary_relevant=True, width=width, applied=True)
 for prefix in ("", "Pi"):
     for join in ("", "max", "imax"):
         for suffix, unused, relevant in [("Shared", False, False), ("180", True, False),
