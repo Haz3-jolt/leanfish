@@ -3,6 +3,9 @@ use crate::Declarations;
 use crate::term::Signature;
 use std::collections::HashSet;
 
+mod natural;
+pub(crate) use natural::CheckedNat;
+
 #[derive(Debug, Eq, PartialEq)]
 pub struct CheckedGroup(pub(super) Vec<Signature>);
 
