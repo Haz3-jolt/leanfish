@@ -6,6 +6,7 @@ mod export;
 mod indexed;
 mod kernel;
 mod level;
+mod natural;
 #[cfg(test)]
 mod quotient;
 mod term;
@@ -47,7 +48,11 @@ fn check_records<R: BufRead>(
             | export::Record::Expr(_)
             | export::Record::Level(_) => continue,
             export::Record::Structure(group) => {
+                let natural = group.natural(decoder, &arena);
                 group.publish(declarations)?;
+                if natural.is_some() {
+                    arena.nat = natural;
+                }
                 #[cfg(test)]
                 {
                     decoder.published_groups += 1;
