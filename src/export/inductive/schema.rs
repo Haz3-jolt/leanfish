@@ -4,6 +4,7 @@ use super::formation::{Branch, Check, Family, Group, Occurrence};
 use crate::CheckError::{self, Invalid, Unsupported};
 use crate::Declarations;
 use std::cell::Cell;
+use std::collections::HashSet;
 
 #[cfg(kani)]
 mod proofs;
@@ -17,30 +18,28 @@ pub(super) struct Terms<'a> {
 
 struct Prefix<'a> {
     domains: &'a [ExprId],
-    copies: Vec<ExprId>,
+    copies: HashSet<(usize, u32)>,
 }
 
 impl<'a> Prefix<'a> {
     fn new(domains: &'a [ExprId]) -> Self {
         Self {
             domains,
-            copies: Vec::new(),
+            copies: HashSet::new(),
         }
     }
 
     fn check(&mut self, terms: &Terms, actual: &[ExprId]) -> Check<()> {
         require(self.domains.len() == actual.len())?;
-        if self.domains == actual || self.copies == actual {
+        if self.domains == actual {
             return Ok(());
-        }
-        if self.copies.is_empty() {
-            self.copies.extend_from_slice(self.domains);
         }
         let mut slots = Vec::with_capacity(actual.len());
         for (depth, &other) in actual.iter().enumerate() {
-            if other != self.domains[depth] && other != self.copies[depth] {
+            let key = (depth, other.index());
+            if other != self.domains[depth] && !self.copies.contains(&key) {
                 terms.copy(self.domains[depth], other, &slots, depth)?;
-                self.copies[depth] = other;
+                self.copies.insert(key);
             }
             slots.push(depth);
         }
@@ -190,7 +189,7 @@ impl<'a> Terms<'a> {
             return Ok(());
         }
         let mut pending = vec![(left, right)];
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = HashSet::new();
         while let Some((left, right)) = pending.pop() {
             self.step()?;
             if left == right || !seen.insert((left, right)) {

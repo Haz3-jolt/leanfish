@@ -95,8 +95,9 @@ Nested auxiliaries (including the isolated LEAN-41/44 work), noncanonical
 telescopes requiring conversion, and excess work are not generalized here.
 The schema traversal budget is two million steps per group, in addition to
 the [product](products.md) and level limits. Every rule checks its own
-lambda telescope and body. At each prefix position, the recursor domain
-and one structurally checked copy can be reused within that recursor.
+lambda telescope and body. Each recursor caches successful structural
+comparisons by prefix position and expression ID. A new entry requires a
+budgeted comparison, and reuse never crosses positions or recursors.
 Other generated domains are compared after
 relocation, including the structure of sort levels and constant universe
 arguments, not their table IDs. Matching is syntactic, not a
@@ -113,9 +114,10 @@ still declines. The declaration-only differential does not claim that theorem.
 pinned exports. It checks duplicated `Mixer` and `Parcel` records, changed
 universes, nested sort identities, function fields and wide and dependent
 parameters at 127, 128 and 256 binders, and an 800-constructor enumeration
-with shared and separately encoded minor domains.
-Both checkers reject the substituted last rule; `large_enumeration_rollback`
-checks that no declaration from that group was published. `Certificate`
+with shared, separately encoded and alternating copies of minor domains.
+Both checkers reject a substituted last rule and a final minor copied from
+the wrong position. `large_enumeration_rollback` checks that neither forged
+group publishes any declaration. `Certificate`
 exercises a checked constant alias for Prop.
 
 `bash scripts/check-indexed.sh` compares `TraceAt` constructor domains

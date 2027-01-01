@@ -79,6 +79,7 @@ for valid in (True, False):
 
 source = directory / "Boundaries.lean"
 families = []
+many_count = 800
 with source.open("w") as output:
     print("set_option maxHeartbeats 4000000", file=output)
     for count in (127, 128, 256):
@@ -88,7 +89,7 @@ with source.open("w") as output:
         print(f"structure Deep{count} (a : Type) where\n  value : {'a → ' * count}a", file=output)
         families.extend([f"Wide{count}", f"Deep{count}", f"Dependent{count}"])
     print("inductive Many where", file=output)
-    for index in range(800):
+    for index in range(many_count):
         print(f"  | tag{index}", file=output)
 subprocess.run(["lean", "-R", directory, "-o", source.with_suffix(".olean"), source], check=True)
 for name in [*families, "Many"]:
@@ -100,15 +101,23 @@ for name in [*families, "Many"]:
 separate = directory / "separate-minors.ndjson"
 with (directory / "Many.ndjson").open("rb") as stream, separate.open("wb") as output:
     prefix = []
+    variables = {}
+    template = []
     for line in stream:
         if line.startswith(b'{"inductive"'):
             record = json.loads(line)
             break
         if line.startswith((b'{"app"', b'{"forallE"')):
             prefix.append(json.loads(line))
+        elif line.startswith(b'{"bvar"'):
+            node = json.loads(line)
+            variables[node["bvar"]] = node["ie"]
+        elif len(template) < many_count + 1 and b'"lam":' in line:
+            template.append(json.loads(line)["lam"])
         output.write(line)
     rec = record["inductive"]["recs"][0]
-    assert sum("app" in node for node in prefix) == rec["numMinors"] + 1
+    apps = {node["ie"]: node["app"] for node in prefix if "app" in node}
+    assert len(apps) == len(template) == rec["numMinors"] + 1
     next_id = rec["rules"][-1]["rhs"] + 1
     copies = {}
     for node in prefix:
@@ -124,14 +133,34 @@ with (directory / "Many.ndjson").open("rb") as stream, separate.open("wb") as ou
     output.write(json.dumps(record).encode() + b"\n")
 check(separate)
 
-forged = directory / "forged-last.ndjson"
-with separate.open("rb") as stream, forged.open("wb") as output:
-    for line in stream:
-        if line.startswith(b'{"inductive"'):
-            group = json.loads(line)
-            rules = group["inductive"]["recs"][0]["rules"]
-            assert len(rules) == 800
+for fault in (None, "last", "slot"):
+    path = directory / (f"forged-{fault}.ndjson" if fault else "alternating-minors.ndjson")
+    with separate.open("rb") as stream, path.open("wb") as output:
+        for line in stream:
+            if line.startswith(b'{"inductive"'):
+                group = json.loads(line)
+                break
+            output.write(line)
+        alternate = {}
+        current = next_id
+        for original, app in apps.items():
+            alternate[original] = current
+            output.write(json.dumps(dict(ie=current, app=app)).encode() + b"\n")
+            current += 1
+        rules = group["inductive"]["recs"][0]["rules"]
+        assert len(rules) == many_count
+        for index in range(1, many_count, 2):
+            body = variables[many_count - 1 - index]
+            for offset, binder in enumerate(template):
+                domain = alternate.get(binder["type"], binder["type"])
+                if fault == "slot" and index == many_count - 1 and offset == 0:
+                    domain = alternate[template[1]["type"]]
+                node = dict(ie=current, lam=dict(binder, body=body, type=domain))
+                output.write(json.dumps(node).encode() + b"\n")
+                body = current
+                current += 1
+            rules[index]["rhs"] = body
+        if fault == "last":
             rules[-1]["rhs"] = rules[-2]["rhs"]
-            line = json.dumps(group).encode() + b"\n"
-        output.write(line)
-check(forged, False)
+        output.write(json.dumps(group).encode() + b"\n")
+    check(path, fault is None)
