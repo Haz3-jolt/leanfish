@@ -20,6 +20,8 @@ mod opaque;
 mod products;
 #[path = "cli/projections.rs"]
 mod projections;
+#[path = "cli/prop_elim.rs"]
+mod prop_elim;
 #[path = "cli/recursive.rs"]
 mod recursive;
 #[path = "cli/singleton.rs"]
