@@ -6,7 +6,7 @@ mod tests;
 use crate::CheckError::{self, Invalid, Malformed, Unsupported};
 use crate::term::NameId;
 use atom::Atom;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct LevelId(u32);
@@ -159,6 +159,34 @@ impl<'a> Scope<'a> {
         Ok(())
     }
 
+    pub(crate) fn parameter_slots(
+        &mut self,
+        root: LevelId,
+        params: &[NameId],
+    ) -> Result<Vec<usize>, CheckError> {
+        let mut pending = vec![root];
+        let mut seen = HashSet::new();
+        let mut used = HashSet::new();
+        while let Some(level) = pending.pop() {
+            if level == LevelId::ZERO || !seen.insert(level) {
+                continue;
+            }
+            self.budget = self.budget.checked_sub(1).ok_or(LIMIT)?;
+            match self.levels.get(level).ok_or(Malformed("unknown level"))? {
+                Level::Param(name) => {
+                    used.insert(name);
+                }
+                Level::Succ(child) => pending.push(child),
+                Level::Max(left, right) | Level::IMax(left, right) => pending.extend([left, right]),
+            }
+        }
+        Ok(params
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, name)| used.contains(name).then_some(slot))
+            .collect())
+    }
+
     pub fn with_arguments<T>(
         &mut self,
         params: &[NameId],
@@ -178,7 +206,7 @@ impl<'a> Scope<'a> {
         result
     }
 
-    fn normalize(&mut self, root: LevelId) -> Result<(), CheckError> {
+    pub(crate) fn normalize(&mut self, root: LevelId) -> Result<(), CheckError> {
         let mut pending = vec![root];
         while let Some(&id) = pending.last() {
             if self.memo.contains_key(&id) {

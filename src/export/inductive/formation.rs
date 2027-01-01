@@ -321,8 +321,12 @@ impl Inductive {
         let terms = Terms::new(arena);
         let first = &self.types[0].0;
         let first_signature = first.decl.signature(decoder, arena)?;
-        let (mut parameters, end) = terms.telescope(first_signature.ty, false)?;
-        parameters.truncate(first.num_params as usize);
+        let (domains, end) = terms.telescope(first_signature.ty, false)?;
+        let parameters = domains
+            .get(..first.num_params as usize)
+            .ok_or(Invalid("missing inductive parameters"))?
+            .to_vec();
+        let mut first_telescope = Some((domains, end));
         let result = match arena.get(end) {
             Expr::Sort(level) => *level,
             expr if super::needs_reduction(expr) => {
@@ -365,7 +369,10 @@ impl Inductive {
             {
                 return Err(Invalid("mixed mutual elimination"));
             }
-            let (mut domains, end) = terms.telescope(signature.ty, false)?;
+            let (mut domains, end) = match first_telescope.take() {
+                Some(telescope) => telescope,
+                None => terms.telescope(signature.ty, false)?,
+            };
             let Expr::Sort(level) = *arena.get(end) else {
                 return Err(Unsupported("mixed mutual universes"));
             };
@@ -376,9 +383,8 @@ impl Inductive {
                     _ => error,
                 })?;
             let mut checker = Checker::new(arena, declarations, &group.levels)?;
-            let levels = checker.push_telescope(&domains, &group.parameters)?;
-            let body = checker.ensure_sort(end)?;
-            checker.scope.product_sort(&levels, body)?;
+            checker.push_telescope(&domains, &group.parameters)?;
+            checker.ensure_sort(end)?;
             let indices = domains.split_off(group.parameters.len());
             let rec_sig = rec.decl.signature(decoder, arena)?;
             group.target =

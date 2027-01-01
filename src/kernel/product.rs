@@ -21,6 +21,7 @@ type Checked<T> = Result<T, CheckError>;
 enum DomainPart {
     Sort(usize),
     Constant(NameId, usize),
+    Identity(NameId, usize),
     Expression(u32),
 }
 
@@ -29,7 +30,7 @@ struct ClosedDomains {
     last: Option<(ExprId, (Id, usize))>,
     sorts: HashMap<usize, (Id, usize)>,
     judgments: HashMap<(DomainPart, Option<DomainPart>), (Id, usize)>,
-    identities: HashMap<NameId, LevelId>,
+    identities: HashMap<NameId, Vec<usize>>,
 }
 
 #[cfg_attr(kani, derive(kani::Arbitrary))]
@@ -397,39 +398,54 @@ impl<'a> Checker<'a> {
         Ok((self.store.intern(Node::Sort(sort)), successor))
     }
 
-    fn infer_domain(
+    fn compound_domain(
         &mut self,
         expr: ExprId,
         fuel: usize,
-        identities: &mut HashMap<NameId, LevelId>,
+        closed: &mut ClosedDomains,
     ) -> Checked<(Id, usize)> {
         if fuel >= 2
             && let Expr::App { function, argument } = *self.arena.get(expr)
             && let Expr::Sort(level) = *self.arena.get(argument)
             && let Expr::Const { name, levels } = self.arena.get(function)
             && let Some(decl) = self.declarations.get(name)
+            && let Some(domain) = decl.sort_identity_domain(self.arena)
         {
-            let domain = match identities.entry(*name) {
-                Entry::Occupied(entry) => *entry.get(),
+            if levels.len() != decl.params.len() {
+                return Err(Invalid("universe arity mismatch"));
+            }
+            for &argument in levels {
+                self.scope.normalize(argument)?;
+            }
+            let slots = match closed.identities.entry(*name) {
+                Entry::Occupied(entry) => entry.into_mut(),
                 Entry::Vacant(entry) => {
-                    let Some(domain) = decl.sort_identity_domain(self.arena) else {
-                        return self.infer_type(expr, fuel);
-                    };
                     self.store.visit()?;
-                    *entry.insert(domain)
+                    entry.insert(self.scope.parameter_slots(domain, &decl.params)?)
                 }
             };
-            self.scope.charge_arguments(levels)?;
+            let arguments: Vec<_> = slots.iter().map(|&slot| levels[slot]).collect();
+            let instance = self.store.instance(&mut self.scope, &arguments)?;
+            let key = (
+                DomainPart::Identity(*name, instance),
+                Some(DomainPart::Sort(self.scope.sort(level)?)),
+            );
+            let entry = match closed.judgments.entry(key) {
+                Entry::Occupied(entry) => return Ok(*entry.get()),
+                Entry::Vacant(entry) => entry,
+            };
+            let params: Vec<_> = slots.iter().map(|&slot| decl.params[slot]).collect();
+            self.scope.charge_arguments(&arguments)?;
             let expected = self
                 .scope
-                .with_arguments(&decl.params, levels, |scope| scope.sort(domain))?;
+                .with_arguments(&params, &arguments, |scope| scope.sort(domain))?;
             let checked = self.infer_sort(level)?;
             if checked.1 != expected {
                 return Err(Invalid("product type mismatch"));
             }
-            return Ok(checked);
+            return Ok(*entry.insert(checked));
         }
-        self.infer_type(expr, fuel)
+        self.general_domain(expr, fuel, closed)
     }
 
     fn domain(
@@ -460,7 +476,7 @@ impl<'a> Checker<'a> {
         Ok(judgment)
     }
 
-    fn compound_domain(
+    fn general_domain(
         &mut self,
         expr: ExprId,
         fuel: usize,
@@ -476,7 +492,7 @@ impl<'a> Checker<'a> {
         let judgment = match closed.judgments.entry(key) {
             Entry::Occupied(entry) => *entry.get(),
             Entry::Vacant(entry) => {
-                let checked = self.infer_domain(expr, fuel, &mut closed.identities)?;
+                let checked = self.infer_type(expr, fuel)?;
                 if self.store.loose[checked.0] != 0 {
                     return Ok(checked);
                 }
@@ -490,14 +506,13 @@ impl<'a> Checker<'a> {
         &mut self,
         domains: &[ExprId],
         parameters: &[ExprId],
-    ) -> Checked<Vec<usize>> {
+    ) -> Checked<()> {
         if domains.len() < parameters.len() {
             return Err(Invalid("missing inductive parameters"));
         }
         let mut closed = ClosedDomains::default();
-        let mut levels = Vec::with_capacity(domains.len());
         for (slot, &actual) in domains.iter().enumerate() {
-            let (term, level) = self.domain(actual, DEPTH, &mut closed)?;
+            let (term, _) = self.domain(actual, DEPTH, &mut closed)?;
             if let Some(&expected) = parameters.get(slot)
                 && expected != actual
             {
@@ -510,9 +525,8 @@ impl<'a> Checker<'a> {
                 }
             }
             self.context.push(term);
-            levels.push(level);
         }
-        Ok(levels)
+        Ok(())
     }
 
     pub(crate) fn push_type(&mut self, domain: ExprId) -> Checked<usize> {

@@ -26,7 +26,7 @@ def check(path, valid=True, lean_error=b"Invalid recursor", rust_error=b"inducti
 
 
 def large_structure(name, parameters, fields, fresh=False, distinct=False, annotated=False,
-                    unused=False, verify=check):
+                    unused=0, maximum=0, verify=check):
     records = list(map(json.loads, (directory / "NBox.ndjson").read_text().splitlines()))
     group = records.pop()["inductive"]
     records[1]["str"]["str"] = name
@@ -50,11 +50,28 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
         return body
 
     type_sort, type_arrow, family_head, motive_sort, constructor_head = 0, 1, 3, 9, 11
+    family, constructor, recursor = [group[key][0] for key in ("types", "ctors", "recs")]
+    if maximum:
+        names = list(range(10, 10 + maximum))
+        levels = list(range(3, 3 + maximum))
+        for param, level in zip(names, levels):
+            records.append({"in": param, "str": dict(pre=0, str=f"level{param}")})
+            records.append(dict(il=level, param=param))
+        root = levels[0]
+        for index, level in enumerate(levels[1:], levels[-1] + 1):
+            records.append(dict(il=index, max=[root, level]))
+            root = index
+        records.append(dict(il=root + 1, succ=root))
+        type_sort = add(sort=root + 1)
+        family["levelParams"] = constructor["levelParams"] = names
+        recursor["levelParams"].extend(names)
+        family_head = add(const=dict(name=family["name"], us=levels))
+        constructor_head = add(const=dict(name=constructor["name"], us=levels))
     variables = [add(bvar=index) for index in range(parameters + fields + 2)]
     rec_params = [add(sort=1) if fresh else type_sort for _ in range(parameters)]
     if parameters and (distinct or annotated):
         records.append(dict(il=3, succ=1))
-        if distinct:
+        if distinct and unused <= 1:
             for index in range(1, parameters):
                 level = index + 3
                 records.append(dict(il=level, succ=level - 1))
@@ -62,9 +79,10 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
                     rec_params[index] = add(sort=level - 1)
     if annotated:
         records.append({"in": 10, "str": dict(pre=0, str="outParam")})
-        if unused:
-            records.append({"in": 11, "str": dict(pre=0, str="unused")})
-        records.append({"def": dict(all=[10], levelParams=[11, 6] if unused else [6], name=10, safety="safe",
+        names = list(range(11, 11 + unused))
+        for param in names:
+            records.append({"in": param, "str": dict(pre=0, str=f"unused{param}")})
+        records.append({"def": dict(all=[10], levelParams=names + [6], name=10, safety="safe",
                                     type=bind([motive_sort], motive_sort), hints=dict(regular=1),
                                     value=bind([motive_sort], variables[0], "lam"))})
         params = []
@@ -73,7 +91,11 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
             if fresh:
                 level = 4 + index
                 records.append(dict(il=level, max=[3, 3]))
-            identity = add(const=dict(name=10, us=[level, 3] if unused else [level]))
+            if unused > 1:
+                arguments = [(index >> bit) & 1 for bit in range(unused)] + [3]
+            else:
+                arguments = [level, 3] if unused else [level]
+            identity = add(const=dict(name=10, us=arguments))
             params.append(add(app=dict(fn=identity, arg=argument)))
         if not fresh and not distinct:
             params *= parameters
@@ -109,7 +131,6 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
             return [variables[parameters + shift - 1]]
         return [aliases[index % len(aliases)] for index in range(fields)]
 
-    family, constructor, recursor = [group[key][0] for key in ("types", "ctors", "recs")]
     family.update(numParams=parameters, type=bind(params, type_sort))
     result = apply(family_head, parameters, fields)
     constructor.update(numParams=parameters, numFields=fields, type=bind(ctor_params + domains(0), result))
@@ -168,10 +189,17 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
             check(write("arity"), False, b"incorrect number of universe levels", b"universe arity mismatch")
 
 
+large_structure("WideAnnotated31250", 31250, 1, annotated=True, distinct=True, unused=127, verify=check_release)
+large_structure("Wide225000", 225000, 1, verify=check_release)
+if sys.argv[3:] == ["--extreme"]:
+    sys.exit(0)
+
 large_structure("Wide15000", 15000, 1)
 large_structure("Annotated25000", 25000, 1, annotated=True, verify=check_release)
 large_structure("FreshAnnotated25000", 25000, 1, annotated=True, fresh=True, verify=check_release)
-large_structure("UnusedAnnotated14286", 14286, 1, annotated=True, distinct=True, unused=True)
+large_structure("UnusedAnnotated14286", 14286, 1, annotated=True, distinct=True, unused=1)
+large_structure("WideAnnotated4096", 4096, 1, annotated=True, distinct=True, unused=127)
+large_structure("Maximum96", 5, 1, maximum=96)
 large_structure("DistinctAnnotated14286", 14286, 1, annotated=True, distinct=True)
 large_structure("DistinctAnnotated100000", 100000, 1, annotated=True, distinct=True, verify=check_release)
 large_structure("Distinct100000", 100000, 1, distinct=True, verify=check_release)

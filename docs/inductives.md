@@ -40,9 +40,11 @@ shape before enforcing the ordinary recursor correspondence.
 1. Check each family type with `kernel::product::Checker` against prior
    declarations only. Require a common parameter telescope and result sort.
    Each family has its own index telescope. `Terms::telescope` charges the
-   linear binder walk to the inductive work limit. `Checker::push_telescope`
-   checks the domains in order, then `Scope::product_sort` folds their
-   universes over the checked result sort without rebuilding the product.
+   linear binder walk once per family to the inductive work limit, retaining
+   both parameters and indices from the first walk. `Checker::push_telescope`
+   checks the domains in order, then `ensure_sort` checks the result in that
+   context. Formation needs these type judgments, not the universe of the
+   entire product. Inference of a product expression still computes it.
    A temporary table contains only these family signatures, not constructors,
    recursors or bodies.
 2. Split each constructor at the uniform prefix. Before exposing the family
@@ -141,11 +143,16 @@ with separately encoded constants, universe arguments and sorts.
 and the actual sort respectively at every binder. The pinned differential
 checks acceptance, a forged final rule and a well-typed but unequal final
 constructor domain. The unused-level case also changes the required level
-and supplies an unbound or missing unused argument. `Distinct100000` and
-`DistinctAnnotated100000` extend the increasing sorts to 100,000 binders
-on the release path, with and without the checked identity.
-Release-only cases extend the telescope to 50,000 and
-100,000 parameters with shared sort records. `Fresh50000` encodes family
+and supplies an unbound or missing unused argument. `WideAnnotated4096`
+repeats those checks with 128 universe arguments, varying unused slots at
+every binder. `WideAnnotated31250` extends that combination to 31,250
+binders on the release and rollback paths. `Maximum96` checks five shared
+domains and a result at `Type` over the maximum of 96 parameters, then
+forges the computation rule. `Distinct100000` and `DistinctAnnotated100000`
+extend the increasing sorts to 100,000 binders on the release path, with
+and without the checked identity.
+Release-only cases extend the telescope to 50,000, 100,000 and
+225,000 parameters with shared sort records. `Fresh50000` encodes family
 and constructor sorts independently and also changes the last constructor
 domain in a separate negative control.
 `Repeated` shares level IDs; `FreshLevels` encodes `max(0, 0)` separately
@@ -154,6 +161,28 @@ cases also change the relevant universe argument of field 800. `DistinctLevels`
 also tests an unbound or missing unused argument. `large_structure_rollback`
 checks that none of these forgeries or the mistyped dependent index in
 `DepIndex` publishes a group or alters prior declarations.
+
+The local pinned Lean checks at the two largest boundaries are inconclusive:
+`leanchecker` was killed on the valid 31,250×128 case and exceeded 90 seconds
+on both 225,000-parameter inputs. To replay separately on a larger VM, run
+the following from the repository root. Expect exit 0 for each valid input
+and exit 1 with `Invalid recursor` for each forgery. A timeout or signal
+does not count as a verdict.
+
+```bash
+set -eu
+test "$(lean --githash)" = 4b0b4e960f459d46bcc702df65fcda065cba602f
+cargo build --locked --release --bin leanfish
+mkdir -p target
+directory=$(mktemp -d target/extreme.XXXXXXXX)
+cp tests/fixtures/nbox.ndjson "$directory/NBox.ndjson"
+python3 scripts/check-inductive-boundaries.py "$directory" "${CARGO_TARGET_DIR:-target}/release/leanfish" --extreme
+for stream in "$directory"/Wide*-{valid,forged}.ndjson; do
+    status=0
+    /usr/bin/time -f '%e seconds, %M KiB' "$(lean --print-prefix)/bin/leanchecker" --from-export "$stream" || status=$?
+    echo "$stream: exit $status"
+done
+```
 
 `bash scripts/check-indexed.sh` compares `TraceAt` constructor domains
 using a checked alias, `Sort (max u u)`, an unequal successor and a loose

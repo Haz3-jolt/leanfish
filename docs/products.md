@@ -39,12 +39,15 @@ literal sort and for each identity signature used on a literal sort in
 that telescope. Later instances do only level work, not recursive product
 inference. `Signature::sort_identity_domain` reads the **uninstantiated**
 level `u` from the checked lambda, whose type is `Sort u → Sort u`.
-For every new application judgment, bind the full universe vector with
-`Scope::with_arguments` (including unused arguments), then compare the
-instantiated `u` with the successor of the argument level in the caller's
-scope. Only equality permits returning the argument's sort judgment;
-the codomain is closed. Level normalization and argument charges still
-apply. Other terms use ordinary inference, including non-sort arguments.
+Check the full arity and normalize **every** supplied level in the caller's
+scope before lookup. A bounded walk of `u` records the formal slots that
+occur in it, following both operands of `max` and `imax`. Within the
+telescope, key this judgment by declaration name, normalized arguments at
+those slots in declaration order, and the normalized literal sort operand.
+On a miss, charge and bind those slots with `Scope::with_arguments`, then
+compare the instantiated `u` with the successor of the operand level.
+Only equality permits returning the argument's sort judgment; the codomain
+is closed. Other terms use ordinary inference, including non-sort arguments.
 
 * Infer `Sort u : Sort (succ u)`. Look up `#i` in the prefix before its
   binder, lifting the stored type by `i + 1` when using it here.

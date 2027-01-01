@@ -39,6 +39,10 @@ fn large_structure_rollback() {
         ("Annotated25000", 4),
         ("FreshAnnotated25000", 4),
         ("UnusedAnnotated14286", 4),
+        ("WideAnnotated4096", 4),
+        ("WideAnnotated31250", 4),
+        ("Maximum96", 3),
+        ("Wide225000", 3),
         ("DistinctAnnotated14286", 4),
         ("DistinctAnnotated100000", 4),
         ("Distinct100000", 3),
@@ -54,18 +58,24 @@ fn large_structure_rollback() {
             &format!("{family}-forged.ndjson"),
             "inductive eliminator or rule",
         );
-        rollback(&format!("{family}-domain.ndjson"), "product type mismatch");
+        if !matches!(family, "Maximum96" | "Wide225000") {
+            rollback(&format!("{family}-domain.ndjson"), "product type mismatch");
+        }
+    }
+    for family in [
+        "UnusedAnnotated14286",
+        "WideAnnotated4096",
+        "WideAnnotated31250",
+    ] {
+        for (fault, reason) in [
+            ("level", "product type mismatch"),
+            ("scope", "unbound universe parameter"),
+            ("arity", "universe arity mismatch"),
+        ] {
+            rollback(&format!("{family}-{fault}.ndjson"), reason);
+        }
     }
     for (file, reason) in [
-        ("UnusedAnnotated14286-level.ndjson", "product type mismatch"),
-        (
-            "UnusedAnnotated14286-scope.ndjson",
-            "unbound universe parameter",
-        ),
-        (
-            "UnusedAnnotated14286-arity.ndjson",
-            "universe arity mismatch",
-        ),
         ("Wide15000-forged.ndjson", "inductive eliminator or rule"),
         ("Wide50000-forged.ndjson", "inductive eliminator or rule"),
         ("Wide100000-forged.ndjson", "inductive eliminator or rule"),

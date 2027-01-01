@@ -25,10 +25,10 @@ fn equivalent_sorts_share_only_the_domain_visit() {
     assert_eq!(checker.store.remaining, 0);
 
     checker.store.remaining = 1;
-    let levels = checker
+    checker
         .push_telescope(&[prop, other], &[other, prop])
         .unwrap();
-    assert_eq!(levels[0], levels[1]);
+    assert_eq!(checker.context[0], checker.context[1]);
     assert_eq!(checker.context.len(), 2);
     assert_eq!(checker.push_type(prop), Err(LIMIT));
 }

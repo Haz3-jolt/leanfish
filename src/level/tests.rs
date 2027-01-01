@@ -4,6 +4,23 @@ use Level::{IMax, Max, Param, Succ};
 const PARAMS: [NameId; 2] = [NameId(9), NameId(3)];
 
 #[test]
+fn identity_slots_follow_declaration_order_and_visit_shared_levels_once() {
+    let params = [PARAMS[1], NameId(4), PARAMS[0]];
+    let levels = Levels(vec![
+        Param(PARAMS[0]),
+        Param(PARAMS[1]),
+        Succ(LevelId(2)),
+        IMax(LevelId(1), LevelId(3)),
+        Max(LevelId(4), LevelId(4)),
+    ]);
+    let mut scope = Scope::new(&levels, &[]).unwrap();
+    scope.budget = 5;
+    assert_eq!(scope.parameter_slots(LevelId(5), &params), Ok(vec![0, 2]));
+    assert_eq!(scope.parameter_slots(LevelId::ZERO, &params), Ok(vec![]));
+    assert_eq!(scope.parameter_slots(LevelId(1), &params), Err(LIMIT));
+}
+
+#[test]
 fn field_bound_is_not_impredicative_product() {
     let levels = Levels(vec![
         Param(PARAMS[0]),
