@@ -415,11 +415,18 @@ impl<'de> Deserialize<'de> for Line {
 
 impl Line {
     fn canonical_binder(mut input: &str) -> Option<Self> {
-        fn field<'a>(input: &mut &'a str, separator: char) -> Option<&'a str> {
+        fn separate(input: &mut &str, separator: char) -> Option<()> {
             let rest = input.strip_prefix(separator)?;
-            let (key, value) = rest.strip_prefix(' ').unwrap_or(rest).split_once(':')?;
+            *input = rest.strip_prefix(' ').unwrap_or(rest);
+            Some(())
+        }
+
+        fn field(input: &mut &str, token: &str) -> bool {
+            let Some(value) = input.strip_prefix(token) else {
+                return false;
+            };
             *input = value.strip_prefix(' ').unwrap_or(value);
-            key.strip_prefix('"')?.strip_suffix('"')
+            true
         }
 
         fn index(input: &mut &str) -> Option<u32> {
@@ -440,15 +447,18 @@ impl Line {
         fn binder(input: &mut &str) -> Option<Object<Binder>> {
             let (mut name, mut ty, mut body, mut info) = (None, None, None, None);
             for separator in ['{', ',', ',', ','] {
-                match field(input, separator)? {
-                    "name" => name = Some(index(input)?),
-                    "type" => ty = Some(index(input)?),
-                    "body" => body = Some(index(input)?),
-                    "binderInfo" => {
-                        *input = input.strip_prefix(r#""default""#)?;
-                        info = Some(Cow::Borrowed("default"));
-                    }
-                    _ => return None,
+                separate(input, separator)?;
+                if field(input, r#""name":"#) {
+                    name = Some(index(input)?);
+                } else if field(input, r#""type":"#) {
+                    ty = Some(index(input)?);
+                } else if field(input, r#""body":"#) {
+                    body = Some(index(input)?);
+                } else if field(input, r#""binderInfo":"#) {
+                    *input = input.strip_prefix(r#""default""#)?;
+                    info = Some(Cow::Borrowed("default"));
+                } else {
+                    return None;
                 }
             }
             *input = input.strip_prefix('}')?;
@@ -461,11 +471,15 @@ impl Line {
         }
 
         fn entry(input: &mut &str, separator: char) -> Option<Field> {
-            match field(input, separator)? {
-                "ie" => Some(Field::Ie(index(input)?)),
-                "lam" => Some(Field::Lam(binder(input)?)),
-                "forallE" => Some(Field::ForallE(binder(input)?)),
-                _ => None,
+            separate(input, separator)?;
+            if field(input, r#""ie":"#) {
+                Some(Field::Ie(index(input)?))
+            } else if field(input, r#""lam":"#) {
+                Some(Field::Lam(binder(input)?))
+            } else if field(input, r#""forallE":"#) {
+                Some(Field::ForallE(binder(input)?))
+            } else {
+                None
             }
         }
 
@@ -947,6 +961,30 @@ mod binder_tests {
             &format!("{LAM}\n{{"),
             Err(Malformed("invalid export record")),
         );
+    }
+
+    #[test]
+    fn canonical_binder_requires_exact_keys() {
+        for line in BINDERS {
+            for key in ["ie", "lam", "forallE", "name", "type", "body", "binderInfo"] {
+                let token = format!(r#""{key}":"#);
+                if !line.contains(&token) {
+                    continue;
+                }
+                for (offset, _) in token.char_indices() {
+                    for replacement in ["", "x", "λ", "💡", ":", "\""] {
+                        let mut changed = token.clone();
+                        changed.replace_range(offset..=offset, replacement);
+                        if changed == token {
+                            continue;
+                        }
+                        let input = line.replace(&token, &changed);
+                        assert!(Line::canonical_binder(&input).is_none(), "{input}");
+                        assert!(serde_json::from_str::<Line>(&input).is_err(), "{input}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

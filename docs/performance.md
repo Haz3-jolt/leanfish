@@ -178,3 +178,48 @@ supported regression. Never pool results or substitute elapsed time. Hold
 for missing evidence and report inconclusive results separately. For a
 measured loss or demonstrated lack of benefit, discard the change and keep
 the conclusion on the board. Test: LEAN-5 independent VF-9/VF-8 retention review
+
+# LEAN-74: canonical binder field decoding
+
+R-1308 used parent `eef75463ee4932f5950d07bb4b23786732f87c82` (#52),
+not the #53 observation. In the parent, `canonical_binder::field` including
+its callees accounted for 38.54% of synthetic and 17.89% of genuine Callgrind
+instructions. Compare three **independent** replacements of the colon search:
+scan bytes for a closing quote, select a key by initial bytes then validate
+it, or match complete quoted keys including the colon at each dispatch site.
+Only the last remains. It consumes nothing on a key mismatch. Field order,
+required fields, integer checks and fallback to typed JSON parsing are unchanged.
+
+Local diagnostics: Rust 1.100.0, `cargo build --locked --release`, same VM,
+operator-supplied 4,096-theorem stdin streams (workload digests as in P-105).
+One Callgrind 3.22 run per cell, separately from 12 timed rounds on CPU 4
+after two warmups, reversing arm order each round. Report simulated Ir,
+median wall ms including process startup and GNU time, and max RSS KiB.
+All arms returned 0 on both streams and identity, 1 on wrong, out-of-scope
+and truncated inputs, and 2 on the axiom control.
+
+| Arm | Synthetic Ir | ms | KiB | Genuine Ir | ms | KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Parent | 372,896,694 | 111.434 | 7,204 | 71,544,833 | 17.942 | 4,724 |
+| Byte scan | 322,133,228 | 107.742 | 7,208 | 67,476,003 | 18.004 | 4,728 |
+| Initial bytes | 330,365,091 | 110.985 | 7,208 | 68,060,678 | 17.962 | 4,728 |
+| Complete tokens | 289,456,523 | 93.799 | 7,160 | 64,275,113 | 17.840 | 4,664 |
+
+AC-1: Complete tokens win locally (22.38% and 10.16% fewer simulated Ir).
+These are **not retired counts**. Retention requires private paired reports on
+the published revision against the pinned parent, same release recipe, frozen
+protocols, all controls, 12 interleaved samples per arm, RSS and time. Require
+a VF-8 retired-instruction reduction beyond noise and no material VF-9
+regression. Hold for missing evidence or a changed pair.
+Test: LEAN-74 matched-head VF-8/VF-9 instruction guard and VF-6 arithmetic guard
+
+AC-2: Parent and candidate matched status and output on all 493 frozen cases
+(64 good accepted, 41 bad invalid, 28 bad malformed, 360 unsupported) and
+accepted 576 identity binder permutations including noncanonical whitespace.
+Separately, `mathlib-11260.ndjson` matched: 196 records accepted, record 197
+and the full prefix returned `unsupported: expression` (2); no claim about
+later records. All 41 Kani harnesses passed with 117/117 covers; parsing
+remains outside the proof boundary. Require unchanged decisions, diagnostics
+and proof coverage. Test: `cargo test --locked --lib binder_tests`,
+`python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD"`, paired Mathlib
+prefix replay and `bash scripts/check-proof.sh`
