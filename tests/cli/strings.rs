@@ -98,17 +98,23 @@ fn checked_definitions_do_not_authorize_literals() {
 }
 
 #[test]
-fn checked_enumerations_do_not_authorize_literals() {
-    for (name, literal) in [
-        ("String", json!({"ie":22,"strVal":"aé"})),
-        ("ByteArray", json!({"ie":22,"byteArrayVal":"61c3a9"})),
+fn checked_inductives_do_not_authorize_literals() {
+    for (fixture, family, next) in [
+        (include_str!("../fixtures/enumeration.ndjson"), "Switch", 22),
+        (include_str!("../fixtures/singletons.ndjson"), "Marker", 44),
     ] {
-        let prefix = include_str!("../fixtures/enumeration.ndjson").replace("Switch", name);
-        verdict(&prefix, "");
-        assert_eq!(
-            verdict(&append(&prefix, &[literal]), "unsupported"),
-            "unsupported: unchecked string prelude\n"
-        );
+        for (name, literal) in [
+            ("String", json!({"ie":next,"strVal":"aé"})),
+            ("ByteArray", json!({"ie":next,"byteArrayVal":"61c3a9"})),
+        ] {
+            let prefix = fixture.replace(family, name);
+            assert_ne!(prefix, fixture);
+            verdict(&prefix, "");
+            assert_eq!(
+                verdict(&append(&prefix, &[literal]), "unsupported"),
+                "unsupported: unchecked string prelude\n"
+            );
+        }
     }
 }
 

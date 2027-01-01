@@ -31,11 +31,11 @@ safe** `String` and `ByteArray` identities in the current declaration prefix,
 with the distinguished prelude definitions, not just well-formed references
 or declarations with those names. Before using the UTF-8 payload as a
 projection result, also check the projection's identity, type and semantics
-against that same prelude. Base `26a35317856e` checks prior references,
-one-field structures, enumerations, indexed equality and direct recursion
-but does not establish these identities. The CLI tests check that defining
-either name as `Prop : Type` or as a two-constructor enumeration succeeds
-and that the corresponding literal still declines.
+against that same prelude. Base `b24bf52a696d` checks prior references,
+one-field structures, closed singletons, enumerations, indexed equality and
+direct recursion but does not establish these identities. The CLI tests
+check that defining either name as `Prop : Type`, a fieldless singleton or
+a two-constructor enumeration succeeds and the literal still declines.
 
 ## Evidence and limits
 
@@ -69,12 +69,20 @@ isolated tests exercise the gate directly.
 
 ## Frozen comparison
 
-Local locked release stdin replay against `26a35317856e` on the `cb9adefe`
-public archive: identical outcomes, 43/258 valid accepted, 57/235 invalid
-rejected (29 invalid, 28 malformed), 393 declines, no wrong answers, losses
-or errors. Relative to `5a80c92430ad`, the refreshed base restores eight
-valid acceptances and twelve invalid rejections previously blocked by group size.
-**No fully checked string gain.** The three renovation streams pass `Eq`
+Local locked release stdin replay against `b24bf52a696d` on the `cb9adefe`
+public archive: identical verdicts, 53/258 valid accepted, 68/235 invalid
+rejected (40 invalid, 28 malformed), 372 declines, no wrong answers, losses
+or errors. Relative to `a9775703f2c0`, singleton checking restores ten valid
+acceptances and eleven invalid rejections. **No fully checked string gain.**
+
+One decline diagnostic changes. In `bad-prelude/str-wrong-ctor-lit`, both
+the base and the merge check the fieldless `String` with constructor
+`String.empty` at record 65. Both decline `"abc"` at record 66, now as
+`unchecked string prelude` rather than `expression`. The pinned Lean default
+kernel accepts this export on replay. That does not establish the prelude
+identity needed to type literals or reduce them to bytes.
+
+The three renovation streams pass `Eq`
 at record 60 but decline at `Array` (structure formation or field) at record
 149 for 161 and 162, and 187 for 169. `bad-prelude/unsafe-string-false`
 passes `False` at record 19 and stops at record 20 (definition safety).

@@ -539,6 +539,8 @@ pub struct Decoder<R> {
     #[cfg(test)]
     pub decoded: usize,
     #[cfg(test)]
+    pub published_groups: usize,
+    #[cfg(test)]
     position: usize,
     input: R,
     line: String,
@@ -562,6 +564,8 @@ impl<R: BufRead> Decoder<R> {
         Self {
             #[cfg(test)]
             decoded: 0,
+            #[cfg(test)]
+            published_groups: 0,
             #[cfg(test)]
             position: 0,
             input,
