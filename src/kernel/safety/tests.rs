@@ -5,10 +5,15 @@ use crate::term::{Arena, Expr, NameId};
 
 fn identity() -> (Arena, Theorem) {
     let mut arena = Arena::default();
+    let declarations = Declarations::new();
     let mut decoder =
         Decoder::new(include_bytes!("../../../tests/fixtures/safety.ndjson").as_slice());
     loop {
-        if let Record::Definition(decl) = decoder.next_record(&mut arena).unwrap().unwrap() {
+        let record = decoder
+            .next_record(&mut arena, &declarations)
+            .unwrap()
+            .unwrap();
+        if let Record::Definition(decl) = record {
             return (arena, decl);
         }
     }

@@ -11,7 +11,7 @@ import tempfile
 
 FIXTURES = Path("tests/fixtures")
 REVISION = "4b0b4e960f459d46bcc702df65fcda065cba602f"
-STRUCTURE_FORMATION = "unsupported: structure formation or field"
+PROJECTION = "unsupported: expression"
 SAFETY = "unsupported: definition safety"
 
 
@@ -77,13 +77,13 @@ def controls(directory, binary):
     names = {row["in"]: row["str"]["str"] for row in spin if "str" in row}
     if not any(names.get(row["opaque"]["name"]) == "spin" for row in spin if "opaque" in row):
         raise SystemExit("missing opaque spin interface")
-    compare("useSpin", valid, spin, STRUCTURE_FORMATION)
+    compare("useSpin", valid, spin, PROJECTION)
     source = "import Safety\ntheorem unfoldSpin : spin 0 = 0 := rfl\n"
     outcome = lean(directory, "Unfold", source, "Not a definitional equality")
     expr = {row["ie"]: row for row in spin if "ie" in row}
     equality = expr[spin[-1]["thm"]["type"]]["app"]
     equality["arg"] = expr[equality["arg"]]["app"]["arg"]
-    compare("unfoldSpin (mutation)", outcome, spin, STRUCTURE_FORMATION)
+    compare("unfoldSpin (mutation)", outcome, spin, PROJECTION)
 
 
 def references(directory):
