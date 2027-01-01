@@ -9,7 +9,6 @@ mod enumeration;
 #[cfg(any(test, kani))]
 mod eta;
 pub(crate) mod product;
-#[cfg(kani)]
 mod structure;
 
 const PREFIX_LIMIT: usize = 1024;
@@ -523,6 +522,62 @@ fn recursor_key() {
     kani::cover!(vars[0] == vars[2] && vars[1] != vars[3]);
 }
 
+// These adapters are issued by checked formation. Reuse the iterative
+// variable/application judgments where dependent inference can exhaust
+// its depth or visit budget. Structure subterms cannot re-enter this path.
+fn compact_recursor<'a, const DEFINITION: bool>(
+    arena: &'a Arena,
+    simple: &mut Simple<'a>,
+    scope: &mut Scope<'a>,
+    context: &[BinderType],
+    decl: &crate::term::Signature,
+    levels: &[LevelId],
+    frames: &[Frame],
+) -> Result<(BinderType, Option<BinderType>), CheckError> {
+    if levels.len() != decl.params.len() {
+        return Err(Invalid("universe arity mismatch"));
+    }
+    match (&decl.recursor, frames) {
+        (Some(Recursor::Enumeration(rec)), _) => {
+            let id = enumeration::reduce(arena, context, scope, rec, levels, frames)?;
+            let Expr::BVar(i) = *arena.get(id) else {
+                return Err(Unsupported("computed enumeration branch"));
+            };
+            Ok((infer_variable(context, i)?, Some(BinderType::Var(i))))
+        }
+        (
+            Some(Recursor::Structure(rec)),
+            [
+                Frame::Function {
+                    argument: major, ..
+                },
+                Frame::Function {
+                    argument: minor, ..
+                },
+                Frame::Function {
+                    argument: motive, ..
+                },
+                Frame::Function {
+                    argument: parameter,
+                    ..
+                },
+            ],
+        ) if DEFINITION => {
+            let ty = structure::eliminate(
+                arena,
+                context,
+                scope,
+                simple,
+                rec,
+                levels,
+                [*parameter, *motive, *minor, *major],
+            )?;
+            Ok((ty, None))
+        }
+        _ => Err(Unsupported("dependent recursor")),
+    }
+}
+
 fn infer<'a, const DEFINITION: bool>(
     arena: &'a Arena,
     mut value: ExprId,
@@ -586,13 +641,25 @@ fn infer<'a, const DEFINITION: bool>(
                         let (result, selected) = match recursors.entry(key) {
                             std::collections::hash_map::Entry::Occupied(hit) => *hit.get(),
                             std::collections::hash_map::Entry::Vacant(slot) => {
-                                *slot.insert(product::recursor_judgment(
+                                let result = compact_recursor::<DEFINITION>(
                                     arena,
                                     simple,
                                     scope,
                                     &context,
-                                    application,
-                                )?)
+                                    decl,
+                                    levels,
+                                    &pending[start..],
+                                );
+                                *slot.insert(match result {
+                                    Err(Unsupported(_)) => product::recursor_judgment(
+                                        arena,
+                                        simple,
+                                        scope,
+                                        &context,
+                                        application,
+                                    )?,
+                                    other => other?,
+                                })
                             }
                         };
                         pending.truncate(start);

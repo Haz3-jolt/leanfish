@@ -523,3 +523,125 @@ fn mutual_ownership_is_independent_of_recursor_order() {
         verdict(&append(&prefix, &[bad]), "malformed");
     }
 }
+
+#[test]
+fn repeated_open_branches() {
+    let switch = include_str!("../fixtures/enumeration.ndjson");
+    let suffix = include_str!("../fixtures/enumeration-application.ndjson");
+    let (body, _) = suffix.trim_end().rsplit_once('\n').unwrap();
+    for varying in [false, true] {
+        for invalid in [false, true] {
+            // Choose Q under P..., Q, q:Q. Either change the first (unselected)
+            // branch or re-enter the same open lambda in every argument.
+            let mut r = vec![binder(40, "lam", 24, 5), binder(41, "lam", 6, 40)];
+            let mut value = 5;
+            let mut next = 42;
+            let mut shared = None;
+            for i in 0..1500 {
+                let bad = invalid && i == 0;
+                let pick = if !varying && let Some(pick) = shared {
+                    pick
+                } else {
+                    let index = if bad {
+                        u32::from(!varying)
+                    } else if varying {
+                        i + 2
+                    } else {
+                        3
+                    };
+                    r.push(json!({"ie":next,"bvar":index}));
+                    r.push(app(next + 1, 28, next));
+                    r.push(app(next + 2, next + 1, if varying { 6 } else { 24 }));
+                    r.push(app(next + 3, next + 2, 3));
+                    r.push(app(next + 4, 26, next + 3));
+                    r.push(app(next + 5, next + 4, if varying { 5 } else { 6 }));
+                    next += 6;
+                    if !varying {
+                        r.push(binder(next, "lam", 22, next - 1));
+                        r.push(app(next + 1, next, 6));
+                        next += 2;
+                        if !bad {
+                            shared = Some(next - 1);
+                        }
+                    }
+                    next - 1
+                };
+                r.push(app(next, 41, pick));
+                r.push(app(next + 1, next, value));
+                value = next + 1;
+                next += 2;
+            }
+            r.push(binder(next, "lam", 5, value));
+            value = next;
+            next += 1;
+            let mut ty = 37;
+            for _ in 0..if varying { 1501 } else { 2 } {
+                r.push(binder(next, "lam", 22, value));
+                r.push(binder(next + 1, "forallE", 22, ty));
+                value = next;
+                ty = next + 1;
+                next += 2;
+            }
+            r.push(super::definitions::definition(6, ty, value));
+            verdict(
+                &append(&format!("{switch}{body}\n"), &r),
+                if invalid { "invalid" } else { "" },
+            );
+        }
+    }
+}
+
+#[test]
+fn iterative_structure_arguments() {
+    // fun (A : Type) (x : A) => NBox.rec A (fun _ => A) (fun y => y) (NBox.mk A x)
+    for (minor, shared, count) in [(false, false, 65), (true, false, 65), (false, true, 20000)] {
+        for bad in [false, true] {
+            let mut r = vec![
+                json!({"in":10,"str":{"pre":0,"str":"unpack"}}),
+                binder(28, "forallE", 2, 4),
+                binder(29, "forallE", 0, 28),
+                binder(30, "lam", 5, 12),
+                json!({"ie":31,"const":{"name":5,"us":[1]}}),
+                app(32, 31, 4),
+                app(33, 32, 30),
+                app(34, 11, 4),
+                binder(35, "lam", 4, 2),
+            ];
+            let mut next = 36;
+            let mut value = if bad && shared { 4 } else { 2 };
+            for i in (0..count).rev() {
+                if shared {
+                    r.push(app(next, 35, value));
+                    next += 1;
+                } else {
+                    r.push(json!({"ie":next,"bvar":i+1+u32::from(minor)}));
+                    r.push(binder(next + 1, "lam", next, value));
+                    r.push(app(
+                        next + 2,
+                        next + 1,
+                        if bad && i == 0 {
+                            if minor { 12 } else { 4 }
+                        } else {
+                            2
+                        },
+                    ));
+                    next += 3;
+                }
+                value = next - 1;
+            }
+            r.extend([
+                binder(next, "lam", 4, if minor { value } else { 2 }),
+                app(next + 1, 34, if minor { 2 } else { value }),
+                app(next + 2, 33, next),
+                app(next + 3, next + 2, next + 1),
+                binder(next + 4, "lam", 2, next + 3),
+                binder(next + 5, "lam", 0, next + 4),
+                super::definitions::definition(10, 29, next + 5),
+            ]);
+            verdict(
+                &append(include_str!("../fixtures/nbox.ndjson"), &r),
+                if bad { "invalid" } else { "" },
+            );
+        }
+    }
+}
