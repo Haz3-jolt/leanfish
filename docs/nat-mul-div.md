@@ -3,7 +3,7 @@
 ## Integration status
 
 `src/kernel/nat_mul_div.rs` is compiled only for tests and Kani. **No new
-release verdicts from this module.** At `61faa1a53880`, the checker resolves
+release verdicts from this module.** At `980cb04a4576`, the checker resolves
 constants and [checks natural literals](naturals.md), but no conversion call
 site supplies eligible operations and closed natural operands to this reducer.
 
@@ -21,12 +21,13 @@ type but disagrees with multiplication at `(1,1)`.
 For integration, replace the fixtures and isolated dispatch, not the release
 decline, with these prerequisites:
 
-1. LEAN-45 supplies `ValidatedNatOp` for an authenticated definition. LEAN-42
-   owns common binary dispatch and checks `matches(view, head)`, Nat argument
+1. LEAN-45 must supply `ValidatedNatOp` for an authenticated definition. The
+   proposed LEAN-42 binary dispatcher must check `matches(view, head)`, Nat argument
    and result identities and saturation. An unrecognized body must remain
    unsupported. In particular, direct recursor multiplication controls do not
    supply witnesses for division, remainder or gcd.
-2. LEAN-17 supplies checked zero, small values and interned large literals.
+2. LEAN-69 (`61faa1a53880`), not LEAN-17, supplies checked zero, small values
+   and interned large literals.
    Recover the canonical digits (never interpret an intern index as the
    value), adapt them to `Natural<DIGITS>` and route the four cases to
    `reduce(&ValidatedNatOp, &Natural<DIGITS>, &Natural<DIGITS>)`. Return the
@@ -85,7 +86,9 @@ python3 scripts/check-nat-mul-div.py --frozen /opt/lean-factory/arena/cb9adefe/l
 
 The script checks 15 `rfl` examples and 15 wrong right-hand sides in both
 Lean and the isolated Rust tests. It requires an actual type mismatch per
-negative example. Without `--frozen` it still checks the release CLI boundary.
+negative example. The release CLI fixture stops at `unchecked natural type`
+on the first literal, before checking the application. Only the isolated
+dispatch tests exercise the operation evidence gate.
 With the archive it also passes the original bytes on stdin to both tools
 and tests release prefixes through the inductives, literals and first failing declaration.
 Before the first declaration the prefix must exit 1 with `malformed: no checked declaration`.
@@ -108,8 +111,8 @@ It checks zero at 139, the constant-zero operation and `lem`, then rejects
 These are existing base decisions by ordinary conversion, not native reductions
 or evidence of operation authentication.
 
-Independent replay P-4387 (`f95da56cb891` vs `fa7a5cfe41ca`) matched all 493
-measured Arena outcomes: 32 valid acceptances, 42 invalid rejections and 419
+Independent replay P-9696 (`980cb04a4576` vs pre-merge `0a279b51deb5`) matched all 493
+measured Arena outcomes: 172 valid acceptances, 157 invalid rejections and 164
 declines. Both revisions declined full Mathlib. There were no gains, losses,
 wrong decisions or errors. Nine large valid cases were not measured. Repeat
 the paired check on the integrated revision and its base.

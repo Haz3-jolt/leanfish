@@ -16,6 +16,9 @@ fn nat_mul_div_acceptance_boundary() {
                 theorem(1, 4, 11),
             ],
         );
-        verdict(&input, "unsupported");
+        assert_eq!(
+            verdict(&input, "unsupported").trim(),
+            "unsupported: unchecked natural type"
+        );
     }
 }
