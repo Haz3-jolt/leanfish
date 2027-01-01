@@ -18,9 +18,13 @@ every binder and check the terminal body. For closed constants, one checker cach
 the term and instantiated type by name and interned
 vector of normalized universe arguments after successful inference. Each
 constant inference costs a visit, checks arity and resolves the arguments
-in the caller's scope. A miss charges the argument vector to the scope's
-normalization budget for instantiation, not to product visits.
-Lowering under a temporary universe substitution never consults that cache.
+in the caller's scope. For a declared `Sort u`, the checker separately
+reuses successful type lowering by declaration and normalized arguments
+at the formal slots occurring in `u`, in declaration order. The slot walk
+includes both operands of `max` and `imax`. This does not identify the terms
+or use the body's slots. Actual instantiation charges the argument vector
+to the scope's normalization budget, not to product visits. Lowering under
+a temporary universe substitution never consults either judgment cache.
 The fallback shares earlier verified declarations with the simple walk.
 `Checker` also checks [inductive telescopes](inductives.md), with an isolated
 family overlay during constructor checking. A constant node carries its name
@@ -29,8 +33,7 @@ checks arity and caller scope before lowering the closed signature in that
 instance. Inference uses the checked signature even for a definition whose
 body is a sort. The term, including one nested in a product, can instead
 refer to a deferred sort keyed by declaration name and normalized arguments
-at every formal slot occurring in its level. The slot walk follows both
-operands of `max` and `imax`. `Scope::capture_sort` retains the corresponding
+at every formal slot occurring in its level. `Scope::capture_sort` retains the corresponding
 normal forms by checker-local ID, not raw level ID: a temporary substitution
 used to lower a signature may be gone by the time the sort is needed.
 This does not skip arity or scope checks on unused arguments or change the

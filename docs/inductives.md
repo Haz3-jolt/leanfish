@@ -169,7 +169,11 @@ domain in a separate negative control.
 `Repeated` shares level IDs; `FreshLevels` encodes `max(0, 0)` separately
 for each field; `DistinctLevels` varies unused arguments. Both 800-instance
 cases also change the relevant universe argument of field 800. `DistinctLevels`
-also tests an unbound or missing unused argument. `AliasMaximum5` and
+also tests an unbound or missing unused argument. `Successors180` repeats
+these controls on 4,000 fields with 128 arguments and a declared sort
+180 successors above its sole referenced parameter. `Successors160` lowers
+that depth to 160; `SuccessorsShared` keeps 180 but shares all arguments.
+All three include a forged final rule argument. `AliasMaximum5` and
 `AliasMaximum800` combine those checks with a sort alias whose nested
 `imax` uses a shared maximum of 96 parameters. `DistinctAliasMaximum4`
 and `DistinctAliasMaximum5` instead pass successive prefix maxima of 96
