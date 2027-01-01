@@ -10,8 +10,10 @@ single `BinderType::Var` or `Sort`. Instead, intern syntax with normalized
 sort IDs per declaration. Equal IDs mean identical syntax modulo binder
 names, binder info and level normalization. Infer each use of an open
 expression in its own context. Only closed constants reuse a typing result:
-one checker caches the term and instantiated type by name and exact level
-argument list after successful inference. Each use still costs a visit.
+one checker caches the term and instantiated type by name and interned
+vector of normalized universe arguments after successful inference. Each
+use costs a visit, checks arity and resolves the arguments in the caller's
+scope. Only a miss charges the vector again for instantiation.
 Lowering under a temporary universe substitution never consults that cache.
 The fallback shares earlier verified declarations with the simple walk.
 `Checker` also checks [inductive telescopes](inductives.md), with an isolated

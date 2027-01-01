@@ -126,8 +126,11 @@ minor with the wrong constructor. `large_enumeration_rollback` checks that
 none of these forged groups publishes any declaration. `Certificate`
 exercises a checked constant alias for Prop. `large_structure_rollback`
 checks a forged last rule argument at 15,000 parameters and at 800 fields
-of a 128-universe alias, a changed alias instance and a mistyped dependent
-index in `DepIndex`. Prior declarations must survive unchanged.
+of a 128-universe alias. `Repeated` shares level IDs; `FreshLevels` encodes
+`max(0, 0)` separately for each field and tests a change to the final
+universe argument of field 800. Neither forged rules, changed instances
+nor a mistyped dependent index in `DepIndex` may publish a group or alter
+prior declarations.
 
 `bash scripts/check-indexed.sh` compares `TraceAt` constructor domains
 using a checked alias, `Sort (max u u)`, an unequal successor and a loose

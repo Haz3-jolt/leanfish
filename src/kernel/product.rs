@@ -124,7 +124,7 @@ pub(crate) struct Checker<'a> {
     pub(crate) families: Option<&'a Declarations>,
     pub(crate) scope: Scope<'a>,
     context: Vec<Id>,
-    constants: HashMap<(NameId, &'a [LevelId]), (Id, Id)>,
+    constants: HashMap<(NameId, usize), (Id, Id)>,
     store: Store,
 }
 
@@ -175,6 +175,18 @@ impl Store {
         Ok((function, arguments))
     }
 
+    fn instance(&mut self, scope: &mut Scope, levels: &[LevelId]) -> Checked<usize> {
+        if levels.is_empty() {
+            return Ok(0);
+        }
+        let args = levels
+            .iter()
+            .map(|&level| scope.sort(level))
+            .collect::<Checked<Vec<_>>>()?;
+        let next = self.instances.len() + 1;
+        Ok(*self.instances.entry(args).or_insert(next))
+    }
+
     fn constant(
         &mut self,
         arena: &Arena,
@@ -182,6 +194,7 @@ impl Store {
         scope: &mut Scope,
         name: NameId,
         levels: &[LevelId],
+        instance: usize,
     ) -> Checked<Node> {
         self.remaining = self.remaining.checked_sub(levels.len()).ok_or(LIMIT)?;
         let declaration = declarations.get(&name);
@@ -193,12 +206,6 @@ impl Store {
                 scope.sort(level).map(Node::Sort)
             });
         }
-        let args = levels
-            .iter()
-            .map(|&level| scope.sort(level))
-            .collect::<Checked<Vec<_>>>()?;
-        let next = self.instances.len();
-        let instance = *self.instances.entry(args).or_insert(next);
         Ok(if declaration.is_some_and(|decl| decl.body.is_some()) {
             Node::Definition(name.0, instance)
         } else {
@@ -236,7 +243,8 @@ impl Store {
             Expr::Sort(level) => Node::Sort(scope.sort(level)?),
             Expr::BVar(index) => Node::Var(index),
             Expr::Const { name, ref levels } => {
-                self.constant(arena, declarations, scope, name, levels)?
+                let instance = self.instance(scope, levels)?;
+                self.constant(arena, declarations, scope, name, levels, instance)?
             }
             Expr::Pi { domain, mut body } => {
                 let mut domains = vec![self.lower(arena, declarations, scope, domain, fuel)?];
@@ -461,29 +469,34 @@ impl<'a> Checker<'a> {
                 )
             }
             Expr::Const { name, ref levels } => {
-                let entry = match self.constants.entry((name, levels.as_ref())) {
-                    Entry::Occupied(entry) => return Ok(*entry.get()),
-                    Entry::Vacant(entry) => entry,
-                };
                 let decl = self
                     .families
                     .and_then(|group| group.get(&name))
                     .or_else(|| self.declarations.get(&name))
                     .ok_or(Invalid("unknown constant"))?;
+                if levels.len() != decl.params.len() {
+                    return Err(Invalid("universe arity mismatch"));
+                }
+                let instance = self.store.instance(&mut self.scope, levels)?;
+                let entry = match self.constants.entry((name, instance)) {
+                    Entry::Occupied(entry) => return Ok(*entry.get()),
+                    Entry::Vacant(entry) => entry,
+                };
                 let node = self.store.constant(
                     self.arena,
                     self.declarations,
                     &mut self.scope,
                     name,
                     levels,
+                    instance,
                 )?;
                 let ty = self.scope.with_arguments(&decl.params, levels, |scope| {
                     self.store
                         .lower(self.arena, self.declarations, scope, decl.ty, DEPTH)
                 })?;
-                let instance = (self.store.intern(node), ty);
-                entry.insert(instance);
-                return Ok(instance);
+                let judgment = (self.store.intern(node), ty);
+                entry.insert(judgment);
+                return Ok(judgment);
             }
             Expr::Pi { .. } => {
                 let start = self.context.len();

@@ -22,7 +22,7 @@ def check(path, valid=True, lean_error=b"Invalid recursor", rust_error=b"inducti
         raise SystemExit(f"{path}: unexpected release result {actual}")
 
 
-def large_structure(name, parameters, fields):
+def large_structure(name, parameters, fields, fresh=False):
     records = list(map(json.loads, (directory / "NBox.ndjson").read_text().splitlines()))
     group = records.pop()["inductive"]
     records[1]["str"]["str"] = name
@@ -54,12 +54,18 @@ def large_structure(name, parameters, fields):
         records.extend([dict(il=3, param=levels[-1]), dict(il=4, succ=3)])
         records.append({"def": dict(all=[10], levelParams=levels, name=10, type=add(sort=4),
                                     value=add(sort=3), safety="safe", hints="opaque")})
-        aliases = [add(const=dict(name=10, us=[0] * len(levels))) for _ in range(2)]
+        aliases = []
+        for index in range(fields if fresh else 2):
+            level = 0
+            if fresh:
+                level = 5 + index
+                records.append(dict(il=level, max=[0, 0]))
+            aliases.append(add(const=dict(name=10, us=[level] * len(levels))))
 
     def domains(shift):
         if parameters:
             return [variables[parameters + shift - 1]]
-        return [aliases[index % 2] for index in range(fields)]
+        return [aliases[index % len(aliases)] for index in range(fields)]
 
     family, constructor, recursor = [group[key][0] for key in ("types", "ctors", "recs")]
     family.update(numParams=parameters, type=bind(params, type_sort))
@@ -88,12 +94,14 @@ def large_structure(name, parameters, fields):
     check(write("forged"), False)
     if not parameters:
         expressions[body]["app"]["arg"] = variables[0]
-        expressions[aliases[1]]["const"]["us"][-1] = 1
-        check(write("level"), False, b"universe level of type_of(arg #2)", b"constructor field universe")
+        expressions[aliases[-1]]["const"]["us"][-1] = 1
+        error = f"universe level of type_of(arg #{len(aliases)})".encode()
+        check(write("level"), False, error, b"constructor field universe")
 
 
 large_structure("Wide15000", 15000, 1)
 large_structure("Repeated", 0, 800)
+large_structure("FreshLevels", 0, 800, fresh=True)
 
 
 def duplicate(family, target, valid=True):

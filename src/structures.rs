@@ -31,6 +31,8 @@ fn large_structure_rollback() {
         ("Wide15000-forged.ndjson", "inductive eliminator or rule"),
         ("Repeated-forged.ndjson", "inductive eliminator or rule"),
         ("Repeated-level.ndjson", "constructor field universe"),
+        ("FreshLevels-forged.ndjson", "inductive eliminator or rule"),
+        ("FreshLevels-level.ndjson", "constructor field universe"),
         ("DepIndex-forged.ndjson", "product type mismatch"),
     ] {
         let input = std::fs::read_to_string(directory.join(file)).unwrap();
