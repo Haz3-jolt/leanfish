@@ -29,8 +29,9 @@ in the caller's scope. For a declared `Sort u`, the checker separately
 reuses successful type lowering by declaration and normalized arguments
 at the formal slots occurring in `u`, in declaration order. The slot walk
 includes both operands of `max` and `imax`. This does not identify the terms
-or use the body's slots. Actual instantiation charges the argument vector
-to the scope's normalization budget, not to product visits. Lowering under
+or use the body's slots. On a miss, charge and bind only those slots for
+the declared sort. Other signatures still charge and bind the full argument
+vector. Both use the scope's normalization budget, not product visits. Lowering under
 a temporary universe substitution never consults either judgment cache.
 Instead, `Store::lower` shares syntax by signature name, normalized argument
 vector and arena index. Lowering alone never discharges a pending projection.
