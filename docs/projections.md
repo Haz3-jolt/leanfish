@@ -81,9 +81,10 @@ three separate mutations of `reduceRight`: field 2, a `CargoPair` receiver,
 and a forged `CargoPair` owner on a `RenamedPair`. The script also checks the
 three kernel errors in `BadProjections.lean` (including a `Nat` receiver).
 `Packed.value` is valid in Lean but its earlier-field dependency remains outside
-the fragment. No Lean result is used for authorization. The locked release
-reads the original export on stdin and declines before the projections; the
-separate CLI tests exercise `proj` directly after a supported prefix.
+the fragment. No Lean result is used for authorization. With LEAN-55 the
+locked release accepts the two-field structure prefix and stops at the first
+`proj` with `unsupported: expression` (exit 2). The differential probes the
+regenerated export; the CLI regression checks the frozen `Prod` export.
 
 ## Paired replay
 
