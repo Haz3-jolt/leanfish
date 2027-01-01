@@ -118,7 +118,10 @@ the current declaration and all later ones are absent from the environment.
 Only signatures of checked theorems, safe definitions and complete inductive
 groups are available, never an axiom, opaque declaration or a provisional member.
 Only checked safe definitions have stored bodies. Theorem proofs do not
-unfold. Structure formation and shared inference recognize the same checked
+unfold. Shared inference may unfold a bare definition by lowering the checked
+body with the constant's actual levels. This consumes the same work budget
+as signature instantiation plus one reduction step. For applied definitions,
+structure formation and shared inference recognize the same checked
 `fun (x : Sort u) => x` body. Checked recursor descriptors authorize only
 [unary structure elimination](structures.md#publication-and-downstream-use) in a definition,
 [restricted enumeration use](enumerations.md#downstream-use) or

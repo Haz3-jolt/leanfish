@@ -605,10 +605,10 @@ mod tests {
             Err(Unsupported("direct recursion elimination"))
         );
         for constructors in [vec![], vec![NameId(4), NameId(3)]] {
-            let enumeration = Recursor::Enumeration(EnumerationRecursor {
+            let enumeration = Recursor::Enumeration(Box::new(EnumerationRecursor {
                 family,
                 constructors: constructors.into_boxed_slice(),
-            });
+            }));
             assert_eq!(
                 check(enumeration),
                 Err(Unsupported("partial enumeration recursor"))

@@ -38,11 +38,13 @@ bindings and level memo; all instances share the normal form interner.
   A let binds only in its body, not its annotation or value. `nondep: true`
   is unsupported. [Projections](projections.md) use the same substitution
   on the checked constructor telescope.
-* Require the declared type to inhabit a sort, specifically `Prop` for a
-  theorem. Compare the entire inferred type of the value with that declaration.
+* Form the declared type once. Require a sort, specifically `Prop` for a
+  theorem. Compare the entire inferred type of the value with the same
+  lowered declaration. Complete pending projections only on success.
   The conservative `whnf`/`defeq` interface here handles identical interned
-  nodes, products, let substitution and applied, previously checked definitions
-  of the form `fun (X : Sort u) => X`. It is not general conversion. Unresolved
+  nodes, products, let substitution, bare checked definitions instantiated
+  in the caller's universe scope, and applied checked definitions of the
+  form `fun (X : Sort u) => X`. It is not general conversion. Unresolved
   applications, projections or constants decline rather than being assumed
   equal. The shared conversion workstream owns broader reduction, eta and
   proof irrelevance. Depth 128 and 100,000 work units bound each checker's
@@ -70,7 +72,7 @@ bindings and level memo; all instances share the normal form interner.
   machine indices.
 * `let_and_projection_cutoffs` checks all three let operands and the
   projection receiver. `projection_selection` checks family, head, arity
-  and field bounds, assuming verified descriptor and receiver judgments.
+  and field bounds, assuming verified descriptor and rigid receiver judgments.
 
 These are local implications, not an induction over the recursive walks.
 They assume correct subjudgments, interning, scoped sort IDs, callback
@@ -82,19 +84,55 @@ normalizer, recursion, parser, dispatch, final comparison or executable.
 LEAN-60 AC-1: Check universes, constants, dependent application and binder
 scope across products, lambdas, lets and verified projections; reject invalid
 arguments, unverified bodies, forward references and forged fields.
+`projection_receiver_head` compares direct and abbreviated `Parcel Prop`,
+a different verified family and an unresolved applied alias.
 Test: `cargo test --locked --workspace && bash scripts/check-release.sh target/release/leanfish`
 
 LEAN-60 AC-2: `paired_binders_match_separate_walks` compares the compact
 decisions with shared checking on 4,096 generated type/value pairs in each
-declaration mode. `dependent_projection_under_binders` uses an earlier definition,
+declaration mode. `shared_product_signature_is_formed_once` checks the same
+shared product DAG in both modes, including a larger case that must still
+hit the work limit. `dependent_projection_under_binders` uses an earlier definition,
 a projected proposition and a let in both declaration kinds. The pinned
 release differential includes `recover`, `transportProof`, `recoverAlias`
-and five mutations. With general structure dependencies, `--structures`
+and five mutations. It also compares `recoverAbbrev` through its accessor
+and with the projection directly under the alias-typed binder, plus a bad
+field. With general structure dependencies, `--structures`
 additionally checks `instHAdd`, `chooseRight` on a newly constructed renamed
 pair and forged companions (including changing just the return field type). Set
 `MATHLIB_PREFIX` to the private 512-record prefix to test through record 244.
 `--combined` also requires the projection equation after conversion integration.
 Test: `bash scripts/check-inference.sh` and, on the integrated release, `bash scripts/check-inference.sh --combined`
+
+### LEAN-60 AC-3: local review replay
+
+Locked release, `eef75463ee49` versus the R-1104 checkout, before publication:
+`cb9adefe` valid accepts 64 → 78 of 258, invalid rejections 69 → 69 of 235
+(41 invalid, 28 malformed), declines 360 → 346. No losses, wrong answers or
+errors. Pinned `leanchecker` accepted all 14 gains: `names-same-spelling`,
+`identical-nesting`, `056_pPairFst`, `067_pBoxGet`, `030_peano1`, `033_letType`,
+`034_letTypeDep`, `035_letRed`, `064_twoBoolRec`, `066_prodRec`, `068_punitRec`,
+`069_eqRec`, `070_nRec` and `084_Prod.snd`. On the supplied 6,678-record Mathlib
+prefix the first decline moved from projection 197 (13 signatures, four groups)
+to structure formation at 324 (20 signatures, five groups). Stopping at 197
+still declines; the genuine prefix through 244 checks and its mutation fails.
+
+The existing canonical binder reader now builds `Pi`/`Lam` without two
+temporary `Field` values. Singleton declaration groups compare canonical names
+without allocating a set. Boxing the enumeration descriptor costs one allocation
+per enumeration recursor but restores the x86-64 signature size from 80 to the
+base's 72 bytes. `bench/run.py --samples 12` (local corpus v1, all five controls
+matched) measured peak KiB 8,456 → 8,508 on `projections` and 8,632 → 8,700 on
+`shared`. Single Callgrind instruction-reference counts on those completed
+streams were 210,329,794 → 198,461,106 and 210,677,168 → 198,135,414 respectively.
+These are **not** retired hardware instructions; local counters were unavailable.
+
+Test: `python3 scripts/check-arena.py "$archive" "$base" "$head"` and
+`python3 -B bench/run.py "$base" --head "$head" --samples 12`. Require fresh
+published-pair VF-9 and VF-8 reports with all controls, retired instruction
+medians and peak memory. Neither previous failure is cleared by local diagnostics.
+Also require VF-6 (binder arithmetic only), full proofs, pinned differentials,
+493-case and full Mathlib replay, CI and independent review on that revision.
 
 ### Original scoped product regressions (LEAN-22)
 

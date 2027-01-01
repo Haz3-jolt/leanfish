@@ -23,18 +23,18 @@ fn empty_and_two_constructors() {
     assert!(declarations.contains_key(&NameId(1)));
     assert_eq!(
         declarations[&NameId(2)].recursor,
-        Some(Recursor::Enumeration(EnumerationRecursor {
+        Some(Recursor::Enumeration(Box::new(EnumerationRecursor {
             family: NameId(1),
             constructors: Box::new([]),
-        }))
+        })))
     );
     assert_eq!(declarations[&NameId(12)].recursor, Some(Recursor::Direct));
     assert_eq!(
         declarations[&NameId(20)].recursor,
-        Some(Recursor::Enumeration(EnumerationRecursor {
+        Some(Recursor::Enumeration(Box::new(EnumerationRecursor {
             family: NameId(17),
             constructors: Box::new([NameId(18), NameId(19)]),
-        }))
+        })))
     );
     assert_eq!(check_export(SWITCH.as_bytes()), Ok(()));
 }
@@ -111,10 +111,10 @@ fn handoff_only_after_the_final_rule() {
     assert_eq!(declarations.len(), 4);
     assert_eq!(
         declarations[&NameId(4)].recursor,
-        Some(Recursor::Enumeration(EnumerationRecursor {
+        Some(Recursor::Enumeration(Box::new(EnumerationRecursor {
             family: NameId(1),
             constructors: Box::new([NameId(2), NameId(3)]),
-        }))
+        })))
     );
 }
 

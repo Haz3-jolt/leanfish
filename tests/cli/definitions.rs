@@ -222,12 +222,12 @@ fn checked_definition_references() {
 }
 
 #[test]
-fn validate_constants_before_declining_type_aliases() {
+fn validate_constants_before_unfolding_type_aliases() {
     let mut source = definition(1, 7, 0);
     source["def"]["levelParams"] = json!([2]);
     let prefix = append(&sorts(), &[json!({"il":2,"param":2}), source]);
     for (name, levels, expected) in [
-        (1, json!([0]), "unsupported"),
+        (1, json!([0]), ""),
         (1, json!([]), "invalid"),
         (1, json!([2]), "invalid"),
         (3, json!([0]), "invalid"),

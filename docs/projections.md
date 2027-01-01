@@ -11,8 +11,11 @@ and rule, record the constructor and the parameter and field counts from
 the verified telescope on the family. The projection
 flag alone never provides a descriptor. `kernel/product/projection.rs`
 infers the receiver (including **all** constructor arguments), exposes the
-family application, checks the common `projection_field` predicate and
+family application via shared `whnf`, checks `projection_field` and
 instantiates the checked constructor with the receiver's normalized levels.
+An unapplied alias unfolds only from a checked body at the receiver's level
+instance. A different verified structure head is a mismatch. Without such
+evidence a different head (for example a stuck applied definition) declines.
 Substitute each actual parameter, then projections of earlier fields, into
 the telescope. Select the next domain. Multiple fields are supported, but
 formation still excludes dependencies on earlier fields.

@@ -14,3 +14,7 @@ def universeAlias (α : Sort u) : Sort u := α
 
 def recoverAlias (α : Type u) (box : Vault (universeAlias α)) : universeAlias α :=
   recover (universeAlias α) box
+
+abbrev VaultAlias := Vault Prop
+
+def recoverAbbrev (box : VaultAlias) : Prop := box.item

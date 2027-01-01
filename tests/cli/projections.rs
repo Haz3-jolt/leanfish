@@ -3,6 +3,48 @@ use super::{
 };
 
 #[test]
+fn projection_receiver_head() {
+    let (groups, _) = include_str!("../fixtures/structures.ndjson")
+        .split_once(r#"{"in":20,"#)
+        .unwrap();
+    let mut alias = definition(5, 58, 59);
+    alias["def"]["hints"] = json!("abbrev");
+    let prefix = append(
+        groups,
+        &[
+            json!({"ie":56,"const":{"name":1,"us":[0]}}),
+            json!({"ie":57,"sort":0}),
+            json!({"il":4,"succ":0}),
+            json!({"ie":58,"sort":4}),
+            app(59, 56, 57),
+            alias,
+            json!({"ie":60,"const":{"name":5,"us":[]}}),
+            json!({"ie":61,"const":{"name":11,"us":[0]}}),
+            app(62, 61, 57),
+            binder(63, "forallE", 58, 58),
+            definition(13, 63, 56),
+            json!({"ie":64,"const":{"name":13,"us":[]}}),
+            app(65, 64, 57),
+        ],
+    );
+    for (domain, expected) in [(59, ""), (60, ""), (62, "invalid"), (65, "unsupported")] {
+        let input = append(
+            &prefix,
+            &[
+                json!({"ie":66,"proj":{"typeName":1,"idx":0,"struct":2}}),
+                binder(67, "forallE", domain, 57),
+                binder(68, "lam", domain, 66),
+                definition(8, 67, 68),
+            ],
+        );
+        let diagnostic = verdict(&input, expected);
+        if expected == "invalid" {
+            assert_eq!(diagnostic, "invalid: projection receiver type mismatch\n");
+        }
+    }
+}
+
+#[test]
 fn dependent_projection_under_binders() {
     let prefix = append(
         include_str!("../fixtures/nbox.ndjson"),

@@ -132,7 +132,7 @@ pub enum Recursor {
     GeneralStructure,
     Direct,
     Indexed(crate::indexed::Eliminator),
-    Enumeration(EnumerationRecursor),
+    Enumeration(Box<EnumerationRecursor>),
 }
 
 #[derive(Debug, Eq, PartialEq)]

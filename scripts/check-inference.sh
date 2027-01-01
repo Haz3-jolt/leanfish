@@ -28,7 +28,7 @@ forge() {
         echo "Mutation $2 did not change the export" >&2
         exit 1
     fi
-    compare "$2" 1
+    compare "$2" "${4:-1}"
 }
 
 lean -R tests/fixtures -o "$work/Inference.olean" tests/fixtures/Inference.lean
@@ -39,6 +39,11 @@ forge shared let 's/"type":4,"value":40/"type":4,"value":4/'
 forge shared level 's/"name":13,"us":\[2\]/"name":13,"us":[1]/'
 forge shared scope 's/"arg":2,"fn":61/"arg":12,"fn":61/'
 forge shared body 's/"body":36,"name":3/"body":33,"name":3/'
+
+leanexport Inference -- recoverAbbrev > "$work/abbrev.ndjson"
+compare abbrev 0
+forge abbrev direct 's/"body":41,"name":15/"body":34,"name":15/' 0
+forge direct badProjection 's/"idx":0/"idx":1/'
 
 if [[ $# == 0 ]]; then exit 0; fi
 [[ $1 == --structures || $1 == --combined ]]

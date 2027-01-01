@@ -25,7 +25,8 @@ of [directly recursive families](docs/recursive.md),
 it checks recursor signatures and computation rules without executing them.
 Other indexed families, nested and mutual groups, general unfolding and
 full Mathlib remain unsupported. The shared comparison currently handles
-normalized syntax, products, lets and checked single-argument sort identities.
+normalized syntax, products, lets, bare checked definitions and applied
+single-argument sort identities.
 
 From the repository root on x86-64 Linux, use Rust 1.100.0 with Cargo,
 rustfmt and Clippy, Bash and the default Cargo target directory:

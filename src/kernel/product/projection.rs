@@ -31,6 +31,9 @@ impl Checker<'_> {
         let Node::Const(name, levels) = self.nodes[head] else {
             return Err(CONVERSION);
         };
+        if name != owner && self.lookup(name)?.inductive.is_none() {
+            return Err(CONVERSION);
+        }
         projection_field(
             owner,
             info.family,

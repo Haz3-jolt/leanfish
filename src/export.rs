@@ -461,21 +461,22 @@ impl Line {
             }))
         }
 
-        fn entry(input: &mut &str, separator: char) -> Option<Field> {
-            match field(input, separator)? {
-                "ie" => Some(Field::Ie(index(input)?)),
-                "lam" => Some(Field::Lam(binder(input)?)),
-                "forallE" => Some(Field::ForallE(binder(input)?)),
-                _ => None,
+        let (mut ie, mut term) = (None, None);
+        for separator in ['{', ','] {
+            match field(&mut input, separator)? {
+                "ie" => ie = Some(index(&mut input)?),
+                kind @ ("lam" | "forallE") => term = Some((kind, binder(&mut input)?)),
+                _ => return None,
             }
         }
-
-        let first = entry(&mut input, '{')?;
-        let second = entry(&mut input, ',')?;
         if !matches!(input, "}" | "}\n") {
             return None;
         }
-        Self::indexed(first, second)
+        match term? {
+            ("lam", lam) => Some(Self::Lam { ie: ie?, lam }),
+            ("forallE", forall_e) => Some(Self::Pi { ie: ie?, forall_e }),
+            _ => None,
+        }
     }
 
     fn indexed(first: Field, second: Field) -> Option<Self> {
@@ -657,13 +658,18 @@ impl<R: BufRead> Decoder<R> {
         let name = self.name(decl.name)?;
         let ty = arena.resolve(decl.r#type)?;
         let value = arena.resolve(decl.value)?;
-        let mut members = std::collections::HashSet::new();
-        for member in decl.all {
-            if !members.insert(self.name(member)?) {
-                return Err(Malformed("duplicate declaration group member"));
+        let contains_name = if let [member] = decl.all.as_slice() {
+            self.name(*member)? == name
+        } else {
+            let mut members = std::collections::HashSet::new();
+            for &member in &decl.all {
+                if !members.insert(self.name(member)?) {
+                    return Err(Malformed("duplicate declaration group member"));
+                }
             }
-        }
-        if !members.contains(&name) {
+            members.contains(&name)
+        };
+        if !contains_name {
             return Err(Malformed("invalid declaration group"));
         }
         let params = decl
@@ -671,7 +677,7 @@ impl<R: BufRead> Decoder<R> {
             .into_iter()
             .map(|index| self.name(index))
             .collect::<Result<_, _>>()?;
-        if members.len() != 1 {
+        if decl.all.len() != 1 {
             return Err(Unsupported("mutual declaration"));
         }
         Ok(Theorem {
@@ -966,6 +972,10 @@ mod binder_tests {
             assert!(serde_json::from_str::<Line>(input).is_err(), "{input:?}");
             compare_suffix(input, Err(Malformed("invalid export record")));
         };
+        reject(r#"{"ie":7,"ie":7}"#);
+        let payload = LAM.strip_prefix(r#"{"ie":7,"#).unwrap();
+        let field = payload.strip_suffix('}').unwrap();
+        reject(&format!("{{{field},{field}}}"));
         for line in BINDERS {
             for end in 1..line.len() {
                 reject(&line[..end]);

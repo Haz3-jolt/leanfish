@@ -255,6 +255,14 @@ impl<'a> Checker<'a> {
     }
 
     fn whnf(&mut self, term: Id, fuel: usize) -> Checked<Id> {
+        if let Node::Const(name, levels) = self.nodes[term] {
+            let signature = self.lookup(name)?;
+            if let Some(body) = signature.body {
+                let fuel = self.step(fuel)?;
+                let reduced = self.instance(body, &signature.params, levels)?;
+                return self.whnf(reduced, fuel);
+            }
+        }
         if let Node::App(function, argument) = self.nodes[term]
             && let Node::Const(name, _) = self.nodes[function]
             && self.lookup(name)?.identity_domain(self.arena).is_some()
@@ -380,10 +388,13 @@ impl<'a> Checker<'a> {
         Ok(level)
     }
 
-    pub(crate) fn check(&mut self, value: ExprId, ty: ExprId) -> Checked<()> {
+    pub(crate) fn check(&mut self, value: ExprId, ty: ExprId, theorem: bool) -> Checked<()> {
         self.projections.clear();
         let expected = self.lower(ty, DEPTH)?;
-        self.type_head(expected, DEPTH)?.universe()?;
+        let level = self.type_head(expected, DEPTH)?.universe()?;
+        if theorem && level != 0 {
+            return Err(Invalid("expected a proposition"));
+        }
         let term = self.lower(value, DEPTH)?;
         self.check_value(term, expected, DEPTH)?;
         self.complete();
@@ -397,9 +408,9 @@ pub(super) fn check(
     declarations: &Declarations,
     theorem: bool,
 ) -> Checked<()> {
-    let mut checker = Checker::new(arena, declarations, &declaration.params)?;
-    if theorem && checker.ensure_sort(declaration.ty)? != 0 {
-        return Err(Invalid("expected a proposition"));
-    }
-    checker.check(declaration.value, declaration.ty)
+    Checker::new(arena, declarations, &declaration.params)?.check(
+        declaration.value,
+        declaration.ty,
+        theorem,
+    )
 }

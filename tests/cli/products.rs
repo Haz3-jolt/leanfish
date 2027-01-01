@@ -1,5 +1,26 @@
 use super::{app, append, binder, definitions::definition, json, primitives, theorem, verdict};
 
+#[test]
+fn shared_product_signature_is_formed_once() {
+    let mut terms = vec![binder(7, "forallE", 0, 0)];
+    for index in 8..=19 {
+        terms.push(binder(index, "forallE", index - 1, index - 1));
+    }
+    for (extra, expected) in [(17, ""), (19, "unsupported")] {
+        let prefix = append(
+            &append(primitives(), &terms),
+            &[
+                binder(20, "forallE", 19, extra),
+                binder(21, "forallE", 20, 4),
+                binder(22, "lam", 20, 6),
+            ],
+        );
+        for declaration in [definition(1, 21, 22), theorem(1, 21, 22)] {
+            verdict(&append(&prefix, &[declaration]), expected);
+        }
+    }
+}
+
 fn polymorphic_identity() -> String {
     let mut identity = definition(1, 8, 9);
     identity["def"]["levelParams"] = json!([2]);
