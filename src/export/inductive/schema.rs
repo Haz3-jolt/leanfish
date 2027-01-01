@@ -5,6 +5,9 @@ use crate::CheckError::{self, Invalid, Unsupported};
 use crate::Declarations;
 use std::cell::Cell;
 
+#[cfg(kani)]
+mod proofs;
+
 const MISMATCH: CheckError = Invalid("inductive eliminator or rule");
 
 pub(super) struct Terms<'a> {
@@ -48,6 +51,23 @@ fn binder_relocation() {
     kani::cover!(index == usize::MAX && expected.is_none());
 }
 
+fn telescope<'a>(
+    mut head: ExprId,
+    lambda: bool,
+    read: impl Fn(ExprId) -> Check<&'a Expr>,
+) -> Check<(Vec<ExprId>, ExprId)> {
+    let mut domains = Vec::new();
+    loop {
+        let (domain, body) = match *read(head)? {
+            Expr::Pi { domain, body } if !lambda => (domain, body),
+            Expr::Lam { domain, body } if lambda => (domain, body),
+            _ => return Ok((domains, head)),
+        };
+        domains.push(domain);
+        head = body;
+    }
+}
+
 impl<'a> Terms<'a> {
     pub fn new(arena: &'a Arena) -> Self {
         Self {
@@ -82,18 +102,11 @@ impl<'a> Terms<'a> {
         Ok(false)
     }
 
-    pub fn telescope(&self, mut head: ExprId, lambda: bool) -> Check<(Vec<ExprId>, ExprId)> {
-        let mut domains = Vec::new();
-        loop {
+    pub fn telescope(&self, head: ExprId, lambda: bool) -> Check<(Vec<ExprId>, ExprId)> {
+        telescope(head, lambda, |id| {
             self.step()?;
-            let (domain, body) = match *self.arena.get(head) {
-                Expr::Pi { domain, body } if !lambda => (domain, body),
-                Expr::Lam { domain, body } if lambda => (domain, body),
-                _ => return Ok((domains, head)),
-            };
-            domains.push(domain);
-            head = body;
-        }
+            Ok(self.arena.get(id))
+        })
     }
 
     pub fn spine(&self, mut head: ExprId) -> Check<(ExprId, Vec<ExprId>)> {

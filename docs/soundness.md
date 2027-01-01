@@ -115,13 +115,15 @@ the current declaration and all later ones are absent from the environment.
 Only signatures of checked theorems, safe definitions and complete inductive
 groups are available. Only constructor checking sees an additional local
 table of the current group's well-formed family types. Only safe definitions
-retain a checked body; the product checker recognizes the identity on a sort.
+retain a checked body; the product checker recognizes `fun (x : Sort u) => x`
+from the body, not from a name or a signature alone.
 Checked recursor descriptors authorize only
-[structure elimination](structures.md#publication-and-downstream-use) in a definition,
+[unary structure elimination](structures.md#publication-and-downstream-use) in a definition,
 [restricted enumeration use](enumerations.md#downstream-use) or
 [reflexivity computation](indexed.md) in a definition. Closed singleton
-recursors have checked metadata but no execution descriptor. The direct
-recursion marker does not authorize reduction. There is no general unfolding path.
+recursors have checked metadata but no execution descriptor. The `Direct`
+marker, also used for general structures, does not authorize reduction.
+There is no general unfolding path.
 
 `Scope::with_arguments` checks exact arity and normalizes every actual in
 the caller, including arguments for unused parameters. `bind` pairs results
@@ -321,8 +323,9 @@ Test: `bash scripts/test-kani-setup.sh`
 
 `scripts/check-proof.sh` checks the Kani version and runs harnesses sequentially with
 `kani` on inductive arity, enumeration rules, context, level atoms, universe
-bindings, structure and indexed schemas and recursive fields, and with
-`cargo kani` on the library (4 GiB virtual memory per
+bindings, the standalone structure model and recursive fields, and with
+`cargo kani` on the library including indexed checks, two-field structures
+and shared recursor universe selection (4 GiB virtual memory per
 process, GNU `timeout` at 120 s per harness).
 The [eta harnesses](eta.md) exercise a test/Kani-only module; the recursive
 field checks (`only_uniform_direct_fields`, `recursive_calls_in_field_order`)
@@ -334,7 +337,7 @@ five for application, three each for `guarded_level_rules`,
 `exact_simultaneous_bindings` and `complete_signature`, and two each
 for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
 The five [scoped product harnesses](products.md) have fifteen covers in total.
-The three [structure harnesses](structures.md) have six covers.
+The seven [structure harnesses](structures.md) have seventeen covers.
 The four [enumeration harnesses](enumerations.md) have eleven covers.
 The two eta harnesses have seven covers and the two recursive-field
 harnesses have three. The operand harness has three more.

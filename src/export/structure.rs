@@ -3,6 +3,9 @@ use crate::Declarations;
 use crate::term::Signature;
 use std::collections::HashSet;
 
+#[cfg(kani)]
+pub(super) mod schema;
+
 #[derive(Debug, Eq, PartialEq)]
 pub struct CheckedGroup(pub(super) Vec<Signature>);
 

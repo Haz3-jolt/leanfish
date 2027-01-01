@@ -3,7 +3,8 @@
 `Inductive::check_structure` in `src/export/inductive.rs` borrows the decoder
 and expression arena. It cannot install a declaration. All 3.2.0 groups next
 go through `src/export/inductive/formation.rs` and `schema.rs`, then
-`CheckedGroup::publish`. No shape-specific validator can bypass these steps.
+`CheckedGroup::publish`. This includes [field-bearing structures](structures.md);
+no shape-specific validator can bypass these steps.
 
 - AC-1: Release stdin checks the group, including constructor types, motives,
   minors and computation rules. A failed last member leaves the prior table
@@ -103,7 +104,9 @@ binders and destination depth 32, and `formation::elimination_permissions`
 for arbitrary counts and Boolean premises. The last assumes independently
 validated K, eta, positivity of the sort and impredicativity. For closed
 singletons, `formation::singleton_elimination` also checks the joint flag
-conditions for each of the three sort classes. These proofs
+conditions for each of the three sort classes. The two-field [structure
+harnesses](structures.md) exercise telescope splitting and slot relocation
+with bounded inputs and a separate model of the rule. These proofs
 do not establish arbitrary telescope formation, positivity scanning, complete
 schema matching or publication. Legacy standalone schema harnesses are not
 proofs of the new general cases.

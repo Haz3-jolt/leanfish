@@ -17,6 +17,9 @@ mod recursive;
 mod structure;
 mod v31;
 
+#[cfg(kani)]
+pub(crate) use inductive::motive_target;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Version {
     V31,

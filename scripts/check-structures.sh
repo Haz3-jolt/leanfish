@@ -76,21 +76,49 @@ done
 reject() {
     local reference=0 actual=0
     sed "$1" "$directory/${3:-groups}.ndjson" > "$directory/forged.ndjson"
-    "$bin/leanchecker" --from-export "$directory/forged.ndjson" > "$directory/errors" 2>&1 || reference=$?
+    "$reference_checker" --from-export "$directory/forged.ndjson" > "$directory/errors" 2>&1 || reference=$?
     [[ $reference == 1 ]]
     grep -F "$2" "$directory/errors"
     env -i PATH='' "$binary" < "$directory/forged.ndjson" > "$directory/stdout" 2> "$directory/errors" || actual=$?
     [[ $actual == 1 && ! -s $directory/stdout ]]
-    grep -F 'invalid:' "$directory/errors"
+    grep -Fx "invalid: ${4:-inductive eliminator or rule}" "$directory/errors"
 }
+reference_checker="$bin/leanchecker"
 reject 's/"body":10,"name":8,"type":5/"body":10,"name":8,"type":9/' 'Invalid recursor Duo.rec'
 reject 's/"arg":9,"fn":8/"arg":7,"fn":8/' 'invalid occurrence of datatype'
 reject 's/"arg":9,"fn":60/"arg":21,"fn":60/' 'Invalid recursor Route.rec'
 reject 's/"name":44,"us":\[6,1\]/"name":54,"us":[6,1]/' 'Invalid recursor Twigs.rec'
 reject 's/"rhs":746/"rhs":716/' 'Invalid recursor Passage.rec'
-reject 's/"hasProjections":true/"hasProjections":false/' 'type cannot have eta with no projections'
+reject 's/"hasProjections":true/"hasProjections":false/' 'type cannot have eta with no projections' groups 'eta requires projections'
 reject 's/"name":8,"type":7/"name":8,"type":8/g' 'Invalid recursor HAdd.rec' HAdd
 reject 's/"str":"outParam"/"str":"otherIdentity"/' 'Invalid recursor HAdd.rec' HAdd
-reject 's/"str":"u_2"/"str":"freshTarget"/' 'Invalid recursor Collision.rec' Collision
+reject 's/"str":"u_2"/"str":"freshTarget"/' 'Invalid recursor Collision.rec' Collision 'recursor universe'
+
+cp tests/fixtures/nbox.ndjson "$directory/NBox.ndjson"
+"$bin/leanexport" Structures -- Parcel > "$directory/Parcel.ndjson"
+for family in NBox Parcel Mixer Couplet Collision Crate HAdd Prod Array; do
+    stream="$directory/$family.ndjson"
+    "$bin/leanchecker-paranoid" --from-export "$stream"
+    env -i PATH='' "$binary" < "$stream"
+done
+"$bin/leanexport" GeneralStructures -- Delayed > "$directory/converted.ndjson"
+"$bin/leanchecker-paranoid" --from-export "$directory/converted.ndjson"
+status=0
+"$binary" < "$directory/converted.ndjson" 2> "$directory/errors" || status=$?
+[[ $status == 2 ]]
+grep -Fx 'unsupported: product requires conversion' "$directory/errors"
+reference_checker="$bin/leanchecker-paranoid"
+for pair in NBox:u Parcel:u_1 Mixer:u_1 Couplet:u_1 Collision:u_2; do
+    family=${pair%:*}
+    reject "s/\"str\":\"${pair#*:}\"/\"str\":\"freshTarget\"/" "Invalid recursor $family.rec" "$family" 'recursor universe'
+done
+reject 's/"hasProjections":true/"hasProjections":false/' 'type cannot have eta with no projections' Couplet 'eta requires projections'
+reject 's/"arg":9,"fn":8/"arg":7,"fn":8/' 'invalid occurrence of datatype' Couplet
+for edit in 's/"arg":16,"fn":35/"arg":5,"fn":35/' \
+            's/"body":36,"name":8,"type":7/"body":36,"name":8,"type":5/' \
+            's/"body":26,"name":8,"type":9/"body":26,"name":8,"type":5/'; do
+    reject "$edit" 'Invalid recursor Couplet.rec' Couplet
+done
 STRUCTURE_EXPORTS="$directory" cargo test --locked --lib structures::general_groups -- --ignored --exact
+STRUCTURE_EXPORTS="$directory" cargo test --locked --lib structures::general_structures -- --ignored --exact
 cargo test --locked --lib structures::

@@ -15,10 +15,11 @@ Theorem conclusions must be propositions. [Standalone definitions](docs/definiti
 can also have non-propositional types, for example `def propAtType : Type := Prop`.
 In 3.2.0 the simple checker can reference earlier checked theorems and safe definitions
 at exactly their declared universe arity. The [inductive checker](docs/inductives.md)
-validates parameterized structures, [closed singletons](docs/singletons.md),
+validates [parameterized structures](docs/structures.md), [closed singletons](docs/singletons.md),
 enumerations, indexed and mutual families, including recursive arguments under
-functions. Checking recursor signatures and rules does not enable general
-execution. Nested inductives, general
+functions. Recursor execution is restricted to unary structures,
+[enumerations](docs/enumerations.md) and [indexed reflexivity](docs/indexed.md).
+Nested inductives, general
 conversion, projection execution and full Mathlib checking remain unsupported.
 
 From the repository root on x86-64 Linux, use Rust 1.100.0 with Cargo,
