@@ -4,6 +4,8 @@ use crate::level::Scope;
 use crate::term::{Arena, Expr, ExprId, Theorem};
 use std::collections::HashMap;
 
+#[cfg(any(test, kani))]
+mod power;
 #[cfg(kani)]
 mod proofs;
 #[cfg(test)]
