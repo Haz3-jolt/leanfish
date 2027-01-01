@@ -1,24 +1,5 @@
 use super::*;
 
-fn compare(input: &str, category: &str, lean_exit: i32) {
-    verdict(input, category);
-    let Some(lean) = std::env::var_os("LEANFISH_TEST_LEANCHECKER") else {
-        return;
-    };
-    let mut child = Command::new(lean)
-        .args(["--from-export", "/dev/stdin"])
-        .stdin(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(input.as_bytes())
-        .unwrap();
-    assert_eq!(child.wait().unwrap().code(), Some(lean_exit));
-}
-
 #[test]
 fn wide_universe_domains() {
     let mut records = Vec::new();
