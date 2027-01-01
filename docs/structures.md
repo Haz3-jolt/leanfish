@@ -1,11 +1,10 @@
 # Field-bearing structures in 3.2.0
 
-The release checker can validate structures with multiple parameters,
-universes and fields. [Group validation](../src/export/structure.rs) and
-[publication](../src/lib.rs) run on the normal stdin path. Checking a
-structure declaration is different from reducing its recursor or projecting
-a field. Only a narrow [recursor application](#publication-and-downstream-use)
-is supported; [projection expressions](projections.md) still decline.
+The [shared validator](inductives.md) checks structures with multiple
+parameters, universes and fields on the normal stdin path. After
+[publication](../src/lib.rs), later declarations can use that information
+for [projection typing](projections.md) and [conversion](conversion.md).
+Merely declaring a structure doesn't validate a use of one of its fields.
 
 ## Rule
 
@@ -18,9 +17,10 @@ The CLI tests exercise both unmodified exports and malformed variants.
 
 Require [`Inductive::check_structure`](inductives.md) first, including ownership,
 nonanonymous canonical names, telescope lengths, level lists, rule count and
-references. Require one type, one constructor, one recursor and one rule.
-Reject unsafe modes, recursion, indices, nesting, Prop and K elimination from
-this fragment. No use of eta, projection metadata, or recursor code as evidence.
+references. Here we focus on the large eliminator of a safe, nonrecursive
+data structure without indices or nesting: one type, one constructor, one
+recursor and one rule. For small elimination and families in `Prop`, see
+the [general conditions](inductives.md#semantic-boundary).
 Require at least one field. Write `P` for the ordered type parameters and
 `X` for the ordered constructor fields. The family fixes the parameter
 domains and final sort; its constructor repeats these parameters. The
@@ -36,23 +36,21 @@ rec  : P → (motive : M) → B → (t : T P) → motive t
 rhs  := fun P (motive : M) (minor : B) X => minor X
 ```
 
-`formation.rs` normalizes levels in the declared scope. A parameter domain
-must be a sort, or a sort passed to a previously checked safe definition
-whose body is exactly `fun (x : Sort u) => x`. Instantiate `u` in the
-caller's scope and require that the argument's type has that level. Only
-then may the recursor repeat the wrapped annotation or use its argument.
-A matching name or signature alone cannot justify this conversion.
+`inductive/formation.rs` uses the [product checker](products.md) to check
+parameters and fields in order, including references to earlier fields and
+previously checked constants at the declared universe arity. For a checked
+safe identity `fun (x : Sort u) => x`, the checker validates the application
+before using the argument. Only checked `outParam` and `semiOutParam`
+annotations are stripped when reconstructing generated binders. A matching
+name or signature alone cannot justify this conversion. `Delayed` tests
+unfolding through `relay` and `markType`. `selection` tests an equation
+using the second projection of `Duo`; changing the return type of `choose`
+is rejected by both the release checker and pinned Lean.
 
-Field types may be parameters, sorts, nondependent products or previously
-checked constants applied to type arguments. Instantiate the earlier
-signature at exactly its declared universe arity, checking each argument's
-inferred sort against a literal sort domain, and require a final sort.
-No current member is provisionally available. Variable lookup skips earlier
-fields and intervening products, so it cannot depend on their values.
-The field traversal declines beyond depth 64 or 4,096 inference visits
-per group. Product formation uses `imax`; require `imax r 1 = r` (hence
-`r ≥ 1`) and `imax fieldSort r = r` for every field. Inconclusive level
-comparisons decline. This excludes potentially propositional families.
+Product formation uses `imax`. For a predicative structure each field's
+sort must be at most `r` in the declared universe scope, even if `r` can
+be zero. The [shared elimination restrictions](inductives.md#semantic-boundary)
+apply independently. Excess product or group work declines.
 
 For large elimination, `Decoder::recursor_target` derives `v` from the
 family's universe parameters: take the first unused root string name in
@@ -64,8 +62,12 @@ constructor occurrence at the exact ordered formal universes. It checks
 both copies of the motive and minor, the major and result, and the rule down
 to its final application. The constructor's field annotations must reappear
 with every parameter occurrence shifted by one under the motive and two
-under the motive and minor. This uniform shift is valid because formation
-excludes field-local dependencies. The rule is discarded after validation.
+under the motive and minor. References to earlier fields and local binders
+keep their relative positions. For example, each arrow of a homogeneous
+field `A → … → A` raises the index of `A` by one, starting at 0 in the
+constructor, 1 in the minor and 2 in the rule for the unary fragment.
+Family and recursor metadata retain the checked RHS ID, not permission
+to execute arbitrary code.
 
 ## Publication and downstream use
 
@@ -73,25 +75,27 @@ The decoder retains safety, recursion and elimination flags. The 3.2 decoder
 resolves constant names and universe arguments into the arena. `check_structure`
 validates group relationships before `check_semantics` derives the rule.
 Only then does the decoder return a `CheckedGroup`. After validating a
-family, a validator passes its checked family signature, constructors in
-tag order and recursor to `CheckedGroup::new`. This gives a group with
-two more signatures than constructors. Before inserting anything, `publish`
+family, the general validator packs its checked family signature, constructors
+in tag order and recursor together. Before inserting anything, `publish`
 checks for duplicate canonical names within the group and collisions with
 the single `Declarations` map. A collision on the last member leaves the
-whole map unchanged. The structure validator still requires one constructor.
-The shared batch representation grants no additional semantic acceptance.
+whole map unchanged. [Projection typing](projections.md) requires the verified
+family entry with one constructor and no indices, not just a projection flag
+or the matching metadata stored on the recursor. A general structure uses the non-executing `Direct`
+descriptor unless it qualifies for a more specific adapter.
 
-The definition path in `kernel::infer` dispatches on the checked recursor
-descriptor before taking arguments. An enumeration descriptor stores its
-constructors in tag order, including an empty sequence for an empty family.
-The [enumeration path](enumerations.md) takes a motive, one minor per
-constructor and a major. [Indexed computation](indexed.md) runs before
-ordinary definition inference. Ordinary inference declines indexed, general structure and
-[direct recursive elimination](recursive.md) without consuming frames.
-Only the original single parameter, single field fragment, with a checked
-field arity for `A → … → A`, consumes exactly four
-arguments for the following restricted application, with `A` and `B` local
-type variables, `A : Type u`, `B : Sort v`, and a **direct** field (`n = 0`):
+Outside the compact case below, the [scoped checker](conversion.md)
+checks the recursor application against
+its instantiated type and uses the validated constructor and rule for iota.
+The `Direct` marker alone never authorizes a step. Projection and
+eta also require the respective flags on the validated family.
+
+### Compact unary case
+
+When checking a definition, [`compact_recursor`](../src/kernel.rs) can
+handle a fully applied recursor for a structure with a single parameter
+and a single direct field. The [specialized check](../src/kernel/structure.rs)
+takes four arguments, with `A : Type u` and `B : Sort v` local type variables:
 
 ```text
 rec.{v,u} A (fun (_ : T.{u} A) => B) minor (make.{u} A payload) : B
@@ -106,8 +110,8 @@ Ordinary inference independently checks `minor : A → B` and `payload : A`;
 neither can recursively invoke this special case (`infer::<false>`). The motive's result index
 is lowered by one outside its lambda. The existing definition checker compares
 the whole inferred signature with the declared type before publication.
-This does not implement general dependent application, delta/iota reduction,
-projection, recursive or indexed elimination, or unrestricted constant references.
+For richer applications, including [recursive](recursive.md) and
+[indexed](indexed.md) elimination, see [shared inference](products.md).
 
 ## Evidence and limits
 
@@ -135,32 +139,34 @@ differential.
 `nbox.ndjson` and `magma.ndjson` are unedited prefixes of the frozen archive:
 `good/renovation/101_NBTree.ndjson` through 41 and
 `good/perf/magma-list-deep-n21.ndjson` through 91. NBox publishes three
-signatures. The Magma prefix stops on `Exists` at 54; a separate synthetic
-test removes that record to mutate the binary field. The checker never skips it.
+signatures. The Magma prefix checks `Exists` at 54 and the binary structure
+at 91; a separate synthetic test removes `Exists` to mutate the binary field.
 
 The differential compares NBox (`u`), Parcel, Mixer and Couplet (`u_1`),
 and Collision (`u_2`, since the family binds both `u` and `u_1`). Lean and
 the locked release must accept each control and reject changing its root
 target name to `freshTarget`, even with consistent references.
 `generated_structure_targets` checks no publication on the first group;
-`general_groups` checks that the Mixer mutation preserves the prior definition.
+`general_structures` checks that the Mixer mutation preserves the prior definition.
 
 Kani checks `motive_universes` (two family levels, zero to three supplied
 levels, arbitrary name IDs and presence of each candidate),
 `field_parameters` (0–4 parameters, 0–6 intervening binders,
 arbitrary indices) and `telescope_arguments` (0–4 arguments at offsets 0–5),
-`lifted_field` (0–4 arrows at offsets 0–2), `structure_formation` (production
-telescope and sort checks for two direct fields, using ranks 0–2 and numeric
-`imax` rather than testing normalization), `structure_rule` (two fields,
+`lifted_field` (0–4 arrows at offsets 0–2), the standalone unary `structure_rule`,
+`structure_formation` (production telescope walk for two direct fields,
+scoped binding selection and field admission on normalized ranks 0–2),
+`schema::proofs::structure_rule` (two fields,
 five name/level slots, sixteen variable slots, parameter mismatch and swapped
 computation) and `kernel::structure::structure_application`
 (arbitrary indices, minor signatures up to length three and payload signatures
-up to length two, exact comparison and result lowering). `structure_rule`
-uses the production constant universe comparison and annotation traversal;
-its covers include isolated bad lifts on the second minor and rule binders.
-The graph supplies already resolved names and shares the motive and minor.
-These are bounded
-implementation checks, not proofs of decoding, map publication, full inference,
+up to length two, exact comparison and result lowering). The two-field rule
+uses `first_minor`, `Terms::instance`, slot relocation, variable checks and
+`Terms::rule_application` from the release path. Its covers include isolated
+bad lifts on the second minor and rule binders. It supplies the resolved
+spines, context and field layout rather than proving their extraction.
+The standalone schema is not a second acceptance path. These are bounded
+checks, not proofs of decoding, map publication, full inference,
 arbitrary graph shapes or consistency. All earlier proof gates remain required.
 
 ## Reading a structure replay

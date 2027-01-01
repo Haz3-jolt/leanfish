@@ -1,8 +1,8 @@
 # Empty types and enumerations in 3.2.0
 
-After structural validation, [the enumeration checker](../src/export/inductive/enumeration.rs)
-derives signatures from the
-shared decoder and arena. Only a complete validation returns a `CheckedGroup`
+The [general validator](inductives.md) now derives all signatures. This page
+describes the enumeration fragment and its retained execution adapter.
+Only a complete validation returns a `CheckedGroup`
 in family, constructor-tag, recursor order. Publication uses the same atomic
 preflight and declaration table as [structures](structures.md).
 
@@ -35,16 +35,18 @@ elimination. `hasLargeElim` can restrict that permission, never extend it:
 Check `Π (M : T → Sort u) (b₀ : M c₀) … (bₙ₋₁ : M cₙ₋₁) (t : T), M t`
 with `Sort u` replaced by `Prop` for small elimination. At minor `i`, `M` is
 bound variable `i`; at the result it is `n+1`, and `t` is `0`. For each rule
-look up the tag `i` by canonical constructor identity, not rule array order.
+require the canonical constructor at tag `i` in rule position `i`. Constructor
+record storage order is independent of this order.
 Check the *same* motive and minor domains on the RHS lambdas, followed by
 exactly bound variable `n-1-i`. A swapped branch can pass a constant-motive
 application type check but violates this equation. The walk checks generated
-syntax, not general conversion. More than one million minor visits across
-RHSs, or an arity shortfall ending in an application, declines.
+syntax, not general conversion. Exceeding the shared group traversal budget,
+or an arity shortfall ending in an application, declines.
 
 ## Downstream use
 
-For a safe definition forwarding a checked enumeration recursor, require the
+For the [compact forwarding check](../src/kernel/enumeration.rs) on a safe
+definition forwarding a checked enumeration recursor, require the
 same arena type ID, the same validated universe parameters and each formal
 instantiated by itself. The value may be the constant or a lambda prefix
 over exactly the corresponding product domains, applying the constant to
@@ -54,31 +56,31 @@ each application reinstates its own binder in the codomain. The head is a
 closed checked constant, so no free term variable needs lifting. No general
 conversion, unfolding or inheritance of the recursor descriptor is implied.
 
-For reduction in the simple inference path, require a large eliminator and
-exactly the motive, `n` minors and major at the top of the application stack.
-Remaining frames are preserved. The major must be a bare constructor from
-the checked descriptor; an empty family has no such redex. Accept motives
-`fun (_ : T) => A` for a local type or a sort at the supplied elimination
-universe. Check **every** minor as a local variable of type `A`, including
-unselected alternatives. Resume inference at the minor for the major's tag,
-in the original context. A selected type variable therefore participates in
-ordinary dependent application. Small elimination has no computation rules.
-Neutral majors, computed branches and general dependent motives decline.
+The compact checker can also select a variable branch for a constant
+motive and a known constructor. It checks every branch, not just the one
+selected. More general calls use [shared inference](products.md) and the
+[shared converter](conversion.md). Application inference
+checks the motive, every minor (including unselected alternatives) and the
+major against the instantiated telescope. When the major reduces to a checked
+constructor, its rule selects the corresponding minor; extra arguments are
+reapplied in order. A neutral major stays stuck. Empty families have no
+constructor redex and small elimination has no computation rules.
 
 ## Evidence and limits
 
-`scripts/check-proof.sh` runs four Kani harnesses on implementation functions:
+`scripts/check-proof.sh` runs four Kani harnesses:
 
 - `enumeration_telescope`: prefix walk for 0, 2 and 3 constructors, symbolic
   names, classified domains and missing steps.
 - `enumeration_elimination`: both modes for all machine-word counts except
   one; RHS selection against the wider equation `tag + index + 1 = n`.
-- `enumeration_application`: extraction and selection on stacks up to six
-  entries for 0, 2 and 3 distinct constructor names, including partial stacks,
-  unknown majors and surrounding frames.
+- `enumeration_application`: specialized stack extraction
+  and selection for 0, 2 and 3 distinct constructor names on stacks up to six
+  entries. This doesn't verify shared reduction.
 - `enumeration_forwarding`: stripping zero or two lambdas in a fixed arena
   with symbolic annotation IDs and argument indices.
 
+The first two check standalone rules, not the shared group validator.
 These do not prove the decoder, arena classification, environment, major or
 minor typing, universe substitution, unbounded induction or kernel soundness.
 Rust tests use the production checker. They exercise successful publication,

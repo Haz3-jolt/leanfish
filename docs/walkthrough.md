@@ -27,8 +27,10 @@ flowchart TD
 ```
 
 Metadata, names, levels and expressions don't count as declarations. Errors
-stop the loop immediately. In particular, a read failure is malformed input,
-not EOF. For exit 1, stderr distinguishes malformed input from a failed rule.
+stop the loop immediately. A read failure is malformed input, not EOF.
+“Clean EOF” includes a final [pending check](../src/term.rs): an unchecked
+let or projection means exit 2 even if earlier declarations passed.
+For exit 1, stderr distinguishes malformed input from a failed rule.
 
 ## Read the export backwards
 

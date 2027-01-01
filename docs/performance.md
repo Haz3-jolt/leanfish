@@ -2,9 +2,8 @@
 
 Separate the cost of reading a stream, the work the kernel performs and
 how much of the input it actually checks. A faster decline on a valid file
-isn't a faster verification. The examples here use locked builds from
-`eef75463ee4932f5950d07bb4b23786732f87c82` on x86-64 Linux with Rust
-1.100.0. These are local observations, not official Arena results.
+isn't a faster verification. The examples here use locked builds on x86-64
+Linux with Rust 1.100.0. These are local observations, not official Arena results.
 
 ## Why share work?
 
@@ -29,6 +28,7 @@ for fixture in tests/fixtures/identity.ndjson bench/out/{shared,projections}.ndj
 done
 ```
 
+At `33c54438ad98691354c79accf37a49d319593d74`,
 [`prefix_cache_diagnostics`](../src/kernel.rs) runs each entire stream
 twice, first with zero cache capacity, then with the default. Both walks
 still pair binders. The single `propId` theorem needs two domain checks
@@ -46,7 +46,8 @@ memory. The expression arena and checked declarations can keep growing.
 
 Use the downloadable `cb9adefe` archive `lean-arena-tests.tar.gz` (SHA-256
 `724fa9f521ab5dfe29cae682312253dbb7eb2a58fb99bf2445771cd2145e5d6a`). Set
-`ARCHIVE` to its path. This is a single-revision snapshot: give the
+`ARCHIVE` to its path. For the snapshot at
+`33c54438ad98691354c79accf37a49d319593d74`, build that revision and give the
 [comparison script](../scripts/check-arena.py) the same binary twice.
 
 ```sh
@@ -56,12 +57,12 @@ python3 scripts/check-arena.py "$ARCHIVE" target/release/leanfish target/release
 
 Count each input once, not once per invocation. Across the 493 files:
 
-- Of 258 labeled good, 64 were accepted and 194 declined.
-- Of 235 labeled bad, 41 returned `invalid:`, 28 returned `malformed:`
-  and 166 declined. Rejecting malformed data doesn't demonstrate that the
+- Of 258 labeled good, 166 were accepted and 92 declined.
+- Of 235 labeled bad, 115 returned `invalid:`, 29 returned `malformed:`
+  and 91 declined. Rejecting malformed data doesn't demonstrate that the
   checker detected a particular typing error.
 
-The labels belong to the runner, never the checker. All 360 declines are
+The labels belong to the runner, never the checker. All 183 declines are
 undecided. The archive omits large inputs and doesn't include full Mathlib.
 A [prefix probe](structures.md#independent-operator-replay) can identify
 the first obstacle in a separate Mathlib stream. More parsed records or

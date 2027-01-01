@@ -1,18 +1,19 @@
 # Function eta
 
-**Not in the release acceptance path.** The equation `(fun x => f x) = f`
-requires care about types and bound variables. The [scoped product
-checker](products.md) handles some function types, but it doesn't call
-[`kernel::eta`](../src/kernel/eta.rs). That module is compiled only for tests
-and Kani. No equality axiom or external verdict substitutes for conversion.
+The [release converter](conversion.md) compares `(fun x => f x)` with `f`
+only after checking their types. It lifts `f` under a fresh binder before
+applying it to the new variable. Otherwise a free variable in `f` could
+be captured. The separate [original model](../src/kernel/eta.rs) below
+is compiled only for tests and Kani. Its proofs don't cover the release
+converter.
 
-## Conversion contract
+## Model contract
 
 After head reduction, try `function_eta` for a lambda and a
 variable or neutral application, in either order. `Ok(false)` means this
 rule supplies no evidence, **not** that the terms are unequal. Propagate
-errors, including unsupported premises. The scoped product checker
-must provide `Conversion` before removing the module gate:
+errors, including unsupported premises. The model assumes these operations
+from its `Conversion` interface:
 
 1. `infer_pi` checks each operand, including the lambda annotation and body,
    in the same context Γ. Return its inferred type in weak head form as a
@@ -53,17 +54,14 @@ The script exports the three theorems independently. To replay the rejected
 source `BadEta.lean`, it changes the inner application in `etaOuter` from
 `g y` to `g x` under the lambda (argument expression 5 → 6). The final
 argument remains `#0`, so stripping a trailing application alone is unsound.
-The frozen streams are unmodified.
+The frozen streams are unmodified. Shared inference uses typed function eta
+in release conversion for all three.
 
-Run `bash scripts/check-eta.sh "$HEAD" "$ARCHIVE"`. With the locked release
-at `eef75463ee4932f5950d07bb4b23786732f87c82`:
+Run `bash scripts/check-eta.sh "$HEAD" "$ARCHIVE"`. The script requires
+both Lean and Leanfish to accept `etaPlain`, `etaDependent`, `etaOuter`
+and tutorials 113 and 114, and to reject the `etaCaptured` mutation and
+tutorial 115. A decline fails this comparison.
 
-- Lean accepts `etaPlain`, `etaDependent` and `etaOuter` and rejects the
-  `etaCaptured` mutation. Leanfish declines all with `product requires conversion`.
-- Lean accepts tutorials 113 and 114 and rejects 115. Leanfish declines
-  the first two at an application in a type and the last at a constant in
-  a scoped product.
-
-These are controls for the boundary, not Leanfish decisions. Run
+Only the test script consults Lean. Run
 `cargo test --locked --lib kernel::eta` for the isolated rule and the
 [proof runner](soundness.md#machine-checked-obligations) for its bounded checks.

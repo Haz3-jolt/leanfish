@@ -1,23 +1,20 @@
 # Closed singletons (3.2.0)
 
 `Inductive::check_structure` validates the complete group, names, level lists,
-owner, tag, rule references, counts and telescope lengths first. After the
-single-owner, single-recursor and single-constructor checks, `check_semantics`
-dispatches only zero parameters, zero indices and zero fields to `singleton`.
-Zero or multiple constructors never reach this arm. Indexed reflexivity is
-checked before it; field-bearing structures remain on their own path.
-Unsafe, recursive, nested and non-literal family sorts requiring reduction are
-outside this rule. There is no dispatch on the name of a family or constructor.
+owner, tag, rule references, counts and telescope lengths first. This page
+specializes the [shared formation and schema checks](inductives.md) to one
+family with one constructor, zero parameters, zero indices and zero fields.
+There is no separate singleton acceptance route. Unsafe, recursive, nested
+and non-literal family sorts requiring reduction are outside this case.
 
 ## Declaration rule
 
 For the distinct declared universe parameters `p`, require `T.{p} : Sort l`
 with `l` in scope, and `c.{p} : T.{p}`. The constructor result must use exactly
 the declared parameters in order. There are no fields, recursive premises or
-indices to recover. Reuse `Scope` to distinguish a level identically zero
-from one that can be zero: all supported level operations are monotone, so
-substituting zero for every parameter tests the minimum. This relies on the
-existing level normalizer, not an additional conversion algorithm.
+indices to recover. `Scope` normalizes the result level. Equality with zero
+selects Prop; `Scope::leq` checks whether one is a lower bound. A level
+that satisfies neither test is treated as possibly Prop.
 
 - The two K bits must agree. K requires an always-Prop family, not merely a
   family that can be instantiated at Prop. K is optional, not inferred from
@@ -33,7 +30,7 @@ through the decoder's canonical table; a missing name cannot be skipped.
 Consistently renaming this level throughout the export is not sufficient.
 Direct recursion and closed enumerations share this check. In contrast,
 for small elimination, exactly `p` and motive codomain `Prop`. The shared
-`Family` builder matches the entire type and the large rule against the arena:
+`Terms` matcher checks the entire type and the large rule against the arena:
 
 ```text
 M   := (t : T) → Sort target
@@ -44,9 +41,12 @@ rhs := fun (motive : M) (minor : motive c) => minor
 `target` is zero for small elimination and **no rules** are permitted then.
 For large elimination require exactly the rule for `c` with zero fields,
 including both lambda annotations and the final bound variable. Binder display
-names do not affect the match. No RHS, eta, projection, K reduction or execution
-descriptor is installed. Only after all checks does `CheckedGroup::publish`
-preflight collisions and publish all three signatures in the existing table.
+names do not affect the match. `CheckedGroup::publish` preflights collisions
+and publishes all three signatures together. The family and recursor carry
+matching checked metadata, including the RHS ID when present. Small elimination
+never synthesizes a rule. The [conversion engine](conversion.md) can use a
+validated rule with a neutral major only with checked K or eta evidence
+and a matching result type. There are no valid projection indices.
 
 ## Evidence
 
@@ -64,14 +64,10 @@ or end-to-end soundness.
 
 ## Historical local replay
 
-The second parent `69dfb2566ac55bd140d53bfcf5806e053701fe56` includes #26
-on #47 (`df458343660e55a3e19f1ae98e76c0944fe8c94f`). Compare its locked
-release with the merge of that parent into
-`68f467fd38a6954b2ea2f0432ee6556ee6d75aa4`. The measured `src` tree IDs
-(`git rev-parse HEAD:src` in each revision) are respectively
-`965b487f51db814aa3e2a7e6e46ea1344f58b8d9` and
-`400cb11c66171823de0d187d9136ae62298c4bfb`. These identify the checker
-sources, not the commit containing this report.
+Run `cargo build --release --locked` with Rust 1.100.0 in separate checkouts
+of `69dfb2566ac55bd140d53bfcf5806e053701fe56` (base) and
+`57d5313e3307d69f2ad1055531bf7e41351504e8` (merge). The merge's `src`
+tree is `400cb11c66171823de0d187d9136ae62298c4bfb`.
 
 On the [frozen public archive](performance.md#local-arena-replay), use
 `python3 scripts/check-arena.py "$archive" "$base" "$head"` with the

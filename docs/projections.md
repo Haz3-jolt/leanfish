@@ -1,17 +1,36 @@
 # Projection boundary
 
-**Prerequisite only.** Release builds decode exactly `typeName`, `idx` and
+**Release typing and conversion.** Decode exactly `typeName`, `idx` and
 `struct` as unsigned 32-bit indices, resolving the name and the earlier
-expression. Bad payloads are malformed. Even a well-shaped projection after
-a valid theorem still returns `Unsupported`. The semantic module is compiled
-only for tests and Kani. There is no projection registration or second
-declaration environment.
+expression. Bad payloads are malformed. The pending set
+keeps a projection unsupported at EOF until a successful typing walk uses
+it or the [inductive validator](inductives.md) verifies a relocated copy
+of an already checked expression. This is not a cache of receiver types.
+
+After the [structure schema](structures.md) verifies the family, constructor
+and rule, record the constructor and the parameter and field counts from
+the verified telescope on the family. The projection
+flag alone never provides a descriptor. [Projection inference](../src/kernel/product/projection.rs)
+infers the receiver (including **all** constructor arguments), exposes the
+family application via shared `whnf`, checks `projection_field` and
+instantiates the checked constructor with the receiver's normalized levels.
+Aliases unfold only from checked bodies at the receiver's level instance.
+Require an earlier owner declaration and select metadata by the inferred
+family, not the claimed owner. A verified multi-constructor family or a
+mismatch with the claimed owner is invalid. Missing descriptors decline.
+Substitute each actual parameter, then projections of earlier fields, into
+the telescope. Select the next domain. This supports multiple fields,
+including dependencies on earlier fields within the formation fragment.
+The [release converter](conversion.md) separately reduces projections on
+checked constructors. The original model below is test/Kani-only.
 
 `cargo test --locked projection` exercises the isolated rule and the CLI
-boundary. In particular, `checked_structure_does_not_enable_projections`
-guards against mistaking a checked declaration for a projection rule.
+boundary. In [the stdin tests](../tests/cli/projections.rs),
+`projection_requires_verified_declarations` checks the complete `Prod`
+export and rejects forged uses. `unused_projection_is_not_checked_by_structure_publication`
+shows why just appending a projection to a checked group isn't enough.
 
-## Conditional rule
+## Original conditional rule
 
 `DataStructure` is a private borrowed view constructed **only by the fixtures
 and proof**, not a verifier for declarations. Activation requires connecting
@@ -80,10 +99,11 @@ three separate mutations of `reduceRight`: field 2, a `CargoPair` receiver,
 and a forged `CargoPair` owner on a `RenamedPair`. The script also checks the
 three kernel errors in `BadProjections.lean` (including a `Nat` receiver).
 `Packed.value` is valid in Lean but its earlier-field dependency remains outside
-the fragment. No Lean result is used for authorization. The
-locked release accepts the two-field structure prefix and stops at the first
-`proj` with `unsupported: expression` (exit 2). The differential probes the
-regenerated export; the CLI regression checks the frozen `Prod` export.
+the isolated model. No Lean result is used for authorization. The prefix probe
+stops at the first unconsumed `proj` with `unsupported: unchecked projection` (exit 2).
+The release checker handles the complete exported pairs and the frozen `Prod`
+accessors. The CLI regression also mutates the second accessor's field index
+and disables projection permission.
 
 ## Paired replay
 

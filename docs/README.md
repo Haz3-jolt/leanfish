@@ -13,16 +13,16 @@ decoder, typing rules and assumptions. For a specific input, follow its
 first unfamiliar construct:
 
 - [Export 3.1.0](export31.md) has a separate, narrower decoding profile.
-- [Wide universe scopes](wide-levels.md) explains level parameters and limits.
+- [Wide universe scopes](wide-levels.md) covers level parameters and limits.
 - [Definitions](definitions.md) and [scoped products](products.md) cover
   checking a value against a signature and handling functions as arguments.
-- [Inductive groups](inductives.md) explains why matching names and arities
+- [Conversion](conversion.md) explains how different terms can be equal.
+  [Projections](projections.md) and [function eta](eta.md) distinguish
+  release checks from the earlier models used in bounded proofs.
+- [Inductive groups](inductives.md) explains why checking names and arities
   isn't enough. Continue with [field-bearing structures](structures.md),
   [closed singletons](singletons.md), [empty types and enumerations](enumerations.md),
-  [indexed reflexivity](indexed.md) or [direct recursion](recursive.md).
-
-The semantic rules for [projections](projections.md) and [function eta](eta.md)
-are experiments compiled for tests and Kani, not release acceptance paths.
+  [indexed reflexivity](indexed.md) or [recursive fields](recursive.md).
 
 ## Check the evidence
 

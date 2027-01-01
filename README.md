@@ -43,7 +43,8 @@ The [CLI](src/main.rs) writes diagnostics to stderr. Check both the status
 and the prefix:
 
 - **0, accepted.** At least one theorem, definition or inductive group
-  checked, every record passed the applicable checks and stdin ended cleanly.
+  checked, every record passed the applicable checks and stdin ended cleanly
+  with no pending lets or projections.
 - **1, `invalid:`** A rule failed, for example because the proof has the
   wrong type. A bad second proof fails the whole stream.
 - **1, `malformed:`** The checker couldn't read a complete, well-formed
@@ -59,13 +60,17 @@ and watch the checker reject the result.
 ## What can I rely on?
 
 Leanfish checks a subset of export format 3.2.0 and a
-[smaller 3.1.0 profile](docs/export31.md). It handles proofs with universe
-parameters, dependent function types and some applications. In 3.2.0,
-declarations can use earlier checked signatures, and the checker understands
-selected inductives, including field-bearing structures and enumerations.
-Checking a family doesn't imply it can evaluate every use of its recursor.
-General unfolding, mutual inductives and projection expressions remain
-outside the release checker.
+[smaller 3.1.0 profile](docs/export31.md). In 3.2.0 it checks theorems and
+[safe definitions](docs/definitions.md) with universe parameters, dependent
+functions and local lets. A theorem must prove a proposition. A definition
+can also return data.
+
+Two types can agree without looking alike. The [conversion engine](docs/conversion.md)
+can unfold an earlier checked definition, compute with a validated recursor
+or select a field from a constructor. The [inductive checker](docs/inductives.md)
+handles structures, enumerations and some indexed, recursive and mutual
+families. Nested inductives and terms that exceed the checker's work limits
+can still cause a decline.
 
 The goal is to prove the Rust implementation sound: every accepted stream
 should have a derivation for each declaration under explicit assumptions.

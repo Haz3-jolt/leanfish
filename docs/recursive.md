@@ -1,15 +1,21 @@
 # Direct recursion in 3.2.0 exports
 
-After the [structural checks](inductives.md), `Inductive::check_semantics`
-routes recursive groups with multiple constructors to `check_recursive` in
-`src/export/recursive.rs`. Like the [structure validator](structures.md),
-it returns a `CheckedGroup` containing the family,
-constructors ordered by validated `cidx`, and recursor. `CheckedGroup::publish`
+The [shared validator](inductives.md) checks recursive fields, including
+supported occurrences under function binders, alongside other fields.
+It derives induction hypotheses in field order. `CheckedGroup::publish`
 preflights canonical names before extending the same signature map used by
 theorems and definitions. No provisional signature or rule body is published.
-`Recursor::Direct` makes inference decline elimination before taking arguments.
-The `Recursive.lean` family exports work independently; the full fixture with
-fold definitions still declines.
+The [shared converter](conversion.md) uses the validated rule for a constructor
+major, passing its fields but not repeating its parameters. The full
+`Recursive.lean` fixture, including `tallyFold` and `strandFold`, checks in
+the release binary (`recursive::direct_families_and_renamings`).
+
+For constructor parameters, production checks each domain is a type and
+compares it by conversion with the corresponding family domain under the
+preceding parameters. Generated recursor and rule annotations still require
+the exact schema. `bash scripts/check-conversion.sh` compares all three
+positions with pinned Lean using a let equivalent to `Type u`, and tests
+a mismatched universe.
 
 ## Check the release path
 
@@ -33,10 +39,12 @@ No `src/` code calls it. Success means the input fits the checked schema,
 not that a theorem was proved. It does not install constants, perform
 reduction, or supply a second declaration environment. The driver retains
 only a duplicate-name set and the latest checked family for its folds.
-It shares the direct field classifier, binder operations and direct eliminator derivation in
-`src/export/recursive/` with production, but not its decoder or fold templates.
+It uses the direct field classifier and eliminator templates under
+`src/export/recursive/`. The release checker instead uses the shared
+[formation](../src/export/inductive/formation.rs) and
+[schema](../src/export/inductive/schema.rs) checks.
 
-## Checked schema
+## Probe schema
 
 Both paths use consecutive tables and backward expression edges. The probe
 requires unique names and levels; production compares canonical names and
@@ -47,7 +55,7 @@ but ignored when comparing terms. No input metadata chooses a reduction.
   in that same universe. Infer their count from the telescope. Check each
   constructor's parameter prefix and require the exact family applied to
   those variables in order as its result. A field is a type parameter's
-  element or the fully applied family. **Probe only:** the latter may occur
+  element or the fully applied family. The latter may occur
   under up to four function binders whose domains are type parameters.
   Require at least one recursive field.
   Decline indexed, nested and mutual groups and higher-order folds.
@@ -99,14 +107,14 @@ minor types, rule annotations and RHSs must match exactly. General indexed
 typing, shared function-rule validation, checked constants
 and function-field registration are separate prerequisites. The probe keys
 witnesses by constructor name and field offset. Only groups with witnesses
-use `function_eliminator`; direct-only groups use the shared derivation.
-Production checks supported structures and direct recursion, but never
-uses this standalone occurrence result to register a family.
+use `function_eliminator`; direct-only groups use the direct derivation.
+Production never uses this standalone occurrence result to register a family.
 
 ## Implementation proof boundary
 
 `bash scripts/check-proof.sh` with Kani 0.69.0 checks the actual functions in
-`src/export/recursive/field.rs`. `only_uniform_direct_fields` compares `classify`
+`src/export/recursive/field.rs` used by the probe, not the shared validator.
+`only_uniform_direct_fields` compares `classify`
 to explicit zero-, one- and two-parameter forms over a symbolic five-node
 head table (out-of-range edges are `Other`), with up to eight prior fields.
 `recursive_calls_in_field_order` checks `fold_recursive` and `de_bruijn` for
@@ -146,8 +154,9 @@ bash scripts/check-recursive-occurrence.sh "$ARCHIVE"
 ```
 
 The archive is required. Omit the argument only if the archive is already
-at the script's default path. To compare additional locked release binaries,
-pass their paths after `"$ARCHIVE"`.
+at the script's default path. Additional binary arguments after `"$ARCHIVE"`
+are for historical controls expected to decline the three families, not
+additional builds of the current checker.
 
 The script regenerates `Branch.ndjson`, `Sprout.ndjson` and `Grove.ndjson`,
 checks the negative Lean source and runs the focused Rust tests and release
@@ -155,20 +164,17 @@ binaries.
 Lean rejects the negative declaration, so its stdin case is **synthetic**:
 replace `A → Branch A` with `Branch A → A` in the constructor only.
 
-On `eef75463ee4932f5950d07bb4b23786732f87c82` with the frozen `cb9adefe`
-archive, the script illustrates three different boundaries:
+With the frozen `cb9adefe` archive, the script illustrates three boundaries:
 
-- Lean accepts `Branch`, `Grove` and `Sprout`. The probe recognizes the
-  first two as prerequisites; the release checker declines at the field
-  type for those two and at inductive semantics for `Sprout`. Both the
-  probe and the release checker reject the negative mutation.
+- Lean and the release checker accept `Branch`, `Grove` and `Sprout`.
+  The probe recognizes the first two as prerequisites and declines `Sprout`.
+  Both the probe and the release checker reject the negative mutation.
 - The release checker accepts tutorial 044. On 116 and 117 it reports
   malformed recursor counts. Lean rejects these for occurrence errors;
   the Rust verdicts aren't evidence of detecting those errors.
-- Lean accepts 118–122. The release checker declines at the structure
-  elimination mode for 118 and 119, the constructor field type for 120
-  and 121, and inductive semantics for 122. These are not checks of the
-  complete files. The archive lacks `corner-cases/positivity-whnf`.
+- Lean accepts 118–122. The release checker accepts 120–122 but declines
+  118 and 119 at a nested recursive occurrence. Neither decline verifies
+  the file. The archive lacks `corner-cases/positivity-whnf`.
 
 Historical comparisons of direct recursion and the separate function-field
 probe are preserved at `eef75463ee4932f5950d07bb4b23786732f87c82:docs/recursive.md`.
