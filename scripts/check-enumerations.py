@@ -12,14 +12,13 @@ FIXTURES = Path("tests/fixtures")
 PIN = "4b0b4e960f459d46bcc702df65fcda065cba602f"
 OK = ""
 BAD_PARAMS = "malformed: inconsistent recursor parameters"
-BAD_TYPE = "invalid: incorrect enumeration motive or minor"
-BAD_BRANCH = "invalid: incorrect enumeration branch"
+BAD_TYPE = "invalid: inductive eliminator or rule"
 CASES = {
     "MissingBranch": ("Switch.rec", BAD_PARAMS),
     "SwappedTags": ("Switch.rec", BAD_TYPE),
     "WrongMotive": ("Switch.rec", BAD_TYPE),
     "LargeChoice": ("ChoiceProof.rec", BAD_TYPE),
-    "selectedOn": ("= Switch.off", BAD_BRANCH),
+    "selectedOn": ("= Switch.off", BAD_TYPE),
 }
 
 
@@ -129,7 +128,7 @@ def compare(binary):
         ):
             raise SystemExit(f"unexpected pinned recursor outcome: {result}")
         check(binary, "Switch.rec universe", records,
-              "invalid: incorrect enumeration recursor universe" if renamed else OK)
+              "invalid: recursor universe" if renamed else OK)
     for name in ["EmptySignature", "SwitchSignature", *CASES]:
         if name == "selectedOn":
             continue
