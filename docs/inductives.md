@@ -121,9 +121,9 @@ Other generated domains are compared after
 relocation, including the structure of sort levels and constant universe
 arguments, not their table IDs. For lets, only the body adds a local binder.
 A projection copy must retain the owner and field and relocate its receiver.
-Distinct projection IDs take the full comparison path, even in a shallow
+Distinct let or projection IDs take the full comparison path, even in a shallow
 prefix. Only successful reconstruction of all eliminators discharges the
-copied projection IDs. Matching is syntactic, not a
+matched target IDs. Matching is syntactic, not a
 complete decision procedure for conversion. The checker does not certify
 arbitrary equivalent exports or check Lean's consistency.
 
@@ -235,7 +235,9 @@ conditions for each of the three sort classes. `prefix_application` checks
 the shallow comparison on two separately encoded variable/constant
 applications with arbitrary indices and names and an optional spurious
 universe argument on the second constant, as well as two separately encoded
-`Sort 0` leaves and a sort/variable mismatch. The two-field [structure
+`Sort 0` leaves and a sort/variable mismatch. It also checks that a shared
+let matches but distinct copies require traversal both as domains and as
+application arguments. The two-field [structure
 harnesses](structures.md) exercise production telescope splitting, scoped
 lookup, field universe admission, slot relocation, minor selection and
 rule application on bounded inputs. These proofs

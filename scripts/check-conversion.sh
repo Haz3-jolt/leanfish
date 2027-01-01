@@ -7,7 +7,6 @@ out=$(mktemp -d target/conversion.XXXXXXXX)
 trap 'rm -rf "$out"' EXIT
 export LEAN_PATH=$out
 lean -R tests/fixtures -o "$out/Conversion.olean" tests/fixtures/Conversion.lean
-lean -R tests/fixtures -o "$out/Eta.olean" tests/fixtures/Eta.lean
 lean -R tests/fixtures -o "$out/Recursive.olean" tests/fixtures/Recursive.lean
 
 compare() {
@@ -45,6 +44,14 @@ compare wrongCtorLevel 1 'application type mismatch'
 compare recLet 1 'Invalid recursor Strand.rec'
 compare ruleLet 1 'Invalid recursor Strand.rec'
 
+LEANFISH_TEST_BIN="$binary" LEANFISH_TEST_LEANCHECKER=leanchecker-paranoid \
+    cargo test --locked --test cli inductives::let_ -- --nocapture --test-threads=1 \
+    2>&1 | tee "$out/lets.log"
+[[ $(grep -c 'Lean default kernel accepts the solution' "$out/lets.log") == 4 ]]
+[[ $(grep -Fc 'Invalid recursor NBox.rec' "$out/lets.log") == 4 ]]
+
+bash scripts/check-eta.sh "$binary" --generated-only
+
 for name in composed repack proofs dataControl recursiveReduction neutralK neutralEta; do
     leanexport Conversion -- "$name" > "$out/$name.ndjson"
     compare "$name" 0
@@ -57,17 +64,12 @@ for name in neutralFields partialRec partialCtor; do
 done
 sed 's/"idx":1/"idx":0/' "$out/neutralFields.ndjson" > "$out/otherField.ndjson"
 compare otherField 1
-for name in etaPlain etaDependent etaOuter; do
-    leanexport Eta -- "$name" > "$out/$name.ndjson"
-    compare "$name" 0
-done
 sed 's/"arg":12,"fn":44/"arg":4,"fn":44/' "$out/composed.ndjson" > "$out/wrongField.ndjson"
 sed 's/"name":11,"us":\[4\]/"name":11,"us":[0]/' "$out/composed.ndjson" > "$out/wrongLevel.ndjson"
 sed 's/"arg":7,"fn":2/"arg":3,"fn":2/' "$out/dataControl.ndjson" > "$out/notProofs.ndjson"
-sed 's/"arg":5,"fn":9/"arg":6,"fn":9/' "$out/etaOuter.ndjson" > "$out/capture.ndjson"
 sed 's/"arg":2,"fn":45/"arg":1,"fn":45/; s/"arg":26,"fn":58/"arg":25,"fn":58/' "$out/neutralK.ndjson" > "$out/distinctEndpoints.ndjson"
 sed 's/"hasEta":true/"hasEta":false/' "$out/neutralEta.ndjson" > "$out/noEta.ndjson"
 sed 's/"arg":7,"fn":18/"arg":15,"fn":18/' "$out/neutralEta.ndjson" > "$out/wrongMinor.ndjson"
-for name in wrongField wrongLevel notProofs capture distinctEndpoints noEta wrongMinor; do
+for name in wrongField wrongLevel notProofs distinctEndpoints noEta wrongMinor; do
     compare "$name" 1
 done

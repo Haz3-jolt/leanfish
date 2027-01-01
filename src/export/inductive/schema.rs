@@ -16,7 +16,7 @@ pub(super) struct Terms<'a> {
     pub arena: &'a Arena,
     remaining: Cell<usize>,
     flat_visits: RefCell<BTreeMap<u32, u64>>,
-    copied_projections: RefCell<Vec<ExprId>>,
+    pending_copies: RefCell<Vec<ExprId>>,
 }
 
 struct Prefix<'a> {
@@ -37,7 +37,7 @@ impl<'a> Prefix<'a> {
             left == right
                 || match arena.get(left) {
                     Expr::Const { levels, .. } if !levels.is_empty() => false,
-                    Expr::Proj { .. } => false,
+                    Expr::Let { .. } | Expr::Proj { .. } => false,
                     node => node == arena.get(right),
                 }
         };
@@ -127,7 +127,7 @@ impl<'a> Terms<'a> {
             arena,
             remaining: Cell::new(2_000_000),
             flat_visits: RefCell::default(),
-            copied_projections: RefCell::default(),
+            pending_copies: RefCell::default(),
         }
     }
 
@@ -283,11 +283,14 @@ impl<'a> Terms<'a> {
                         value: term,
                         body: rest,
                     },
-                ) => stack.extend([
-                    (*ty, *other, locals),
-                    (*value, *term, locals),
-                    (*body, *rest, locals + 1),
-                ]),
+                ) => {
+                    self.pending_copies.borrow_mut().push(target);
+                    stack.extend([
+                        (*ty, *other, locals),
+                        (*value, *term, locals),
+                        (*body, *rest, locals + 1),
+                    ]);
+                }
                 (
                     Expr::Proj {
                         owner,
@@ -300,7 +303,7 @@ impl<'a> Terms<'a> {
                         receiver: other,
                     },
                 ) if owner == family && index == field => {
-                    self.copied_projections.borrow_mut().push(target);
+                    self.pending_copies.borrow_mut().push(target);
                     stack.push((*receiver, *other, locals));
                 }
                 (Expr::Sort(level), Expr::Sort(other)) => self.same_level(*level, *other)?,
@@ -532,8 +535,8 @@ impl<'a> Terms<'a> {
             }
             self.motive(group, owner, tail, result, slot, true)?;
         }
-        for projection in self.copied_projections.into_inner() {
-            self.arena.checked(projection);
+        for target in self.pending_copies.into_inner() {
+            self.arena.checked(target);
         }
         Ok(())
     }

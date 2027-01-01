@@ -108,9 +108,13 @@ Lean `4b0b4e960f459d46bcc702df65fcda065cba602f` (4.38.0-rc1), with its
 `bin` directory on `PATH`. `check-conversion.sh` exports each source case
 independently and uses `jq` to mutate the recursive group. The composed
 case combines let, polymorphic delta, recursor
-computation and projection. The script requires matching exits on fifteen valid
-and fourteen invalid inputs, including matching diagnostic categories. The
-direct-recursion controls distinguish convertible constructor domains from
+computation and projection. The script requires matching exits on nineteen valid
+and eighteen invalid inputs, including matching diagnostic categories. It runs
+`check-eta.sh` with `--generated-only` for the four archive-independent cases.
+`let_parameter_copies` and `let_field_relocation` compare shared, fresh and
+relocated let domains with pinned Lean, including mismatched bodies and a
+captured value. An additional unreachable let must still block release acceptance.
+The direct-recursion controls distinguish convertible constructor domains from
 exact generated recursor and rule annotations. Neutral majors and partial
 constructors and recursors have disabled-eta controls.
 The pair and singleton tests also change the selected field or minor. The
