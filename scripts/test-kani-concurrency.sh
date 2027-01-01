@@ -63,4 +63,5 @@ for pid in "${pids[@]:2}"; do
                    indexed::schema::proof::indexed_{constructor,elimination,computation} export::recursive::direct_call_operand; do
         grep -Fq -- "--harness $harness --exact" "target/harnesses-$pid"
     done
+    grep -Fxq -- '-k 10s 120s cargo kani --lib --target-dir target/proof --harness kernel::definition::complete_signature --exact --output-format terse' "target/harnesses-$pid"
 done
