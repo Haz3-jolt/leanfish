@@ -21,6 +21,11 @@ pub(crate) fn model_expr_id(index: u32) -> ExprId {
     ExprId(index)
 }
 
+#[cfg(kani)]
+pub(crate) fn model_index(id: ExprId) -> usize {
+    id.0 as usize
+}
+
 #[cfg_attr(test, derive(Clone))]
 #[derive(Debug, Eq, PartialEq)]
 pub enum Expr {
@@ -72,6 +77,19 @@ pub struct Signature {
     pub recursor: Option<Recursor>,
 }
 
+impl Signature {
+    pub fn identity_domain(&self, arena: &Arena) -> Option<LevelId> {
+        if let Expr::Lam { domain, body } = *arena.get(self.body?)
+            && let Expr::Sort(level) = *arena.get(domain)
+            && arena.get(body) == &Expr::BVar(0)
+        {
+            Some(level)
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Debug, Eq, PartialEq)]
 pub struct InductiveInfo {
     pub family: NameId,
@@ -111,6 +129,7 @@ pub(crate) fn projection_field(
 #[derive(Debug, Eq, PartialEq)]
 pub enum Recursor {
     Structure(StructureRecursor),
+    GeneralStructure,
     Direct,
     Indexed(crate::indexed::Eliminator),
     Enumeration(EnumerationRecursor),

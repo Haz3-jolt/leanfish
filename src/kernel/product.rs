@@ -257,10 +257,7 @@ impl<'a> Checker<'a> {
     fn whnf(&mut self, term: Id, fuel: usize) -> Checked<Id> {
         if let Node::App(function, argument) = self.nodes[term]
             && let Node::Const(name, _) = self.nodes[function]
-            && let Some(value) = self.lookup(name)?.body
-            && let Expr::Lam { domain, body } = *self.arena.get(value)
-            && matches!(self.arena.get(domain), Expr::Sort(_))
-            && self.arena.get(body) == &Expr::BVar(0)
+            && self.lookup(name)?.identity_domain(self.arena).is_some()
         {
             let fuel = self.step(fuel)?;
             return self.whnf(argument, fuel);

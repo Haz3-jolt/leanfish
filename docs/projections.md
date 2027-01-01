@@ -6,15 +6,16 @@ expression. Bad payloads are malformed. The retained LEAN-57 pending set
 keeps a projection unsupported at EOF until a successful typing walk uses
 it. This is not a cache of receiver types: every use is checked again.
 
-After the one-field data schema verifies the family, constructor and rule,
-record its constructor and verified arities on the family. The projection
+After the [structure schema](structures.md) verifies the family, constructor
+and rule, record the constructor and the parameter and field counts from
+the verified telescope on the family. The projection
 flag alone never provides a descriptor. `kernel/product/projection.rs`
 infers the receiver (including **all** constructor arguments), exposes the
 family application, checks the common `projection_field` predicate and
 instantiates the checked constructor with the receiver's normalized levels.
 Substitute each actual parameter, then projections of earlier fields, into
-the telescope. Select the next domain. The standalone schema publishes only
-one-field descriptors; multi-field coverage needs general group validation.
+the telescope. Select the next domain. Multiple fields are supported, but
+formation still excludes dependencies on earlier fields.
 This path infers a type; it does not execute a projection reduction.
 
 **AC-1.** Check the instantiated receiver, select an existing field, substitute
@@ -91,9 +92,10 @@ three separate mutations of `reduceRight`: field 2, a `CargoPair` receiver,
 and a forged `CargoPair` owner on a `RenamedPair`. The script also checks the
 three kernel errors in `BadProjections.lean` (including a `Nat` receiver).
 `Packed.value` is valid in Lean but its earlier-field dependency remains outside
-the fragment. No Lean result is used for authorization. The locked release
-reads the original export on stdin and declines before the projections; the
-separate CLI tests exercise `proj` directly after a supported prefix.
+the fragment. No Lean result is used for authorization. A prefix ending at
+the first `proj` declines as unchecked. The locked release accepts both
+complete accessors but declines the reduction equations at conversion.
+The CLI regression checks both fields of the frozen `Prod` export.
 
 ## Paired replay
 
@@ -117,5 +119,5 @@ decline at `structure shape` on line 64, before the first projection on
 line 70. Both have two parameters and two fields; the checked fragment
 requires one of each. That earlier CLI declined even a `proj` after `NBox`.
 The shared checker now tests successful and forged uses via `cargo test
---locked --test cli projections::`. The two-field fixture remains unsupported
-without the general structure validator.
+--locked --test cli projections::`, including a swapped and an out-of-range
+second field.

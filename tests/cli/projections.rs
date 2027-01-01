@@ -59,8 +59,10 @@ fn projection_checks_the_constructor_argument() {
         );
         verdict(&input, expected);
         if expected.is_empty() {
+            let disabled = input.replace("\"hasProjections\":true", "\"hasProjections\":false");
+            verdict(&disabled, "invalid");
             verdict(
-                &input.replace("\"hasProjections\":true", "\"hasProjections\":false"),
+                &disabled.replace("\"hasEta\":true", "\"hasEta\":false"),
                 "unsupported",
             );
             verdict(
@@ -90,10 +92,14 @@ fn projection_payload_is_exact() {
 #[test]
 fn projection_requires_verified_declarations() {
     let export = include_str!("../fixtures/prod-snd.ndjson");
-    assert_eq!(
-        verdict(export, "unsupported"),
-        "unsupported: structure shape\n"
-    );
+    let prefix: String = export
+        .split_inclusive('\n')
+        .take_while(|line| !line.contains("\"proj\":"))
+        .collect();
+    verdict(&prefix, "");
+    verdict(export, "");
+    verdict(&export.replace(r#""idx":1"#, r#""idx":0"#), "invalid");
+    verdict(&export.replace(r#""idx":1"#, r#""idx":2"#), "invalid");
     for index in [0, 1, u32::MAX] {
         let input =
             format!(r#"{IDENTITY}{{"ie":7,"proj":{{"typeName":1,"idx":{index},"struct":6}}}}"#);

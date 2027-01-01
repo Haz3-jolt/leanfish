@@ -16,9 +16,10 @@ and dependent applications, including applications in types. The shared
 Theorem conclusions must be propositions. [Standalone definitions](docs/definitions.md)
 can also have non-propositional types, for example `def propAtType : Type := Prop`.
 In 3.2.0 both inference paths can reference earlier checked theorems and safe definitions
-at exactly their declared universe arity. It also checks [one-field structures](docs/structures.md),
+at exactly their declared universe arity. It also checks [field-bearing structures](docs/structures.md),
 [empty types and enumerations](docs/enumerations.md) and
-[indexed reflexivity families](docs/indexed.md), with restricted recursor use.
+[indexed reflexivity families](docs/indexed.md). Recursor use is restricted
+to the unary structure, enumeration and reflexivity fragments.
 For [closed zero-field singletons](docs/singletons.md) and a bounded fragment
 of [directly recursive families](docs/recursive.md),
 it checks recursor signatures and computation rules without executing them.

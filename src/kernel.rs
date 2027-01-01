@@ -465,6 +465,9 @@ fn infer<const DEFINITION: bool>(
                             [next()?, next()?, next()?, next()?],
                         )?]
                     }
+                    Some(Recursor::GeneralStructure) => {
+                        return Err(Unsupported("general structure elimination"));
+                    }
                     Some(Recursor::Enumeration(recursor)) => {
                         if levels.len() != decl.params.len() {
                             return Err(Invalid("universe arity mismatch"));
@@ -584,6 +587,10 @@ mod tests {
                 &mut Simple::new(&declarations, true),
             )
         };
+        assert_eq!(
+            check(Recursor::GeneralStructure),
+            Err(Unsupported("general structure elimination"))
+        );
         let structure = Recursor::Structure(StructureRecursor {
             family,
             constructor: NameId(3),
