@@ -39,12 +39,13 @@ shape before enforcing the ordinary recursor correspondence.
 
 1. Check each family type with `kernel::product::Checker` against prior
    declarations only. Require a common parameter telescope and result sort.
-   Each family has its own index telescope. `Terms::telescope` charges the
-   linear binder walk once per family to the inductive work limit, retaining
-   both parameters and indices from the first walk. `Checker::push_telescope`
+   Each family has its own index telescope. `Terms::telescope` retains
+   both parameters and indices from the first family walk. `Checker::push_telescope`
    checks the domains in order, then `ensure_sort` checks the result in that
    context. Formation needs these type judgments, not the universe of the
-   entire product. Inference of a product expression still computes it.
+   entire product. For a bare `Sort u` domain, validate and intern `u`
+   without computing its successor. Product inference, field inference and
+   checking a sort argument against an identity domain still need the successor.
    A temporary table contains only these family signatures, not constructors,
    recursors or bodies.
 2. Split each constructor at the uniform prefix. Before exposing the family
@@ -104,11 +105,16 @@ shape before enforcing the ordinary recursor correspondence.
 
 Nested auxiliaries (including the isolated LEAN-41/44 work), noncanonical
 telescopes requiring conversion, and excess work are not generalized here.
-The schema traversal budget is two million steps per group, in addition to
-the [product](products.md) and level limits. Every rule checks its own
-lambda telescope and body. Each charged binder visit can compare a prefix
-application and its two immediate nodes at the same position in constant
-time. This includes fresh variable and universe-free constant records;
+The schema expansion budget is two million steps per group, in addition to
+the [product](products.md) and level limits. A sparse bitmap lets the flat
+telescope and application-spine walks read each input expression once per
+group without charging expansion. Every repeated visit costs a step, even
+for shared tails. The bitmap never supplies a verdict: every walk checks
+its own positions and every rule checks its own lambda telescope and body.
+Occurrence scans and structural copies still charge every visit.
+A prefix comparison can match a shallow node or an application and its
+two immediate nodes at the same position in constant time. This includes
+fresh sort records with the same level ID, variables and universe-free constants;
 distinct constants with universe arguments require the budgeted traversal.
 Each recursor caches successful fallback comparisons by prefix position
 and expression ID. Reuse never crosses positions or recursors.
@@ -148,11 +154,16 @@ repeats those checks with 128 universe arguments, varying unused slots at
 every binder. `WideAnnotated31250` extends that combination to 31,250
 binders on the release and rollback paths. `Maximum96` checks five shared
 domains and a result at `Type` over the maximum of 96 parameters, then
-forges the computation rule. `Distinct100000` and `DistinctAnnotated100000`
+forges the computation rule. `DistinctMaximum96` checks 800 domains with
+increasing constant lower bounds on that maximum, a forged rule and a
+changed final constructor domain. `Distinct100000` and `DistinctAnnotated100000`
 extend the increasing sorts to 100,000 binders on the release path, with
 and without the checked identity.
-Release-only cases extend the telescope to 50,000, 100,000 and
-225,000 parameters with shared sort records. `Fresh50000` encodes family
+Release-only cases extend the telescope to 50,000, 100,000, 225,000 and
+250,000 parameters with shared sort records. `Separate4096` (pinned) and
+`WideSeparate225000` (release only) use independent sort records for the
+recursor and rule prefixes, then change each final prefix domain separately
+and also test a forged rule body. `Fresh50000` encodes family
 and constructor sorts independently and also changes the last constructor
 domain in a separate negative control.
 `Repeated` shares level IDs; `FreshLevels` encodes `max(0, 0)` separately
@@ -162,9 +173,10 @@ also tests an unbound or missing unused argument. `large_structure_rollback`
 checks that none of these forgeries or the mistyped dependent index in
 `DepIndex` publishes a group or alters prior declarations.
 
-The local pinned Lean checks at the two largest boundaries are inconclusive:
+The earlier local pinned Lean checks at two extreme boundaries are inconclusive:
 `leanchecker` was killed on the valid 31,250×128 case and exceeded 90 seconds
-on both 225,000-parameter inputs. To replay separately on a larger VM, run
+on both shared 225,000-parameter inputs. No Lean verdict is claimed for the
+additional extreme inputs. To replay separately on a larger VM, run
 the following from the repository root. Expect exit 0 for each valid input
 and exit 1 with `Invalid recursor` for each forgery. A timeout or signal
 does not count as a verdict.
@@ -198,7 +210,8 @@ singletons, `formation::singleton_elimination` also checks the joint flag
 conditions for each of the three sort classes. `prefix_application` checks
 the shallow comparison on two separately encoded variable/constant
 applications with arbitrary indices and names and an optional spurious
-universe argument on the second constant. The two-field [structure
+universe argument on the second constant, as well as two separately encoded
+`Sort 0` leaves and a sort/variable mismatch. The two-field [structure
 harnesses](structures.md) exercise production telescope splitting, scoped
 lookup, field universe admission, slot relocation, minor selection and
 rule application on bounded inputs. These proofs

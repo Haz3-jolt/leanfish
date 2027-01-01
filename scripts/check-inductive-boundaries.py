@@ -26,7 +26,7 @@ def check(path, valid=True, lean_error=b"Invalid recursor", rust_error=b"inducti
 
 
 def large_structure(name, parameters, fields, fresh=False, distinct=False, annotated=False,
-                    unused=0, maximum=0, verify=check):
+                    unused=0, maximum=0, separate_prefixes=False, verify=check):
     records = list(map(json.loads, (directory / "NBox.ndjson").read_text().splitlines()))
     group = records.pop()["inductive"]
     records[1]["str"]["str"] = name
@@ -69,7 +69,15 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
         constructor_head = add(const=dict(name=constructor["name"], us=levels))
     variables = [add(bvar=index) for index in range(parameters + fields + 2)]
     rec_params = [add(sort=1) if fresh else type_sort for _ in range(parameters)]
-    if parameters and (distinct or annotated):
+    if maximum and distinct:
+        bound = 1
+        for index in range(1, parameters):
+            level = root + 2 * index
+            records.append(dict(il=level, succ=bound))
+            bound = level
+            records.append(dict(il=level + 1, max=[bound, root + 1]))
+            rec_params[index] = add(sort=level + 1)
+    elif parameters and (distinct or annotated):
         records.append(dict(il=3, succ=1))
         if distinct and unused <= 1:
             for index in range(1, parameters):
@@ -106,7 +114,7 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
         ctor_params = [add(sort=1) for _ in params] if fresh else params
         if parameters and distinct:
             ctor_params = params.copy()
-            ctor_params[-1] = add(sort=parameters + 1)
+            ctor_params[-1] = add(sort=expressions[params[-1]]["sort"])
     if not parameters:
         levels = list(range(11, 139))
         for index in [10, *levels]:
@@ -137,12 +145,17 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
     motive = bind([apply(family_head, parameters)], motive_sort)
     constructed = apply(apply(constructor_head, parameters, fields + 1), fields)
     minor = bind(domains(1), add(app=dict(fn=variables[fields], arg=constructed)))
+    if separate_prefixes:
+        rec_params = [add(sort=1)] * parameters
+        rule_params = [add(sort=1)] * parameters
+    else:
+        rule_params = rec_params
     prefix = rec_params + [motive, minor]
     major = apply(family_head, parameters, 2)
     recursor.update(numParams=parameters, type=bind(prefix + [major], apply(variables[2], 1)))
     rule = recursor["rules"][0]
     body = apply(variables[fields], fields)
-    rule.update(nfields=fields, rhs=bind(prefix + domains(2), body, "lam"))
+    rule.update(nfields=fields, rhs=bind(rule_params + [motive, minor] + domains(2), body, "lam"))
 
     def write(case):
         path = directory / f"{name}-{case}.ndjson"
@@ -156,6 +169,15 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
     expressions[body]["app"]["arg"] = variables[1]
     verify(write("forged"), False)
     expressions[body]["app"]["arg"] = variables[0]
+    if separate_prefixes:
+        for label, head, kind in [("rec", recursor["type"], "forallE"), ("rule", rule["rhs"], "lam")]:
+            for _ in range(parameters - 1):
+                head = expressions[head][kind]["body"]
+            binder = expressions[head][kind]
+            original = binder["type"]
+            binder["type"] = motive_sort
+            verify(write(f"{label}-domain"), False)
+            binder["type"] = original
     if annotated:
         last = expressions[ctor_params[-1]]["app"]
         if distinct and not unused:
@@ -175,7 +197,7 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
             verify(write("arity"), False, b"incorrect number of universe levels", b"universe arity mismatch")
     elif parameters and (fresh or distinct):
         expressions[ctor_params[-1]]["sort"] = 0
-        verify(write("domain"), False, rust_error=b"product type mismatch")
+        verify(write("domain"), False, b"application type mismatch", b"product type mismatch")
     if not parameters:
         arguments = expressions[aliases[-1]]["const"]["us"]
         arguments[-1] = 1
@@ -191,6 +213,8 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
 
 large_structure("WideAnnotated31250", 31250, 1, annotated=True, distinct=True, unused=127, verify=check_release)
 large_structure("Wide225000", 225000, 1, verify=check_release)
+large_structure("WideSeparate225000", 225000, 1, separate_prefixes=True, verify=check_release)
+large_structure("Wide250000", 250000, 1, verify=check_release)
 if sys.argv[3:] == ["--extreme"]:
     sys.exit(0)
 
@@ -200,6 +224,8 @@ large_structure("FreshAnnotated25000", 25000, 1, annotated=True, fresh=True, ver
 large_structure("UnusedAnnotated14286", 14286, 1, annotated=True, distinct=True, unused=1)
 large_structure("WideAnnotated4096", 4096, 1, annotated=True, distinct=True, unused=127)
 large_structure("Maximum96", 5, 1, maximum=96)
+large_structure("DistinctMaximum96", 800, 1, maximum=96, distinct=True)
+large_structure("Separate4096", 4096, 1, separate_prefixes=True)
 large_structure("DistinctAnnotated14286", 14286, 1, annotated=True, distinct=True)
 large_structure("DistinctAnnotated100000", 100000, 1, annotated=True, distinct=True, verify=check_release)
 large_structure("Distinct100000", 100000, 1, distinct=True, verify=check_release)

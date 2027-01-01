@@ -3,17 +3,19 @@ use super::super::{Arena, Expr, ExprId, Level, LevelId, NameId};
 use super::formation::{Branch, Check, Family, Group, Occurrence};
 use crate::CheckError::{self, Invalid, Unsupported};
 use crate::Declarations;
-use std::cell::Cell;
-use std::collections::HashSet;
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, HashSet};
 
 #[cfg(kani)]
 mod proofs;
 
 const MISMATCH: CheckError = Invalid("inductive eliminator or rule");
+const WORK_LIMIT: CheckError = Unsupported("inductive work limit");
 
 pub(super) struct Terms<'a> {
     pub arena: &'a Arena,
     remaining: Cell<usize>,
+    flat_visits: RefCell<BTreeMap<u32, u64>>,
 }
 
 struct Prefix<'a> {
@@ -29,7 +31,7 @@ impl<'a> Prefix<'a> {
         }
     }
 
-    fn same_application(arena: &Arena, expected: ExprId, actual: ExprId) -> bool {
+    fn same_domain(arena: &Arena, expected: ExprId, actual: ExprId) -> bool {
         let same_node = |left, right| {
             left == right
                 || match arena.get(left) {
@@ -37,11 +39,12 @@ impl<'a> Prefix<'a> {
                     node => node == arena.get(right),
                 }
         };
-        matches!(
-            (arena.get(expected), arena.get(actual)),
-            (Expr::App { function, argument }, Expr::App { function: head, argument: arg })
-                if same_node(*function, *head) && same_node(*argument, *arg)
-        )
+        same_node(expected, actual)
+            || matches!(
+                (arena.get(expected), arena.get(actual)),
+                (Expr::App { function, argument }, Expr::App { function: head, argument: arg })
+                    if same_node(*function, *head) && same_node(*argument, *arg)
+            )
     }
 
     fn check(&mut self, terms: &Terms, actual: &[ExprId]) -> Check<()> {
@@ -53,10 +56,7 @@ impl<'a> Prefix<'a> {
         for (depth, &other) in actual.iter().enumerate() {
             let expected = self.domains[depth];
             let key = (depth, other.index());
-            if other != expected
-                && !Self::same_application(terms.arena, expected, other)
-                && !self.copies.contains(&key)
-            {
+            if !Self::same_domain(terms.arena, expected, other) && !self.copies.contains(&key) {
                 terms.copy(expected, other, &slots, depth)?;
                 self.copies.insert(key);
             }
@@ -124,16 +124,24 @@ impl<'a> Terms<'a> {
         Self {
             arena,
             remaining: Cell::new(2_000_000),
+            flat_visits: RefCell::default(),
         }
     }
 
     fn step(&self) -> Check<()> {
-        self.remaining.set(
-            self.remaining
-                .get()
-                .checked_sub(1)
-                .ok_or(Unsupported("inductive work limit"))?,
-        );
+        self.remaining
+            .set(self.remaining.get().checked_sub(1).ok_or(WORK_LIMIT)?);
+        Ok(())
+    }
+
+    fn flat_step(&self, id: ExprId) -> Check<()> {
+        let mut visits = self.flat_visits.borrow_mut();
+        let word = visits.entry(id.index() / u64::BITS).or_default();
+        let bit = 1 << (id.index() % u64::BITS);
+        if *word & bit != 0 {
+            self.step()?;
+        }
+        *word |= bit;
         Ok(())
     }
 
@@ -155,7 +163,7 @@ impl<'a> Terms<'a> {
 
     pub fn telescope(&self, head: ExprId, lambda: bool) -> Check<(Vec<ExprId>, ExprId)> {
         telescope(head, lambda, |id| {
-            self.step()?;
+            self.flat_step(id)?;
             Ok(self.arena.get(id))
         })
     }
@@ -163,7 +171,7 @@ impl<'a> Terms<'a> {
     pub fn spine(&self, mut head: ExprId) -> Check<(ExprId, Vec<ExprId>)> {
         let mut args = Vec::new();
         while let Expr::App { function, argument } = *self.arena.get(head) {
-            self.step()?;
+            self.flat_step(head)?;
             args.push(argument);
             head = function;
         }
@@ -491,6 +499,54 @@ impl<'a> Terms<'a> {
 
 fn first_minor(parameters: usize, motives: usize) -> usize {
     parameters + motives
+}
+
+#[test]
+fn flat_walks_charge_shared_tails() {
+    let mut arena = Arena::default();
+    let domain = arena.push(0, Expr::Sort(LevelId::ZERO)).unwrap();
+    let mut function = domain;
+    for index in 1..=64 {
+        function = arena
+            .push(
+                index,
+                Expr::App {
+                    function,
+                    argument: domain,
+                },
+            )
+            .unwrap();
+    }
+    let body = domain;
+    let product = arena.push(65, Expr::Pi { domain, body }).unwrap();
+    let terms = Terms::new(&arena);
+    terms.remaining.set(0);
+    assert_eq!(terms.spine(function), Ok((domain, vec![domain; 64])));
+    assert_eq!(terms.telescope(product, false), Ok((vec![domain], domain)));
+    terms.remaining.set(63);
+    assert_eq!(terms.spine(function), Err(WORK_LIMIT));
+    terms.remaining.set(1);
+    assert_eq!(terms.telescope(product, false), Err(WORK_LIMIT));
+}
+
+#[test]
+fn prefix_sorts_compare_levels_when_ids_differ() {
+    let mut arena = Arena::default();
+    let one = arena.levels.push(1, Level::Succ(LevelId::ZERO)).unwrap();
+    let other = arena.levels.push(2, Level::Succ(LevelId::ZERO)).unwrap();
+    let expected = arena.push(0, Expr::Sort(one)).unwrap();
+    let fresh = arena.push(1, Expr::Sort(one)).unwrap();
+    let equivalent = arena.push(2, Expr::Sort(other)).unwrap();
+    let prop = arena.push(3, Expr::Sort(LevelId::ZERO)).unwrap();
+    let terms = Terms::new(&arena);
+    let domains = [expected];
+    let mut prefix = Prefix::new(&domains);
+    terms.remaining.set(0);
+    prefix.check(&terms, &[fresh]).unwrap();
+    assert_eq!(prefix.check(&terms, &[equivalent]), Err(WORK_LIMIT));
+    terms.remaining.set(5);
+    prefix.check(&terms, &[equivalent]).unwrap();
+    assert_eq!(prefix.check(&terms, &[prop]), Err(MISMATCH));
 }
 
 impl Group {

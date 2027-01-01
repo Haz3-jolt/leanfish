@@ -28,6 +28,7 @@ enum DomainPart {
 #[derive(Default)]
 struct ClosedDomains {
     last: Option<(ExprId, (Id, usize))>,
+    last_sort: Option<(LevelId, Id)>,
     sorts: HashMap<usize, (Id, usize)>,
     judgments: HashMap<(DomainPart, Option<DomainPart>), (Id, usize)>,
     identities: HashMap<NameId, Vec<usize>>,
@@ -502,6 +503,22 @@ impl<'a> Checker<'a> {
         Ok(judgment)
     }
 
+    fn telescope_domain(&mut self, expr: ExprId, closed: &mut ClosedDomains) -> Checked<Id> {
+        let Expr::Sort(level) = *self.arena.get(expr) else {
+            return Ok(self.domain(expr, DEPTH, closed)?.0);
+        };
+        if let Some((previous, term)) = closed.last_sort {
+            if previous == level {
+                return Ok(term);
+            }
+        } else {
+            self.store.step(DEPTH)?;
+        }
+        let term = self.store.intern(Node::Sort(self.scope.sort(level)?));
+        closed.last_sort = Some((level, term));
+        Ok(term)
+    }
+
     pub(crate) fn push_telescope(
         &mut self,
         domains: &[ExprId],
@@ -512,11 +529,11 @@ impl<'a> Checker<'a> {
         }
         let mut closed = ClosedDomains::default();
         for (slot, &actual) in domains.iter().enumerate() {
-            let (term, _) = self.domain(actual, DEPTH, &mut closed)?;
+            let term = self.telescope_domain(actual, &mut closed)?;
             if let Some(&expected) = parameters.get(slot)
                 && expected != actual
             {
-                let (other, _) = self.domain(expected, DEPTH, &mut closed)?;
+                let other = self.telescope_domain(expected, &mut closed)?;
                 if other != term {
                     return Err(match self.store.mismatch(term, other) {
                         CONVERSION => Unsupported("parameter requires conversion"),

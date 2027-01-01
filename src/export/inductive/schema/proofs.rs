@@ -2,7 +2,7 @@ use super::*;
 use crate::term::model_expr_id as id;
 
 #[kani::proof]
-#[kani::unwind(7)]
+#[kani::unwind(9)]
 fn prefix_application() {
     let indices: [usize; 2] = kani::any();
     let names: [u32; 2] = kani::any();
@@ -27,8 +27,12 @@ fn prefix_application() {
         Expr::BVar(indices[1]),
         constant(names[1], levels),
         application(3, 4),
+        Expr::Sort(LevelId::ZERO),
+        Expr::Sort(LevelId::ZERO),
     ]);
-    let matched = Prefix::same_application(&arena, id(2), id(5));
+    assert!(Prefix::same_domain(&arena, id(6), id(7)));
+    assert!(!Prefix::same_domain(&arena, id(6), id(0)));
+    let matched = Prefix::same_domain(&arena, id(2), id(5));
     assert_eq!(
         matched,
         indices[0] == indices[1] && names[0] == names[1] && !extra_level

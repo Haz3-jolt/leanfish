@@ -42,7 +42,11 @@ fn large_structure_rollback() {
         ("WideAnnotated4096", 4),
         ("WideAnnotated31250", 4),
         ("Maximum96", 3),
+        ("DistinctMaximum96", 3),
         ("Wide225000", 3),
+        ("Wide250000", 3),
+        ("Separate4096", 3),
+        ("WideSeparate225000", 3),
         ("DistinctAnnotated14286", 4),
         ("DistinctAnnotated100000", 4),
         ("Distinct100000", 3),
@@ -58,7 +62,14 @@ fn large_structure_rollback() {
             &format!("{family}-forged.ndjson"),
             "inductive eliminator or rule",
         );
-        if !matches!(family, "Maximum96" | "Wide225000") {
+        if matches!(family, "Separate4096" | "WideSeparate225000") {
+            for prefix in ["rec", "rule"] {
+                rollback(
+                    &format!("{family}-{prefix}-domain.ndjson"),
+                    "inductive eliminator or rule",
+                );
+            }
+        } else if !matches!(family, "Maximum96" | "Wide225000" | "Wide250000") {
             rollback(&format!("{family}-domain.ndjson"), "product type mismatch");
         }
     }
