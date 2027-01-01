@@ -51,11 +51,15 @@ judgment never triggers a second chance. No external verdict enters this path.
   K additionally requires a checked fieldless constructor, a proposition and
   equality of the constructor result with the major's type. This last check
   rules out collapsing a proof between distinct data endpoints.
+  For a [closed singleton](singletons.md), checked eta and projection flags
+  also permit replacing a neutral major with the sole fieldless constructor
+  at the same type. This is not proof irrelevance for data. Without a checked
+  computation rule, the recursor does not reduce.
 * Projection typing checks the receiver, owner, structure eligibility, arity
   and index. Instantiate the constructor telescope with the parameters and
   preceding projections. Reduction requires the actual constructor with its
   full field count; a neutral receiver stays stuck. The release adapter on
-  this base admits only the existing one-field schema. The two-field test
+  this base admits projections only for the one-field schema. The two-field test
   supplies metadata for a decoded constructor: it tests the consumer, **not**
   group validation. General structure publication belongs to LEAN-59.
 * `defeq` compares domains before extending the context for bodies. It tries
@@ -98,8 +102,9 @@ Run `cargo build --release --locked` before the differential scripts. Use
 Lean `4b0b4e960f459d46bcc702df65fcda065cba602f` (4.38.0-rc1), with its
 `bin` directory on `PATH`. `check-conversion.sh` exports each source case
 independently. The composed case combines let, polymorphic delta, recursor
-computation and projection. The script requires matching exits on nine valid
-and five invalid inputs, including matching diagnostic categories. The
+computation and projection. The script requires matching exits on ten valid
+and seven invalid inputs, including matching diagnostic categories. The
+neutral singleton control fails with eta disabled or the wrong minor. The
 indexed suite now requires acceptance of the four computed call variants;
 constructor-domain conversion, weak elimination and the incomplete indexed
 stream still decline. The fixture and test names are never consulted by Rust.

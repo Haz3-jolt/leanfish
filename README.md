@@ -17,7 +17,8 @@ In 3.2.0 the simple checker can reference earlier checked theorems and safe defi
 at exactly their declared universe arity. It also checks [one-field structures](docs/structures.md),
 [empty types and enumerations](docs/enumerations.md) and
 [indexed reflexivity families](docs/indexed.md), with restricted recursor use.
-For a bounded fragment of [directly recursive families](docs/recursive.md),
+For [closed zero-field singletons](docs/singletons.md) and a bounded fragment
+of [directly recursive families](docs/recursive.md),
 it checks recursor signatures and executes validated computation rules.
 The [shared conversion engine](docs/conversion.md) handles dependent applications,
 local lets, checked definition unfolding, projections, typed eta and proof irrelevance.
@@ -46,8 +47,8 @@ See [fixture provenance](tests/fixtures/README.md) for optional regeneration.
 The machine-checked results cover **bounded context lookup, lifting, argument
 type comparison, codomain substitution, universe argument pairing, guarded
 level operations, definition signature comparison, product formation steps,
-product universe folding, selected structure and enumeration rules, and
-indexed reflexivity schema steps**.
+product universe folding, selected structure and enumeration rules, singleton
+elimination flags, motive universe selection and indexed reflexivity schema steps**.
 For the separate proof check,
 with rustup, `flock`, GNU `timeout` and Cargo's bin directory on `PATH`:
 

@@ -3,6 +3,7 @@
 `Inductive::check_structure` in `src/export/inductive.rs` borrows the decoder
 and expression arena. It cannot install a declaration. Publication requires
 a separate semantic check for [one-field structures](structures.md),
+[closed zero-field singletons](singletons.md),
 [empty types and enumerations](enumerations.md),
 [indexed reflexivity families](indexed.md) or [direct recursion](recursive.md),
 followed by `CheckedGroup::publish`.
@@ -23,8 +24,8 @@ nonanonymous; the types and constructors agree on their ordered list and
 parameter count. A recursor may prepend a fresh universe parameter. Leading
 `forallE` counts must match parameters plus indices (types), parameters plus
 fields (constructors), or parameters, motives, minor premises, indices and
-the major premise (recursors). A short prefix ending in an application or constant can
-require reduction; decline rather than rule that out.
+the major premise (recursors). A short prefix ending in an application, constant,
+let or projection can require reduction; decline rather than rule that out.
 
 Each listed constructor consumes one declaration with the specified owner
 and local `cidx`; none may remain. Match `T.rec` by name, not array position.

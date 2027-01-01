@@ -7,6 +7,7 @@ use std::io::BufRead;
 use std::iter::once;
 
 mod schema;
+mod singleton;
 use schema::{Node, Schema};
 
 #[derive(Debug, Eq, PartialEq)]
@@ -67,17 +68,40 @@ impl Inductive {
                 rhs: Some(arena.resolve(rule.rhs)?),
             });
         }
-        let mut group = self.validate(decoder, arena)?;
-        let recursor = group.0.last_mut().ok_or(Unsupported("missing recursor"))?;
+        let has_rules = !rec.rules.is_empty();
+        let mut group = if let [Object(ctor)] = &*self.ctors
+            && owner.num_params == 0
+            && owner.num_indices == 0
+            && ctor.num_fields == 0
+        {
+            let group = singleton::check(owner, ctor, rec, decoder, arena)?;
+            if !has_rules {
+                info.constructors.push(ConstructorInfo {
+                    name: decoder.name(ctor.decl.name)?,
+                    num_fields: 0,
+                    rhs: None,
+                });
+            }
+            group
+        } else {
+            let group = self.validate(decoder, arena)?;
+            if (info.has_projections || info.has_eta)
+                && !matches!(
+                    group.0.last().and_then(|sig| sig.recursor.as_ref()),
+                    Some(Recursor::Structure(_))
+                )
+            {
+                return Err(Unsupported("unchecked structure metadata"));
+            }
+            group
+        };
         if info.has_eta && !info.has_projections {
             return Err(Invalid("structure eta requires projections"));
         }
-        if (info.has_projections || info.has_eta)
-            && !matches!(recursor.recursor, Some(Recursor::Structure(_)))
-        {
-            return Err(Unsupported("unchecked structure metadata"));
+        if has_rules {
+            let recursor = group.0.last_mut().ok_or(Unsupported("missing recursor"))?;
+            recursor.inductive = Some(Box::new(info.clone()));
         }
-        recursor.inductive = Some(Box::new(info.clone()));
         group.0[0].inductive = Some(Box::new(info));
         Ok(group)
     }

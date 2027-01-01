@@ -101,7 +101,7 @@ impl Checker<'_> {
         Ok(Some(values[index]))
     }
 
-    fn k_major(
+    fn fieldless_major(
         &mut self,
         info: &InductiveInfo,
         argument: Id,
@@ -109,17 +109,17 @@ impl Checker<'_> {
         fuel: usize,
     ) -> Checked<Option<Id>> {
         let [ctor] = &*info.constructors else {
-            return Err(Unsupported("missing K constructor"));
+            return Err(Unsupported("missing unique constructor"));
         };
         if ctor.num_fields != 0 {
-            return Err(Unsupported("K constructor fields"));
+            return Err(Unsupported("expected fieldless constructor"));
         }
         let expected = self.inferred_head(argument, fuel)?;
         let (head, _) = self.spine(expected)?;
         let Node::Const(owner, levels) = self.nodes[head] else {
             return Ok(None);
         };
-        if owner != info.family || !self.proposition(expected, fuel)? {
+        if owner != info.family || (info.k && !self.proposition(expected, fuel)?) {
             return Ok(None);
         }
         let constructor = self.intern(Node::Const(ctor.name, levels));
@@ -149,8 +149,14 @@ impl Checker<'_> {
         let Some(&argument) = args.get(major) else {
             return Ok(None);
         };
-        let value = if info.k {
-            let Some(value) = self.k_major(info, argument, &args[..info.num_params], fuel)? else {
+        let fieldless_eta = info.has_eta
+            && info.has_projections
+            && info.num_indices == 0
+            && matches!(&*info.constructors, [ctor] if ctor.num_fields == 0);
+        let value = if info.k || fieldless_eta {
+            let Some(value) =
+                self.fieldless_major(info, argument, &args[..info.num_params], fuel)?
+            else {
                 return Ok(None);
             };
             value

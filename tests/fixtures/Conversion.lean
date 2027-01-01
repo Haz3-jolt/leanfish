@@ -19,3 +19,9 @@ theorem recursiveReduction (P : Prop) (h : P) :
 
 theorem neutralK (α : Type) (x _y : α) (w : x = x) (P : Prop) (h : P) :
     @Eq.rec α x (fun _ _ => Prop) P x w := h
+
+inductive Seal : Type where
+  | stamp
+
+theorem neutralEta (s : Seal) (P _Q : Prop) (h : P) :
+    Seal.rec (motive := fun _ => Prop) P s := h

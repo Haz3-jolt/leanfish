@@ -6,7 +6,8 @@ axioms. Only the [bounded export profile checks](export31.md), the bounded
 lookup, application, parameter pairing, level and prefix lemmas below,
 the [definition lemmas](definitions.md), [scoped product steps](products.md),
 the [inductive telescope lemma](inductives.md), selected [structure](structures.md)
-and [enumeration rules](enumerations.md), plus [bounded indexed schema checks](indexed.md)
+and [enumeration rules](enumerations.md), [singleton elimination and motive
+universe checks](singletons.md) and [bounded indexed schema checks](indexed.md)
 are machine-checked.
 Separate bounded proofs cover [recursive fields and operands](recursive.md)
 in production and the original [function eta](eta.md) model. See
@@ -58,9 +59,10 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    a theorem or definition signature to the shared environment **only after**
    `check_declaration` succeeds. A 3.2.0 inductive must independently pass
    structural validation and one of the [one-field](structures.md),
-   [enumeration](enumerations.md), [indexed](indexed.md) or
-   [direct recursion](recursive.md) schemas. `CheckedGroup::publish` preflights
-   the family, all constructors and the recursor before inserting any signature. Metadata,
+   [closed singleton](singletons.md), [enumeration](enumerations.md),
+   [indexed](indexed.md) or [direct recursion](recursive.md) schemas.
+   `CheckedGroup::publish` preflights the family, all constructors and the
+   recursor before inserting any signature. Metadata,
    names and expressions never count as declarations. Success requires clean
    EOF and a nonempty declaration set. Any error propagates immediately;
    there is no second route to exit 0. Tests include multiple theorems, an
@@ -116,8 +118,10 @@ the current declaration and all later ones are absent from the environment.
 Only signatures of checked theorems, safe definitions and complete inductive
 groups are available, never an axiom, opaque declaration or a provisional member.
 Only safe definitions publish a body. A checked recursor descriptor includes
-the family, spine layout and checked constructor rules. Neither a bare
-signature nor a reducibility hint licenses a computation step.
+the family, spine layout and checked constructor rules. A [closed singleton](singletons.md)
+with small elimination publishes no executable recursor descriptor. Neither a
+bare signature, a direct recursion marker nor a reducibility hint licenses a
+computation step.
 
 `Scope::with_arguments` checks exact arity and normalizes every actual in
 the caller, including arguments for unused parameters. `bind` pairs results
@@ -325,13 +329,16 @@ failed checks and four satisfied covers for lookup and each prefix harness,
 five for application, three each for `guarded_level_rules`,
 `exact_simultaneous_bindings` and `complete_signature`, and two each
 for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
-The five [scoped product harnesses](products.md) have fifteen covers in total.
+The six [scoped product harnesses](products.md) have seventeen covers in total.
+The three [conversion harnesses](conversion.md) have nine covers.
 The three [structure harnesses](structures.md) have six covers.
 The four [enumeration harnesses](enumerations.md) have eleven covers.
 The two eta harnesses have seven covers and the two recursive-field
 harnesses have three. The operand harness has three more.
 The two [export profile harnesses](export31.md) have five.
-The three [indexed harnesses](indexed.md) have seven covers.
+The three [indexed harnesses](indexed.md) have eight covers.
+The [singleton elimination and motive universe harnesses](singletons.md) have
+four and three covers respectively.
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
@@ -431,7 +438,7 @@ sufficient memory. No consistency, resource bound or full Lean result follows.
 Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
 mutual groups, axioms, unsafe or partial definitions, opaque declarations,
-quotients, inductives outside the checked schemas, unused projections or lets,
+quotients, inductives outside the [supported schemas](inductives.md), unused projections or lets,
 literals and expression metadata. Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the
 tables so far, including nested inductive declarations and recursor rules.

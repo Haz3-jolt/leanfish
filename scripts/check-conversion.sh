@@ -23,7 +23,7 @@ compare() {
     fi
 }
 
-for name in composed repack proofs dataControl recursiveReduction neutralK; do
+for name in composed repack proofs dataControl recursiveReduction neutralK neutralEta; do
     leanexport Conversion -- "$name" > "$out/$name.ndjson"
     compare "$name" 0
 done
@@ -36,6 +36,8 @@ sed 's/"name":11,"us":\[4\]/"name":11,"us":[0]/' "$out/composed.ndjson" > "$out/
 sed 's/"arg":7,"fn":2/"arg":3,"fn":2/' "$out/dataControl.ndjson" > "$out/notProofs.ndjson"
 sed 's/"arg":5,"fn":9/"arg":6,"fn":9/' "$out/etaOuter.ndjson" > "$out/capture.ndjson"
 sed 's/"arg":2,"fn":45/"arg":1,"fn":45/; s/"arg":26,"fn":58/"arg":25,"fn":58/' "$out/neutralK.ndjson" > "$out/distinctEndpoints.ndjson"
-for name in wrongField wrongLevel notProofs capture distinctEndpoints; do
+sed 's/"hasEta":true/"hasEta":false/' "$out/neutralEta.ndjson" > "$out/noEta.ndjson"
+sed 's/"arg":7,"fn":18/"arg":15,"fn":18/' "$out/neutralEta.ndjson" > "$out/wrongMinor.ndjson"
+for name in wrongField wrongLevel notProofs capture distinctEndpoints noEta wrongMinor; do
     compare "$name" 1
 done
