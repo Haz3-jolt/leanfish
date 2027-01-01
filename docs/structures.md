@@ -173,15 +173,19 @@ third depends on [indexed reflexivity](indexed.md), not a generalization of
 the structure rule. `semantic_frontier` checks that a forged indexed rule
 leaves the prior entries unchanged.
 
-For a historical example, the `cb9adefe` comparison of locked release
-`69dfb2566ac55bd140d53bfcf5806e053701fe56` with its scratch merge into
-`2449d6a7e6ceeaece850224ec2636e62d9e661e2` used the procedure below on
-the downloadable subset. Valid acceptances rose from 43 to 52 of 258 and
-invalid rejections from 57 to 58 of 235. Declines fell from 393 to 383 of
-493. Another 76 continuing declines advanced through more records; none
-of those counted as a decision. This was a local comparison without Mathlib,
-not a measurement of the final merged checker. Earlier one-field and
-intermediate comparisons are archived at
+To reproduce a historical local comparison, run `cargo build --release --locked`
+with Rust 1.100.0 in separate checkouts of
+`69dfb2566ac55bd140d53bfcf5806e053701fe56` (base) and
+`1165522a5694319b3ed1bb3f015e2d4b005d6dbe` (merge). Use the replay below
+with the [frozen `cb9adefe` archive](performance.md#local-arena-replay),
+skipping the Mathlib commands.
+
+Of 258 inputs labeled good, the base accepted 43 and the merge accepted 52.
+Of 235 labeled bad, rejections rose from 57 to 58: `invalid:` rose from 29
+to 30 and `malformed:` stayed at 28. Declines fell from 393 to 383 of 493.
+Comparing `frozen_progress` by file path, 76 of those 383 had a higher
+`parsed` count on the merge. They still had no verdict. Earlier one-field
+and intermediate comparisons are archived at
 `eef75463ee4932f5950d07bb4b23786732f87c82:docs/structures.md`.
 
 ## Independent operator replay

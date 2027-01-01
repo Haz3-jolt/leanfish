@@ -83,8 +83,8 @@ the [properties, assumptions and cover goals](docs/soundness.md#machine-checked-
 [fixture instructions](tests/fixtures/README.md) with elan and the pinned
 Lean 4.38.0-rc1 distribution. The [structures](docs/structures.md),
 [enumerations](docs/enumerations.md) and [indexed families](docs/indexed.md)
-guides describe additional comparisons with Lean. With Python 3, you can
-exercise the first two sets of checked-in fixtures without installing Lean:
+guides describe additional comparisons with Lean. With Python 3.10 or newer,
+you can run the structure and enumeration fixtures without installing Lean:
 
 ```sh
 bash scripts/check-structures.sh --fixtures

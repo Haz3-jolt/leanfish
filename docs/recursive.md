@@ -137,11 +137,21 @@ composition against independently constructed syntax and Lean's actual IH.
 
 ## Reproduce the probe
 
-With the pinned `lean`, `leanchecker` and `leanexport` on `PATH`, run
-`bash scripts/check-recursive-occurrence.sh` (optional archive argument,
-then additional locked-release binaries for the same stdin comparisons).
-It regenerates `Branch.ndjson`, `Sprout.ndjson` and `Grove.ndjson`, checks the separate
-negative Lean source and runs the focused Rust tests and release binaries.
+Put `lean`, `leanchecker` and `leanexport` from the
+[pinned toolchain](../tests/fixtures/README.md) on `PATH`. Set `ARCHIVE`
+to the absolute path of the [frozen archive](performance.md#local-arena-replay).
+
+```bash
+bash scripts/check-recursive-occurrence.sh "$ARCHIVE"
+```
+
+The archive is required. Omit the argument only if the archive is already
+at the script's default path. To compare additional locked release binaries,
+pass their paths after `"$ARCHIVE"`.
+
+The script regenerates `Branch.ndjson`, `Sprout.ndjson` and `Grove.ndjson`,
+checks the negative Lean source and runs the focused Rust tests and release
+binaries.
 Lean rejects the negative declaration, so its stdin case is **synthetic**:
 replace `A → Branch A` with `Branch A → A` in the constructor only.
 
