@@ -12,7 +12,7 @@ fi
 grep -F 'Type mismatch' "$out/bad.log"
 
 compare() {
-    local input=$1 expected=$2 blocker=$3 reference=0 status=0
+    local input=$1 expected=$2 reference=0 status=0
     leanchecker-paranoid --from-export "$input" > "$out/lean.log" 2>&1 || reference=$?
     [[ $reference == "$expected" ]]
     if [[ $expected == 1 ]]; then
@@ -21,22 +21,22 @@ compare() {
     "$binary" < "$input" > "$out/stdout" 2> "$out/stderr" || status=$?
     printf '%s: Lean %s, leanfish %s\n' "$input" "$reference" "$status"
     [[ $status == 2 && ! -s $out/stdout ]]
-    grep -Fx "unsupported: $blocker" "$out/stderr"
+    grep -Fx 'unsupported: product requires conversion' "$out/stderr"
 }
 
 for name in etaPlain etaDependent etaOuter; do
     LEAN_PATH="$out" leanexport Eta -- "$name" > "$out/$name.ndjson"
-    compare "$out/$name.ndjson" 0 'product requires conversion'
+    compare "$out/$name.ndjson" 0
 done
 sed 's/"arg":5,"fn":9/"arg":6,"fn":9/' "$out/etaOuter.ndjson" > "$out/etaCaptured.ndjson"
-compare "$out/etaCaptured.ndjson" 1 'product requires conversion'
+compare "$out/etaCaptured.ndjson" 1
 
 for name in good/tutorial/113_funEta good/tutorial/114_funEtaDep bad/tutorial/115_funEtaBad; do
     input="$out/${name##*/}.ndjson"
     tar -xOzf "$archive" "$name.ndjson" > "$input"
     if [[ $name == bad/* ]]; then
-        compare "$input" 1 'constant in scoped product'
+        compare "$input" 1
     else
-        compare "$input" 0 'application in a type'
+        compare "$input" 0
     fi
 done

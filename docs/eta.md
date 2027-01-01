@@ -54,14 +54,15 @@ The script exports the three theorems independently. To replay the rejected
 source `BadEta.lean`, it changes the inner application in `etaOuter` from
 `g y` to `g x` under the lambda (argument expression 5 → 6). The final
 argument remains `#0`, so stripping a trailing application alone is unsound.
-The frozen streams are unmodified.
+The frozen streams are unmodified. Shared inference now reaches the product
+conversion check on all three, but release conversion does not implement eta.
 
 | Stdin | Lean kernel | Local release |
 | --- | --- | --- |
 | `etaPlain`, `etaDependent`, `etaOuter` | 0 | 2, product requires conversion |
 | `etaCaptured` mutation | 1, type mismatch | 2, product requires conversion |
-| 113, 114 | 0 | 2, application in a type |
-| 115 | 1, type mismatch | 2, constant in scoped product |
+| 113, 114 | 0 | 2, product requires conversion |
+| 115 | 1, type mismatch | 2, product requires conversion |
 
 AC-2: Require the isolated valid, dependent and capture-sensitive conversions,
 the bounded proofs and the differential results above. The declines are
