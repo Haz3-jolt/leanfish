@@ -839,35 +839,77 @@ impl<'a> Checker<'a> {
         result
     }
 
-    fn apply_type(
+    fn apply_argument(
         &mut self,
         mut ty: Id,
-        arguments: impl Iterator<Item = Input>,
-        mut function: Option<&mut Id>,
+        (argument, actual): (Id, Id),
+        substitutions: &mut Vec<Id>,
         fuel: usize,
     ) -> Checked<Id> {
-        let mut substitutions = Vec::new();
-        for input in arguments {
-            let (argument, actual) = self.infer(input, fuel)?;
-            if !matches!(self.store.nodes[ty], Node::Pi(..)) {
-                ty = self.store.substitute(ty, &substitutions)?;
-                substitutions.clear();
-                ty = self.reduce(ty, fuel)?;
-            }
-            ty = self.store.nodes[ty].application(
-                argument,
-                actual,
-                &mut substitutions,
-                |actual, domain, prefix| {
-                    let expected = self.store.substitute(domain, prefix)?;
-                    self.compare(actual, expected, fuel)
-                },
-            )?;
-            if let Some(term) = function.as_deref_mut() {
-                *term = self.store.intern(self.store.application(*term, argument));
-            }
+        if !matches!(self.store.nodes[ty], Node::Pi(..)) {
+            ty = self.store.substitute(ty, substitutions)?;
+            substitutions.clear();
+            ty = self.reduce(ty, fuel)?;
         }
-        self.store.substitute(ty, &substitutions)
+        self.store.nodes[ty].application(
+            argument,
+            actual,
+            substitutions,
+            |actual, domain, prefix| {
+                let expected = self.store.substitute(domain, prefix)?;
+                self.compare(actual, expected, fuel)
+            },
+        )
+    }
+
+    // Each frame owns one function spine. Arguments share the caller's
+    // context, but their substitutions must never escape into a parent.
+    fn applications(&mut self, mut input: Input, fuel: usize) -> Checked<(Id, Id)> {
+        struct Frame {
+            function: Id,
+            ty: Id,
+            arguments: Vec<Input>,
+            substitutions: Vec<Id>,
+        }
+        let mut stack = Vec::new();
+        'descend: loop {
+            while let View::App(mut head, argument) = input.view(&self.store) {
+                if !stack.is_empty() {
+                    self.store.visit()?;
+                }
+                let mut arguments = vec![argument];
+                while let View::App(function, argument) = head.view(&self.store) {
+                    self.store.visit()?;
+                    arguments.push(argument);
+                    head = function;
+                }
+                let (function, ty) = self.infer(head, fuel)?;
+                input = arguments.pop().unwrap();
+                stack.push(Frame {
+                    function,
+                    ty,
+                    arguments,
+                    substitutions: Vec::new(),
+                });
+            }
+            let mut result = self.infer(input, fuel)?;
+            while let Some(frame) = stack.last_mut() {
+                frame.ty = self.apply_argument(frame.ty, result, &mut frame.substitutions, fuel)?;
+                frame.function = self
+                    .store
+                    .intern(self.store.application(frame.function, result.0));
+                if let Some(next) = frame.arguments.pop() {
+                    input = next;
+                    continue 'descend;
+                }
+                result = (
+                    frame.function,
+                    self.store.substitute(frame.ty, &frame.substitutions)?,
+                );
+                stack.pop();
+            }
+            return Ok(result);
+        }
     }
 
     pub(crate) fn check_indices(
@@ -899,12 +941,12 @@ impl<'a> Checker<'a> {
         if fields != 0 {
             ty = self.store.rewrite(ty, Edit::Lift(fields))?;
         }
-        let ty = self.apply_type(
-            ty,
-            indices.iter().copied().map(Input::Export),
-            None,
-            DEPTH - 1,
-        )?;
+        let mut substitutions = Vec::new();
+        for &index in indices {
+            let argument = self.infer(index, DEPTH - 1)?;
+            ty = self.apply_argument(ty, argument, &mut substitutions, DEPTH - 1)?;
+        }
+        let ty = self.store.substitute(ty, &substitutions)?;
         self.expose(ty, DEPTH)?.universe()?;
         Ok(())
     }
@@ -1028,18 +1070,7 @@ impl<'a> Checker<'a> {
                 self.context.truncate(start);
                 return result;
             }
-            View::App(mut head, argument) => {
-                let mut arguments = vec![argument];
-                while let View::App(function, argument) = head.view(&self.store) {
-                    self.store.visit()?;
-                    arguments.push(argument);
-                    head = function;
-                }
-                let (mut function, ty) = self.infer(head, fuel)?;
-                let ty =
-                    self.apply_type(ty, arguments.into_iter().rev(), Some(&mut function), fuel)?;
-                return Ok((function, ty));
-            }
+            View::App(..) => return self.applications(expr, fuel),
             View::Let(ty, value, body) => {
                 let (annotation, _) = self.infer_type(ty, fuel)?;
                 let (value, actual) = self.infer(value, fuel)?;
@@ -1069,6 +1100,15 @@ impl<'a> Checker<'a> {
     }
 }
 
+// The product was already checked in this exact context. Only reuse a
+// domain if both annotations reference the very same exported expression.
+fn aligned_domain(pi: ExprId, lam: ExprId, checked: Node) -> Option<(Id, Id)> {
+    match checked {
+        Node::Pi(domain, body) if pi == lam => Some((domain, body)),
+        _ => None,
+    }
+}
+
 pub(super) fn check(
     arena: &Arena,
     declaration: &Theorem,
@@ -1077,11 +1117,29 @@ pub(super) fn check(
 ) -> Checked<()> {
     let mut checker = Checker::new(arena, declarations, &declaration.params)?;
     checker.checked(|checker| {
-        let (expected, level) = checker.infer_type(declaration.ty, DEPTH)?;
+        let (mut expected, level) = checker.infer_type(declaration.ty, DEPTH)?;
         if theorem && level != 0 {
             return Err(Invalid("expected a proposition"));
         }
-        let (_, actual) = checker.infer(declaration.value, DEPTH)?;
+        let (mut ty, mut value) = (declaration.ty, declaration.value);
+        while let (
+            Expr::Pi { domain, body },
+            Expr::Lam {
+                domain: annotation,
+                body: inner,
+            },
+        ) = (arena.get(ty), arena.get(value))
+        {
+            let Some((checked, next)) =
+                aligned_domain(*domain, *annotation, checker.store.nodes[expected])
+            else {
+                break;
+            };
+            checker.store.visit()?;
+            checker.context.push(checked);
+            (ty, value, expected) = (*body, *inner, next);
+        }
+        let (_, actual) = checker.infer(value, DEPTH)?;
         checker.compare(actual, expected, DEPTH)
     })
 }

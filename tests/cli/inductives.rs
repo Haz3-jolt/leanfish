@@ -139,7 +139,7 @@ fn flat_enumeration_lambdas() {
     let switch = include_str!("../fixtures/enumeration.ndjson");
     let suffix = include_str!("../fixtures/enumeration-application.ndjson");
     let (body, declaration) = suffix.trim_end().rsplit_once('\n').unwrap();
-    for count in [100, 128] {
+    for count in [100, 128, 30_000, 34_000] {
         let mut records = Vec::new();
         let mut declaration: Value = serde_json::from_str(declaration).unwrap();
         let (mut ty, mut value) = (39, 36);
@@ -150,6 +150,32 @@ fn flat_enumeration_lambdas() {
             (ty, value) = (next, next + 1);
         }
         declaration["def"]["type"] = json!(ty);
+        declaration["def"]["value"] = json!(value);
+        records.push(declaration);
+        let input = append(&format!("{switch}{body}\n"), &records);
+        compare(&input, "", 0);
+        let invalid = input.replace(r#""fn":29,"arg":6"#, r#""fn":29,"arg":5"#);
+        compare(&invalid, "invalid", 1);
+    }
+}
+
+#[test]
+fn nested_enumeration_arguments() {
+    let switch = include_str!("../fixtures/enumeration.ndjson");
+    let suffix = include_str!("../fixtures/enumeration-application.ndjson");
+    let (body, declaration) = suffix.trim_end().rsplit_once('\n').unwrap();
+    for count in [100, 128, 1024] {
+        let mut declaration: Value = serde_json::from_str(declaration).unwrap();
+        let mut records = vec![binder(40, "lam", 6, 5)];
+        let mut value = 33;
+        for index in 41..41 + count {
+            records.push(app(index, 40, value));
+            value = index;
+        }
+        for domain in [5, 22, 22] {
+            records.push(binder(value + 1, "lam", domain, value));
+            value += 1;
+        }
         declaration["def"]["value"] = json!(value);
         records.push(declaration);
         let input = append(&format!("{switch}{body}\n"), &records);

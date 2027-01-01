@@ -31,7 +31,7 @@ for harness in export::inductive::{motive_universes,schema::binder_relocation,fo
                kernel::structure::structure_application \
                kernel::enumeration::{enumeration_application,enumeration_forwarding} \
                kernel::product::conversion::proofs::{beta_zeta,projection_and_iota,structure_eta_guard,proof_irrelevance} \
-               kernel::product::proofs::{formation,scoped_lookup,application,binder_cutoffs,variable_lift,variable_edits} \
+               kernel::product::proofs::{formation,scoped_lookup,application,binder_cutoffs,aligned_binders,variable_lift,variable_edits} \
                kernel::product::proofs::{spine_edits,let_and_projection_cutoffs,projection_selection}; do
     timeout -k 10s 120s cargo kani --lib --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
