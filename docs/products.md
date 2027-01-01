@@ -1,5 +1,13 @@
 # Shared dependent inference (LEAN-60)
 
+For a fully applied recursor inside a simple term, the iterative walk passes
+the application to the shared checker. It imports the local binder types in
+order, sharing the caller’s universe scope and the remaining checker budget.
+The checker validates every argument against the published recursor type.
+Only a local type variable or a sort can return to the compact continuation.
+A pending projection or let, a richer result type or a later mismatch that
+needs conversion sends the whole declaration through shared checking.
+
 When the [format profile](export31.md) permits it, `check_declaration` restarts
 both walks after `Unsupported` from the compact checker. Both theorem and
 definition checking use `kernel::product::Checker`. Inductive formation
@@ -148,6 +156,11 @@ is closed. Other terms use ordinary inference, including non-sort arguments.
   LEAN-14 `level::product_universes` checks the fold up to four domains over
   three numeric levels. Actual sort IDs are **not** numbers to maximize:
   production uses the guarded level join, not the proof callback.
+* `saturated_spine`: for four stack entries with symbolic kinds and
+  any arity, a nonempty suffix is consumed only if every frame in it is
+  an application. The original expression ID comes from its outermost frame.
+  This assumes the frames were pushed in order. It does not prove context
+  translation or general inference.
 * `aligned_binders`: for any pair of expression IDs and a checked node,
   reuse returns exactly the product domain and body if the IDs agree and the
   node is a product. The proof assumes the type was checked in this context.
@@ -186,9 +199,10 @@ modes. With closed telescope domain reuse, both decisions now fit at 24,996,
 24,998 and 25,000 leaves. Reusing the checked binder also resolves both cases
 at 27,587, 27,588 and 27,589 leaves. The 65,536-leaf control still declines
 under the unchanged 100,000-visit limit. `flat_enumeration_lambdas` checks
-30,000 and 34,000 matching binders with a late wrong argument as a negative
+up to 100,001 matching binders with a late wrong argument as a negative
 control. `nested_enumeration_arguments` checks the same pair beneath up to
-1,024 nested applications.
+35,000 nested applications. `alternating_enumeration_binders` alternates
+application and lambda frames up to depth 256.
 `shared_signature_uses_each_universe_instance` distinguishes
 two instantiations of the same signature. `wide_enumeration_telescopes`
 accepts 124, 125 and 128 constructors and rejects a forged last branch at

@@ -42,7 +42,12 @@ fn fields(arguments: &[Id], params: usize, count: usize) -> Option<&[Id]> {
         .filter(|values| values.len() == count)
 }
 
-fn major_position(params: usize, motives: usize, minors: usize, indices: usize) -> Option<usize> {
+pub(super) fn major_position(
+    params: usize,
+    motives: usize,
+    minors: usize,
+    indices: usize,
+) -> Option<usize> {
     params
         .checked_add(motives)?
         .checked_add(minors)?

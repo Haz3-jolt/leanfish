@@ -4,10 +4,10 @@ use crate::context::{BinderType, LocalContext};
 use crate::level::Scope;
 use crate::term::{Arena, Expr, ExprId, Theorem};
 
-pub(super) fn check_definition(
-    arena: &Arena,
+pub(super) fn check_definition<'a>(
+    arena: &'a Arena,
     declaration: &Theorem,
-    simple: &mut Simple,
+    simple: &mut Simple<'a>,
 ) -> Result<(), CheckError> {
     let mut scope = Scope::new(&arena.levels, &declaration.params)?;
     if super::enumeration::forwards(arena, declaration, simple.declarations) {

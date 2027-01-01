@@ -114,6 +114,8 @@ pub(super) enum Judgment<'a> {
 struct Simple<'a> {
     declarations: &'a Declarations,
     allows_scoped_products: bool,
+    remaining: usize,
+    used_recursor: bool,
 }
 
 impl<'a> Simple<'a> {
@@ -121,6 +123,8 @@ impl<'a> Simple<'a> {
         Self {
             declarations,
             allows_scoped_products,
+            remaining: product::VISITS,
+            used_recursor: false,
         }
     }
 
@@ -151,16 +155,21 @@ pub(super) fn check_declaration(
         Judgment::Theorem(cache) => check_simple(arena, declaration, &mut simple, cache),
         Judgment::Definition => definition::check_definition(arena, declaration, &mut simple),
     };
-    if allows_scoped_products && let Err(Unsupported(_)) = result {
+    // A compact mismatch after a dependent result may require conversion.
+    // A rejected recursor argument itself is already a shared judgment.
+    if allows_scoped_products
+        && (matches!(result, Err(Unsupported(_)))
+            || (simple.used_recursor && matches!(result, Err(Invalid(_)))))
+    {
         return product::check(arena, declaration, declarations, theorem);
     }
     result
 }
 
-fn check_simple(
-    arena: &Arena,
+fn check_simple<'a>(
+    arena: &'a Arena,
     theorem: &Theorem,
-    simple: &mut Simple,
+    simple: &mut Simple<'a>,
     cache: &mut PrefixCache,
 ) -> Result<(), CheckError> {
     let mut ty = theorem.ty;
@@ -408,16 +417,56 @@ fn expand_result(ty: &mut Vec<BinderType>) -> Result<(), CheckError> {
 
 enum Frame {
     Lambda,
-    Function(ExprId),
+    Function {
+        application: ExprId,
+        argument: ExprId,
+    },
     Argument(Vec<BinderType>),
 }
 
-fn infer<const DEFINITION: bool>(
-    arena: &Arena,
+fn recursor_spine(stack: &[Frame], arity: usize) -> Option<(usize, ExprId)> {
+    let start = stack.len().checked_sub(arity)?;
+    let (Frame::Function { application, .. }, rest) = stack[start..].split_first()? else {
+        return None;
+    };
+    rest.iter()
+        .all(|frame| matches!(frame, Frame::Function { .. }))
+        .then_some((start, *application))
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(6)]
+fn saturated_spine() {
+    let functions: [bool; 4] = kani::any();
+    let frames: [Frame; 4] = std::array::from_fn(|i| {
+        if functions[i] {
+            Frame::Function {
+                application: crate::term::model_expr_id(i as u32),
+                argument: crate::term::model_expr_id(99),
+            }
+        } else {
+            Frame::Lambda
+        }
+    });
+    let arity: usize = kani::any();
+    let selected = recursor_spine(&frames, arity);
+    let available = functions.iter().rev().take_while(|b| **b).count();
+    assert_eq!(selected.is_some(), arity != 0 && arity <= available);
+    if let Some((start, app)) = selected {
+        assert_eq!(start + arity, 4);
+        assert_eq!(app.index() as usize, start);
+        kani::cover!(arity == 4);
+    }
+    kani::cover!(available == 2 && arity == 3);
+}
+
+fn infer<'a, const DEFINITION: bool>(
+    arena: &'a Arena,
     mut value: ExprId,
     mut context: LocalContext,
-    scope: &mut Scope,
-    simple: &mut Simple,
+    scope: &mut Scope<'a>,
+    simple: &mut Simple<'a>,
 ) -> Result<Vec<BinderType>, CheckError> {
     let mut pending = Vec::new();
     'visit: loop {
@@ -434,7 +483,10 @@ fn infer<const DEFINITION: bool>(
                 continue;
             }
             Expr::App { function, argument } => {
-                pending.push(Frame::Function(argument));
+                pending.push(Frame::Function {
+                    application: value,
+                    argument,
+                });
                 value = function;
                 continue;
             }
@@ -449,18 +501,34 @@ fn infer<const DEFINITION: bool>(
                     .declarations
                     .get(&name)
                     .ok_or(Invalid("unknown constant"))?;
-                match &decl.recursor {
-                    Some(Recursor::Structure(_)) => {
+                match (&decl.recursor, &decl.inductive) {
+                    (Some(_), Some(info)) if simple.allows_scoped_products => {
+                        let (start, application) =
+                            recursor_spine(&pending, product::recursor_arity(info)?)
+                                .ok_or(Unsupported("partial recursor application"))?;
+                        let (result, selected) = product::recursor_judgment(
+                            arena,
+                            simple,
+                            scope,
+                            &context,
+                            application,
+                        )?;
+                        simple.used_recursor = true;
+                        pending.truncate(start);
+                        replacement = selected;
+                        vec![result]
+                    }
+                    (Some(Recursor::Structure(_)), _) => {
                         return Err(Unsupported("partial structure recursor"));
                     }
-                    Some(Recursor::Enumeration(_)) => {
+                    (Some(Recursor::Enumeration(_)), _) => {
                         return Err(Unsupported("partial enumeration recursor"));
                     }
-                    Some(Recursor::Direct) => {
+                    (Some(Recursor::Direct), _) => {
                         return Err(Unsupported("direct recursion elimination"));
                     }
-                    Some(Recursor::Indexed(_)) => return Err(Unsupported("indexed recursor")),
-                    None => {
+                    (Some(Recursor::Indexed(_)), _) => return Err(Unsupported("indexed recursor")),
+                    (None, _) => {
                         let mut signature =
                             scope.with_arguments(&decl.params, levels, |instance| {
                                 definition::signature(arena, decl.ty, instance, simple)
@@ -490,7 +558,7 @@ fn infer<const DEFINITION: bool>(
         while let Some(frame) = pending.pop() {
             match frame {
                 Frame::Lambda => ty.push(context.pop().expect("lambda binder")),
-                Frame::Function(argument) => {
+                Frame::Function { argument, .. } => {
                     if ty.len() < 2 {
                         return Err(Invalid("expected a function"));
                     }
