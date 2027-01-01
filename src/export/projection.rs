@@ -70,16 +70,19 @@ fn project<'a>(
     let data = descriptor.ok_or(Unsupported("no verified projection descriptor"))?;
     let (owner, index, expr) = projection;
     let Receiver { ty, constructor } = infer_receiver(expr)?;
-    if owner != data.name || ty.head != owner {
-        return Err(Invalid("projection receiver type mismatch"));
-    }
-    if ty.levels != data.levels || ty.args.len() != data.parameter_sorts.len() {
+    crate::term::projection_field(
+        owner,
+        data.name,
+        ty.head,
+        data.parameter_sorts.len(),
+        ty.args.len(),
+        data.fields.len(),
+        index,
+    )?;
+    if ty.levels != data.levels {
         return Err(Unsupported("projection instance mismatch"));
     }
-    let &field = data
-        .fields
-        .get(index)
-        .ok_or(Invalid("projection index out of range"))?;
+    let field = data.fields[index];
     let mut parameters = Vec::with_capacity(ty.args.len());
     for (&arg, &sort) in ty.args.iter().zip(data.parameter_sorts) {
         let Expr::BVar(variable) = *arena.get(arg) else {

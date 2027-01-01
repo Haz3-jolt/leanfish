@@ -22,3 +22,9 @@ theorem reduceSecond {α : Type u} {β : Type v} (first : α) (second : β) :
 
 theorem reduceRight {α : Type u} {β : Type v} (left : α) (right : β) :
     (RenamedPair.mk left right).right = right := rfl
+
+def chooseRight (α : Type u) (β : Type v) (left : α) (right : β) : β :=
+  (RenamedPair.mk left right).right
+
+theorem chooseRightEq (α : Type u) (β : Type v) (left : α) (right : β) :
+    chooseRight α β left right = right := rfl
