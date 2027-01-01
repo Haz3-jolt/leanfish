@@ -386,6 +386,14 @@ impl<'a> Scope<'a> {
         Ok(self.intern(self.memo[&id].clone().ok_or(LIMIT)?))
     }
 
+    pub fn parameter_sort(&mut self, name: NameId) -> Result<usize, CheckError> {
+        let normal = self
+            .substitution
+            .get(&name)
+            .ok_or(Invalid("unbound universe parameter"))?;
+        Ok(self.intern(normal.clone()))
+    }
+
     pub fn sort_type(&mut self, id: LevelId) -> Result<usize, CheckError> {
         self.normalize(id)?;
         let successor = self.memo[&id]
