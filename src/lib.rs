@@ -1,7 +1,8 @@
-use std::collections::HashMap;
+use declarations::Declarations;
 use std::io::BufRead;
 
 mod context;
+mod declarations;
 mod export;
 mod indexed;
 mod kernel;
@@ -10,8 +11,6 @@ mod term;
 
 #[cfg(test)]
 mod structures;
-
-type Declarations = HashMap<term::NameId, term::Signature>;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CheckError {
