@@ -10,6 +10,8 @@ mod definitions;
 mod indexed;
 #[path = "cli/inductives.rs"]
 mod inductives;
+#[path = "cli/lets.rs"]
+mod lets;
 #[path = "cli/products.rs"]
 mod products;
 #[path = "cli/projections.rs"]
@@ -754,6 +756,25 @@ fn proposition_arrow_lifts_both_endpoints() {
             ),
             expected,
         );
+    }
+}
+
+#[test]
+fn singleton_group_uses_canonical_names() {
+    let prefix = append(
+        primitives(),
+        &[json!({"in":4,"str":{"pre":0,"str":"propId"}})],
+    );
+    for (members, expected) in [
+        (json!([4]), ""),
+        (json!([1, 4]), "malformed"),
+        (json!([2]), "malformed"),
+        (json!([5]), "malformed"),
+        (json!([2, 4]), "unsupported"),
+    ] {
+        let mut decl = theorem(1, 4, 6);
+        decl["thm"]["all"] = members;
+        verdict(&append(&prefix, &[decl]), expected);
     }
 }
 

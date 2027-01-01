@@ -19,6 +19,9 @@ cargo build --release --locked
 export LEANFISH_TEST_BIN="${CARGO_TARGET_DIR:-target}/release/leanfish"
 frontier=$(bash scripts/check-structures.sh --frontier "$LEANFISH_PROJECTIONS" "$LEANFISH_TEST_BIN")
 grep -F 'accepted_inductive_prefix=' <<< "$frontier"
-grep -F 'variant=proj reason=expression' <<< "$frontier"
+grep -F 'variant=proj reason=unchecked projection' <<< "$frontier"
+leanexport Projections -- CargoPair.second RenamedPair.right > "$work/accessors.ndjson"
+leanchecker --from-export "$work/accessors.ndjson"
+"$LEANFISH_TEST_BIN" < "$work/accessors.ndjson"
 "$LEANFISH_TEST_BIN" < "$LEANFISH_PROJECTIONS"
 cargo test --locked --test cli projection

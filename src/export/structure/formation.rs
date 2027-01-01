@@ -23,13 +23,7 @@ fn parameter(
         return Err(OUTSIDE);
     };
     let checked = declarations.get(name).ok_or(OUTSIDE)?;
-    let Expr::Lam { domain, body } = *arena.get(checked.body.ok_or(OUTSIDE)?) else {
-        return Err(OUTSIDE);
-    };
-    if arena.get(body) != &Expr::BVar(0) {
-        return Err(OUTSIDE);
-    }
-    let domain = sort(arena.get(domain))?;
+    let domain = checked.identity_domain(arena).ok_or(OUTSIDE)?;
     let level = sort(arena.get(argument))?;
     let expected =
         scope.with_arguments(&checked.params, levels, |instance| instance.sort(domain))?;

@@ -1,6 +1,4 @@
-use super::{
-    Declarations, Simple, check_domain, check_simple_domain, infer, type_head, type_universe,
-};
+use super::{Simple, check_domain, check_simple_domain, infer, type_universe};
 use crate::CheckError::{self, Invalid};
 use crate::context::{BinderType, LocalContext};
 use crate::level::Scope;
@@ -38,7 +36,7 @@ pub(super) fn signature(
         declared.push(binder);
         ty = body;
     }
-    let result = check_domain(arena, &mut declared, ty, scope, simple.declarations)?;
+    let result = check_domain(arena, &mut declared, ty, scope)?;
     declared.push(result);
     Ok(declared)
 }
@@ -75,7 +73,6 @@ pub(super) fn product_sort(
     mut ty: ExprId,
     context: &mut LocalContext,
     scope: &mut Scope,
-    declarations: &Declarations,
 ) -> Result<usize, CheckError> {
     let prefix = context.len();
     let mut domains = Vec::new();
@@ -84,7 +81,7 @@ pub(super) fn product_sort(
             Expr::Pi { domain, body } => (domain, Some(body)),
             _ => (ty, None),
         };
-        let component = type_head(arena, component, scope, declarations)?;
+        let component = arena.get(component);
         let entry = check_simple_domain(context, component, |id| scope.sort(id))?;
         let universe = match *component {
             Expr::Sort(level) => scope.sort_type(level)?,

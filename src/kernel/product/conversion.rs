@@ -212,7 +212,7 @@ impl Checker<'_> {
                 return Err(Unsupported("recursor constructor parameters"));
             }
         }
-        let rule = self.instance(rhs, &decl.params, levels)?;
+        let rule = self.instance(rhs, decl, levels)?;
         let applied = self.apply_all(rule, &args[..major - info.num_indices])?;
         let result = self.apply_all(applied, values)?;
         self.apply_all(result, &args[major + 1..]).map(Some)
@@ -231,7 +231,7 @@ impl Checker<'_> {
                 Node::Const(name, levels) => {
                     let decl = self.lookup(name)?;
                     if let Some(body) = decl.body {
-                        self.instance(body, &decl.params, levels)?
+                        self.instance(body, decl, levels)?
                     } else if let Some(result) = self.iota(name, levels, &args, fuel)? {
                         term = result;
                         continue;
@@ -329,7 +329,7 @@ impl Checker<'_> {
             return Ok(false);
         }
         let decl = self.lookup(ctor.name)?;
-        let mut telescope = self.instance(decl.ty, &decl.params, levels)?;
+        let mut telescope = self.instance(decl.ty, decl, levels)?;
         for param in params {
             let Node::Pi(_, body) = self.nodes[telescope] else {
                 return Err(Unsupported("eta parameter"));

@@ -1,4 +1,4 @@
-use super::{append, binder, verdict};
+use super::{app, append, binder, verdict};
 use serde_json::{Value, json};
 
 const EXPORT: &str = include_str!("../fixtures/inductives.ndjson");
@@ -47,6 +47,63 @@ fn group_inputs(export: &str, project: bool) -> Vec<(String, Value)> {
         prefix.push('\n');
     }
     groups
+}
+
+#[test]
+fn wide_enumeration_telescopes() {
+    let switch = include_str!("../fixtures/enumeration.ndjson");
+    for count in [124, 125, 128] {
+        let (prefix, mut record) = group_inputs(switch, false).pop().unwrap();
+        let group = &mut record["inductive"];
+        let mut records = Vec::new();
+        let mut domains = vec![11];
+        let mut variables = Vec::new();
+        let mut constructors = Vec::new();
+        let mut next = 22;
+        for tag in 0..count {
+            let name = 6 + tag;
+            records.push(json!({"in":name,"str":{"pre":1,"str":format!("case{tag}")}}));
+            let mut ctor = group["ctors"][0].clone();
+            ctor["name"] = json!(name);
+            ctor["cidx"] = json!(tag);
+            constructors.push(ctor);
+            records.push(json!({"ie":next,"bvar":tag}));
+            variables.push(next);
+            records.push(json!({"ie":next+1,"const":{"name":name,"us":[]}}));
+            records.push(app(next + 2, next, next + 1));
+            domains.push(next + 2);
+            next += 3;
+        }
+        group["types"][0]["ctors"] = json!((6..6 + count).collect::<Vec<_>>());
+        group["ctors"] = Value::Array(constructors);
+        records.push(json!({"ie":next,"bvar":count+1}));
+        records.push(app(next + 1, next, variables[0]));
+        records.push(binder(next + 2, "forallE", 1, next + 1));
+        let major = next + 2;
+        next += 3;
+        let mut telescope = |kind, mut body| {
+            for &domain in domains.iter().rev() {
+                records.push(binder(next, kind, domain, body));
+                body = next;
+                next += 1;
+            }
+            body
+        };
+        let rec = &mut group["recs"][0];
+        rec["type"] = json!(telescope("forallE", major));
+        rec["numMinors"] = json!(count);
+        let mut rules = Vec::new();
+        for (tag, variable) in variables.into_iter().rev().enumerate() {
+            let rhs = telescope("lam", variable);
+            rules.push(json!({"ctor":6+tag,"nfields":0,"rhs":rhs}));
+        }
+        rec["rules"] = Value::Array(rules);
+        let input = append(&prefix, &records);
+        verdict(&append(&input, std::slice::from_ref(&record)), "");
+        let rules = &mut record["inductive"]["recs"][0]["rules"];
+        rules[count - 1]["rhs"] = rules[0]["rhs"].clone();
+        assert!(verdict(&append(&input, &[record]), "invalid").contains("enumeration branch"));
+    }
 }
 
 fn structural_pass(prefix: &str, group: &Value, reason: &str) {

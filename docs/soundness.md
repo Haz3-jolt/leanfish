@@ -61,8 +61,10 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    structural validation and one of the [field-bearing structure](structures.md),
    [closed singleton](singletons.md), [enumeration](enumerations.md),
    [indexed](indexed.md) or [direct recursion](recursive.md) schemas.
-   `CheckedGroup::publish` preflights the family, all constructors and the
-   recursor before inserting any signature. Metadata,
+   `CheckedGroup::publish` preflights
+   the family, all constructors and the recursor. The shared checker requires
+   a sort for each signature in order, with only preceding members in a
+   group-local overlay. Only the complete group becomes visible globally. Metadata,
    names and expressions never count as declarations. Success requires clean
    EOF and a nonempty declaration set. Any error propagates immediately;
    there is no second route to exit 0. Tests include multiple theorems, an
@@ -117,7 +119,9 @@ at **use**: allocating syntax does not introduce a declaration. In `infer`,
 the current declaration and all later ones are absent from the environment.
 Only signatures of checked theorems, safe definitions and complete inductive
 groups are available, never an axiom, opaque declaration or a provisional member.
-Only safe definitions publish a body. The [structure parameter check](structures.md)
+Only checked safe definitions publish a body. Shared conversion instantiates
+that body at the caller's actual levels, charging for lowering and reduction.
+The [structure parameter check](structures.md)
 recognizes an identity wrapper only by inspecting that checked body for
 `fun (x : Sort u) => x` and instantiating its domain in the caller's scope.
 A checked recursor descriptor includes
@@ -134,9 +138,10 @@ a fresh level memo but the caller's sort interner and work budget. Thus
 identically spelled parameters cannot capture actuals, unrelated sort IDs
 cannot compare equal, and the caller's substitution and memo are restored
 before checking the next operand. No body is rechecked or assumed valid
-from its type alone. The result is reversed into inference order. At a constant
-type head, `type_head` uses the same lookup and argument checks before
-deferring to the scoped checker for formation and possible unfolding.
+from its type alone. The result is reversed into inference order. A constant
+in a type goes through [shared inference](products.md) instead. `enter_sorts`
+binds normalized arguments with the same arity and simultaneous substitution
+rule; `Checker::instance` restores caller bindings even when lowering fails.
 
 `constant_matches_inline_proof_under_simultaneous_substitution` compares a
 reference at `(v, succ u)` with the explicit lambda on matching and mismatched
@@ -333,7 +338,8 @@ failed checks and four satisfied covers for lookup and each prefix harness,
 five for application, three each for `guarded_level_rules`,
 `exact_simultaneous_bindings` and `complete_signature`, and two each
 for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
-The six [scoped product harnesses](products.md) have seventeen covers in total.
+The eight [shared inference harnesses](products.md) also check let and projection
+cutoffs, conversion-dependent application and projection selection.
 The four [conversion harnesses](conversion.md) have twelve covers.
 The six [structure harnesses](structures.md) have fifteen covers;
 the shared `motive_universes` harness has three more.
@@ -442,8 +448,11 @@ sufficient memory. No consistency, resource bound or full Lean result follows.
 Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
 mutual groups, axioms, unsafe or partial definitions, opaque declarations,
-quotients, inductives outside the [supported schemas](inductives.md), unused projections or lets,
-literals and expression metadata. Before declining a recognized 3.2.0 record,
+quotients, inductives outside the [supported schemas](inductives.md),
+unchecked lets and projections, literals and expression metadata. Shared inference does not
+extend the inductive schemas: for example, a closed singleton whose family
+sort is hidden by a let declines rather than failing the literal sort check.
+Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the
 tables so far, including nested inductive declarations and recursor rules.
 See [inductive structure and its bounded telescope proof](inductives.md) for

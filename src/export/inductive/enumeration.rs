@@ -132,9 +132,9 @@ pub(in crate::export) fn check<R: BufRead>(
             return Err(Invalid("incorrect enumeration branch"));
         }
     }
-    recursor.recursor = Some(Recursor::Enumeration(EnumerationRecursor {
+    recursor.recursor = Some(Recursor::Enumeration(Box::new(EnumerationRecursor {
         family: owner,
         constructors: signatures.iter().map(|ctor| ctor.name).collect(),
-    }));
+    })));
     Ok(CheckedGroup::new(family, signatures, recursor))
 }

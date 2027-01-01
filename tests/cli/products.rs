@@ -1,4 +1,209 @@
-use super::{app, append, binder, definitions::definition, json, primitives, theorem, verdict};
+use super::{
+    Value, app, append, binder, definitions::definition, json, primitives, theorem, verdict,
+};
+
+#[test]
+fn shared_product_signature_is_formed_once() {
+    fn check(terms: &[Value], domain: u32, expected: [&str; 2]) {
+        let prefix = append(primitives(), terms);
+        for (body, expected) in [6, 0].into_iter().zip(expected) {
+            let binders = [
+                binder(domain + 1, "forallE", domain, 4),
+                binder(domain + 2, "lam", domain, body),
+            ];
+            let prefix = append(&prefix, &binders);
+            for declare in [definition, theorem] {
+                let declaration = declare(1, domain + 1, domain + 2);
+                let message = verdict(&append(&prefix, &[declaration]), expected);
+                if expected == "unsupported" {
+                    assert!(message.contains("scoped product limit"));
+                }
+            }
+        }
+    }
+
+    fn balanced(terms: &mut Vec<Value>, leaves: u32) -> u32 {
+        if leaves == 1 {
+            return 0;
+        }
+        let domain = balanced(terms, leaves / 2);
+        let body = balanced(terms, leaves - leaves / 2);
+        let index = 7 + terms.len() as u32;
+        terms.push(binder(index, "forallE", domain, body));
+        index
+    }
+
+    let decisive = ["", "invalid"];
+    let over_budget = ["unsupported"; 2];
+    for (last, extra, expected) in [
+        (19, 17, decisive),
+        (19, 19, decisive),
+        (20, 20, over_budget),
+    ] {
+        let mut terms = vec![binder(7, "forallE", 0, 0)];
+        for index in 8..=last {
+            terms.push(binder(index, "forallE", index - 1, index - 1));
+        }
+        terms.push(binder(last + 1, "forallE", last, extra));
+        check(&terms, last + 1, expected);
+    }
+    for (leaves, expected) in [
+        (16_384, decisive),
+        (20_000, decisive),
+        (24_996, decisive),
+        (24_998, ["unsupported", "invalid"]),
+        (25_000, over_budget),
+    ] {
+        let mut terms = Vec::new();
+        let domain = balanced(&mut terms, leaves);
+        check(&terms, domain, expected);
+    }
+}
+
+fn polymorphic_identity() -> String {
+    let mut identity = definition(1, 8, 9);
+    identity["def"]["levelParams"] = json!([2]);
+    append(
+        primitives(),
+        &[
+            json!({"il":1,"param":2}),
+            json!({"il":2,"succ":0}),
+            json!({"il":3,"succ":2}),
+            json!({"ie":7,"sort":1}),
+            binder(8, "forallE", 7, 3),
+            binder(9, "lam", 7, 5),
+            identity,
+            json!({"ie":10,"sort":2}),
+        ],
+    )
+}
+
+#[test]
+fn shared_signature_uses_each_universe_instance() {
+    for (level, expected) in [(2, ""), (3, "invalid")] {
+        let stream = append(
+            &polymorphic_identity(),
+            &[
+                json!({"ie":11,"const":{"name":1,"us":[3]}}),
+                app(12, 11, 10),
+                app(13, 12, 0),
+                json!({"ie":14,"const":{"name":1,"us":[level]}}),
+                app(15, 14, 0),
+                app(16, 15, 4),
+                binder(17, "forallE", 13, 16),
+                definition(3, 0, 17),
+            ],
+        );
+        verdict(&stream, expected);
+    }
+}
+
+#[test]
+fn forall_applied_domain_checks_the_whole_spine() {
+    for (name, levels, argument, expected) in [
+        (1, json!([3]), 0, ""),
+        (1, json!([3]), 10, "invalid"),
+        (1, json!([3]), 1, "invalid"),
+        (1, json!([2]), 0, "invalid"),
+        (1, json!([1]), 0, "invalid"),
+        (1, json!([]), 0, "invalid"),
+        (3, json!([3]), 0, "invalid"),
+    ] {
+        let prefix = append(
+            &polymorphic_identity(),
+            &[
+                json!({"ie":11,"const":{"name":name,"us":levels}}),
+                app(12, 11, 10),
+                app(13, 12, argument),
+                binder(14, "forallE", 13, 0),
+            ],
+        );
+        let stream = append(&prefix, &[definition(3, 10, 14)]);
+        verdict(&stream, expected);
+        if expected.is_empty() {
+            verdict(&append(&stream, &[json!({"ie":15,"sort":4})]), "malformed");
+            verdict(&append(&prefix, &[definition(3, 0, 14)]), "invalid");
+        }
+    }
+}
+
+#[test]
+fn forall_does_not_replace_an_applied_domain_by_its_sort() {
+    for (body, expected) in [(3, ""), (14, "invalid")] {
+        let stream = append(
+            &polymorphic_identity(),
+            &[
+                json!({"ie":11,"const":{"name":1,"us":[3]}}),
+                app(12, 11, 10),
+                app(13, 12, 0),
+                binder(14, "forallE", 1, 3),
+                binder(15, "forallE", 13, body),
+                definition(3, 0, 15),
+            ],
+        );
+        verdict(&stream, expected);
+    }
+}
+
+#[test]
+fn forall_preserves_applied_heads_under_binders() {
+    for (body, expected) in [(14, ""), (0, "invalid"), (15, "invalid")] {
+        let stream = append(
+            primitives(),
+            &[
+                binder(7, "forallE", 0, 0),
+                binder(8, "lam", 0, 1),
+                definition(1, 7, 8),
+                binder(9, "forallE", 0, 1),
+                binder(10, "lam", 0, 9),
+                definition(2, 7, 10),
+                json!({"ie":11,"const":{"name":1,"us":[]}}),
+                json!({"ie":12,"const":{"name":2,"us":[]}}),
+                app(13, 11, 1),
+                app(14, 11, 2),
+                app(15, 12, 2),
+                binder(16, "forallE", 13, body),
+                binder(17, "forallE", 0, 16),
+                binder(18, "lam", 13, 1),
+                binder(19, "lam", 0, 18),
+                theorem(3, 17, 19),
+            ],
+        );
+        verdict(&stream, expected);
+    }
+}
+
+#[test]
+fn forall_applied_body_requires_a_sort_after_substitution() {
+    let prefix = append(
+        &polymorphic_identity(),
+        &[
+            json!({"ie":11,"const":{"name":1,"us":[2]}}),
+            app(12, 11, 0),
+            app(13, 12, 1),
+            app(14, 12, 0),
+        ],
+    );
+    for (body, expected) in [(13, ""), (14, "invalid"), (12, "invalid")] {
+        let stream = append(
+            &prefix,
+            &[binder(15, "forallE", 0, body), definition(3, 0, 15)],
+        );
+        verdict(&stream, expected);
+    }
+    let proof = append(
+        &prefix,
+        &[
+            json!({"ie":15,"const":{"name":1,"us":[0]}}),
+            app(16, 15, 2),
+            app(17, 16, 1),
+            binder(18, "forallE", 1, 17),
+            binder(19, "forallE", 0, 18),
+            definition(3, 0, 19),
+        ],
+    );
+    assert!(verdict(&proof, "invalid").contains("expected a type"));
+}
 
 #[test]
 fn arrow_binder_then_quantified_argument() {

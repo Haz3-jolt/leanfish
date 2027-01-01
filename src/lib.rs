@@ -45,7 +45,7 @@ fn check_records<R: BufRead>(
             | export::Record::Expr(_)
             | export::Record::Level(_) => continue,
             export::Record::Structure(group) => {
-                group.publish(declarations)?;
+                group.publish(&arena, declarations)?;
                 #[cfg(test)]
                 {
                     decoder.published_groups += 1;
@@ -72,19 +72,43 @@ fn check_records<R: BufRead>(
                 name: declaration.name,
                 params: declaration.params,
                 ty: declaration.ty,
-                recursor: None,
                 body,
                 inductive: None,
+                recursor: None,
             },
         );
     }
-    if arena.has_pending() {
-        return Err(CheckError::Unsupported("expression"));
-    }
+    arena.check_pending()?;
     if declarations.is_empty() {
         return Err(CheckError::Malformed("no checked declaration"));
     }
     Ok(())
+}
+
+#[test]
+fn only_successful_definitions_publish_bodies() {
+    let identity = include_str!("../tests/fixtures/identity.ndjson");
+    let definition = identity.replace(r#""thm":{"#, r#""def":{"safety":"safe","hints":"opaque","#);
+    let wrong = definition.replace(r#""value":6"#, r#""value":5"#);
+    for input in [identity, &definition, &wrong] {
+        let mut declarations = Declarations::new();
+        let result = check_records(
+            &mut export::Decoder::new(input.as_bytes()),
+            &mut kernel::PrefixCache::default(),
+            &mut declarations,
+        );
+        if input == wrong {
+            assert!(matches!(result, Err(CheckError::Invalid(_))));
+            assert!(declarations.is_empty());
+        } else {
+            result.unwrap();
+            let body = declarations[&term::NameId(1)].body;
+            assert_eq!(
+                body.map(term::ExprId::index),
+                (input == definition).then_some(6)
+            );
+        }
+    }
 }
 
 #[test]

@@ -49,11 +49,11 @@ for pid in "${pids[@]}"; do
 done
 [[ $status == 0 && ! -e target/kani/kani-release.tar.gz ]]
 for pid in "${pids[@]:2}"; do
-    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 46 ]]
+    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 48 ]]
     for harness in kernel::structure::structure_application lifted_field export::inductive::motive_universes \
                    field_parameters telescope_arguments export::projection::{parameter_selection_and_lift,two_field_projection} \
                    kernel::product::conversion::proofs::{beta_zeta,projection_and_iota,structure_eta_guard,proof_irrelevance} \
-                   kernel::product::proofs::variable_edits \
+                   kernel::product::proofs::{variable_lift,variable_edits,let_and_projection_cutoffs,projection_selection} \
                    export::structure::proofs::{structure_formation,structure_rule} \
                    export::structure::singleton::singleton_elimination \
                    enumeration_telescope enumeration_elimination \

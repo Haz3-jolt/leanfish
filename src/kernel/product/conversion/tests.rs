@@ -154,7 +154,7 @@ fn two_field_projection_uses_the_checked_parameter_offset() {
     let mut decoder = crate::export::Decoder::new(export.as_bytes());
     while let Some(record) = decoder.next_record(&mut arena, &declarations).unwrap() {
         if let crate::export::Record::Structure(group) = record {
-            group.publish(&mut declarations).unwrap();
+            group.publish(&arena, &mut declarations).unwrap();
             break;
         }
     }

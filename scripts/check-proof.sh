@@ -31,7 +31,8 @@ for harness in export::projection::parameter_selection_and_lift export::projecti
                kernel::structure::structure_application \
                kernel::enumeration::{enumeration_application,enumeration_forwarding} \
                kernel::product::conversion::proofs::{beta_zeta,projection_and_iota,structure_eta_guard,proof_irrelevance} \
-               kernel::product::proofs::{formation,scoped_lookup,application,binder_cutoffs,variable_lift,variable_edits}; do
+               kernel::product::proofs::{formation,scoped_lookup,application,binder_cutoffs,variable_lift,variable_edits} \
+               kernel::product::proofs::{let_and_projection_cutoffs,projection_selection}; do
     timeout -k 10s 120s cargo kani --lib --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
 for harness in lifted_field field_parameters telescope_arguments; do

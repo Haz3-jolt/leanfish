@@ -27,6 +27,16 @@ fn cases(mut check: impl FnMut(&str, &str)) {
     );
     check(&EXPORT.replace("Witness", "Evidence"), "");
     let token = isolated(1);
+    let computed_sort = token
+        .replace(
+            r#"{"inductive":"#,
+            r#"{"il":3,"succ":1}
+{"ie":14,"sort":3}
+{"ie":15,"letE":{"name":7,"type":14,"value":0,"body":4,"nondep":false}}
+{"inductive":"#,
+        )
+        .replace(r#""numParams":0,"type":0}"#, r#""numParams":0,"type":15}"#);
+    check(&computed_sort, "unsupported");
     let alias = super::append(
         &token,
         &[

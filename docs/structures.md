@@ -84,8 +84,11 @@ family, a validator passes its checked family signature, constructors in
 tag order and recursor to `CheckedGroup::new`. This gives a group with
 two more signatures than constructors. Before inserting anything, `publish`
 checks for duplicate canonical names within the group and collisions with
-the single `Declarations` map. A collision on the last member leaves the
-whole map unchanged. The structure validator still requires one constructor.
+the single `Declarations` map. The shared checker then checks each signature
+as a type with only earlier group members locally visible. A collision or a
+typing failure on the last member leaves the whole map unchanged. For
+[projection typing](projections.md), the family records the constructor and
+verified telescope lengths. The structure validator still requires one constructor.
 The shared batch representation grants no additional semantic acceptance.
 
 The compact checker declines structure elimination without consuming frames.

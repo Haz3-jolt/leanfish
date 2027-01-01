@@ -2,13 +2,13 @@ use crate::CheckError::{self, Invalid, Unsupported};
 use crate::Declarations;
 use crate::context::{BinderType, LocalContext, apply, lookup};
 use crate::level::{LevelId, Scope};
-use crate::term::{Arena, Expr, ExprId, NameId, Recursor, Theorem};
+use crate::term::{Arena, Expr, ExprId, Recursor, Theorem};
 
 mod definition;
 mod enumeration;
 #[cfg(any(test, kani))]
 mod eta;
-mod product;
+pub(crate) mod product;
 #[cfg(kani)]
 mod structure;
 
@@ -142,7 +142,7 @@ impl<'a> Simple<'a> {
         if !self.allows_scoped_products && matches!(arena.get(domain), Expr::Pi { .. }) {
             return Err(product::DOMAIN);
         }
-        check_domain(arena, context, domain, scope, self.declarations)
+        check_domain(arena, context, domain, scope)
     }
 }
 
@@ -159,7 +159,7 @@ pub(super) fn check_declaration(
         Judgment::Theorem(cache) => check_simple(arena, declaration, &mut simple, cache),
         Judgment::Definition => definition::check_definition(arena, declaration, &mut simple),
     };
-    if allows_scoped_products && matches!(result, Err(Unsupported(_))) {
+    if allows_scoped_products && let Err(Unsupported(_)) = result {
         return product::check(arena, declaration, declarations, theorem);
     }
     result
@@ -266,35 +266,9 @@ fn check_simple_domain(
         Expr::Pi { .. } => Err(product::DOMAIN),
         Expr::Const { .. } => Err(Unsupported("constant in a type")),
         Expr::App { .. } => Err(Unsupported("application in a type")),
-        Expr::Let { .. } | Expr::Proj { .. } => Err(product::DOMAIN),
+        Expr::Let { .. } | Expr::Proj { .. } => Err(Unsupported("dependent domain")),
         Expr::Lam { .. } => Err(Invalid("lambda used as a type")),
     }
-}
-
-fn with_constant<'a, T>(
-    declarations: &Declarations,
-    name: NameId,
-    levels: &[LevelId],
-    scope: &mut Scope<'a>,
-    check: impl FnOnce(ExprId, &mut Scope<'a>) -> Result<T, CheckError>,
-) -> Result<T, CheckError> {
-    let decl = declarations.get(&name).ok_or(Invalid("unknown constant"))?;
-    scope.with_arguments(&decl.params, levels, |instance| check(decl.ty, instance))
-}
-
-fn type_head<'a>(
-    arena: &'a Arena,
-    ty: ExprId,
-    scope: &mut Scope,
-    declarations: &Declarations,
-) -> Result<&'a Expr, CheckError> {
-    let expr = arena.get(ty);
-    let Expr::Const { name, levels } = expr else {
-        return Ok(expr);
-    };
-    with_constant(declarations, *name, levels, scope, |_, _| {
-        Err(Unsupported("constant in a type"))
-    })
 }
 
 fn check_domain(
@@ -302,9 +276,8 @@ fn check_domain(
     context: &mut LocalContext,
     expr: ExprId,
     scope: &mut Scope,
-    declarations: &Declarations,
 ) -> Result<BinderType, CheckError> {
-    let expr = type_head(arena, expr, scope, declarations)?;
+    let expr = arena.get(expr);
     let Expr::Pi { domain, body } = *expr else {
         return check_simple_domain(context, expr, |id| scope.sort(id));
     };
@@ -402,7 +375,7 @@ fn check_prop(
 ) -> Result<Vec<BinderType>, CheckError> {
     let prefix = context.len();
     loop {
-        match *type_head(arena, ty, scope, simple.declarations)? {
+        match *arena.get(ty) {
             Expr::Pi { domain, body } => {
                 let binder = simple.binder(arena, context, domain, scope)?;
                 context.push(binder);
@@ -412,8 +385,8 @@ fn check_prop(
                 context.push(check_goal(context, index)?);
                 return Ok(context.drain(prefix..).rev().collect());
             }
-            Expr::App { .. } | Expr::Let { .. } | Expr::Proj { .. } => {
-                return Err(Unsupported("computed proposition"));
+            Expr::Const { .. } | Expr::App { .. } | Expr::Let { .. } | Expr::Proj { .. } => {
+                return Err(Unsupported("dependent proposition"));
             }
             _ => return Err(Invalid("expected a proposition")),
         }
@@ -448,7 +421,7 @@ fn infer<const DEFINITION: bool>(
     'visit: loop {
         let mut replacement = None;
         let mut ty = match *arena.get(value) {
-            Expr::Let { .. } | Expr::Proj { .. } => return Err(product::DOMAIN),
+            Expr::Let { .. } | Expr::Proj { .. } => return Err(Unsupported("dependent term")),
             Expr::Lam { domain, body } => {
                 let binder = simple.binder(arena, &mut context, domain, scope)?;
                 context.push(binder);
@@ -497,20 +470,14 @@ fn infer<const DEFINITION: bool>(
                 }
             }
             Expr::Pi { .. } if DEFINITION => {
-                let sort = definition::product_sort(
-                    arena,
-                    value,
-                    &mut context,
-                    scope,
-                    simple.declarations,
-                )?;
+                let sort = definition::product_sort(arena, value, &mut context, scope)?;
                 vec![BinderType::Sort(sort)]
             }
             Expr::Pi { .. } => {
                 if !simple.allows_scoped_products {
                     return Err(Unsupported("product as a term"));
                 }
-                let arrow = check_domain(arena, &mut context, value, scope, simple.declarations);
+                let arrow = check_domain(arena, &mut context, value, scope);
                 replacement = Some(match arrow {
                     Err(product::DOMAIN) => return Err(Unsupported("product as a term")),
                     result => result?,
@@ -560,6 +527,7 @@ fn infer<const DEFINITION: bool>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::term::NameId;
 
     #[test]
     fn recursor_dispatch_precedes_argument_collection() {
@@ -578,9 +546,9 @@ mod tests {
                 name,
                 params: vec![],
                 ty,
-                recursor: Some(recursor),
                 body: None,
                 inductive: None,
+                recursor: Some(recursor),
             };
             let declarations = Declarations::from([(name, declaration)]);
             let mut scope = Scope::new(&terms.arena.levels, &[]).unwrap();
@@ -610,10 +578,10 @@ mod tests {
             Err(Unsupported("direct recursion elimination"))
         );
         for constructors in [vec![], vec![NameId(4), NameId(3)]] {
-            let enumeration = Recursor::Enumeration(EnumerationRecursor {
+            let enumeration = Recursor::Enumeration(Box::new(EnumerationRecursor {
                 family,
                 constructors: constructors.into_boxed_slice(),
-            });
+            }));
             assert_eq!(
                 check(enumeration),
                 Err(Unsupported("partial enumeration recursor"))
@@ -965,16 +933,22 @@ mod tests {
                     ty,
                     value,
                 };
-                assert_eq!(
-                    check_simple(
-                        &terms.arena,
-                        &theorem,
-                        &mut Simple::new(&Declarations::new(), true),
-                        &mut cache
-                    ),
-                    separate(&terms.arena, &theorem),
-                    "{theorem:?}"
-                );
+                let declarations = Declarations::new();
+                let mut simple = Simple::new(&declarations, true);
+                let proof = check_simple(&terms.arena, &theorem, &mut simple, &mut cache);
+                assert_eq!(proof, separate(&terms.arena, &theorem), "{theorem:?}");
+                let definition = definition::check_definition(&terms.arena, &theorem, &mut simple);
+                for (is_theorem, fast) in [(true, proof), (false, definition)] {
+                    if !matches!(fast, Err(Unsupported(_))) {
+                        let shared =
+                            product::check(&terms.arena, &theorem, &declarations, is_theorem);
+                        assert_eq!(
+                            fast.is_ok(),
+                            shared.is_ok(),
+                            "{theorem:?}: {fast:?} vs {shared:?}"
+                        );
+                    }
+                }
                 let _ = terms.compare(&mut cache, &theorem);
             }
         }

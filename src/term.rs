@@ -1,5 +1,7 @@
 use crate::CheckError;
 use crate::level::{LevelId, Levels};
+use std::cell::RefCell;
+use std::collections::BTreeSet;
 
 #[cfg_attr(kani, derive(kani::Arbitrary))]
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -70,9 +72,22 @@ pub struct Signature {
     pub name: NameId,
     pub params: Vec<NameId>,
     pub ty: ExprId,
-    pub recursor: Option<Recursor>,
     pub body: Option<ExprId>,
     pub inductive: Option<Box<InductiveInfo>>,
+    pub recursor: Option<Recursor>,
+}
+
+impl Signature {
+    pub fn identity_domain(&self, arena: &Arena) -> Option<LevelId> {
+        if let Expr::Lam { domain, body } = *arena.get(self.body?)
+            && let Expr::Sort(level) = *arena.get(domain)
+            && arena.get(body) == &Expr::BVar(0)
+        {
+            Some(level)
+        } else {
+            None
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -95,13 +110,34 @@ pub struct ConstructorInfo {
     pub rhs: Option<ExprId>,
 }
 
+pub(crate) fn projection_field(
+    owner: NameId,
+    family: NameId,
+    head: NameId,
+    parameters: usize,
+    arguments: usize,
+    fields: usize,
+    index: usize,
+) -> Result<(), CheckError> {
+    if owner != family || head != owner {
+        return Err(CheckError::Invalid("projection receiver type mismatch"));
+    }
+    if arguments != parameters {
+        return Err(CheckError::Unsupported("projection instance mismatch"));
+    }
+    if index >= fields {
+        return Err(CheckError::Invalid("projection index out of range"));
+    }
+    Ok(())
+}
+
 #[derive(Debug, Eq, PartialEq)]
 pub enum Recursor {
     Structure(StructureRecursor),
     GeneralStructure,
     Direct,
     Indexed(crate::indexed::Eliminator),
-    Enumeration(EnumerationRecursor),
+    Enumeration(Box<EnumerationRecursor>),
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -120,7 +156,7 @@ pub struct EnumerationRecursor {
 #[derive(Default)]
 pub struct Arena {
     expressions: Vec<Expr>,
-    pending: Vec<(u32, std::cell::Cell<bool>)>,
+    pending: RefCell<BTreeSet<u32>>,
     pub levels: Levels,
 }
 
@@ -148,18 +184,22 @@ impl Arena {
 
     pub fn push_pending(&mut self, index: u32, expr: Expr) -> Result<ExprId, CheckError> {
         let id = self.push(index, expr)?;
-        self.pending.push((index, std::cell::Cell::new(true)));
+        self.pending.get_mut().insert(index);
         Ok(id)
     }
 
     pub fn checked(&self, id: ExprId) {
-        if let Ok(index) = self.pending.binary_search_by_key(&id.0, |entry| entry.0) {
-            self.pending[index].1.set(false);
-        }
+        self.pending.borrow_mut().remove(&id.0);
     }
 
-    pub fn has_pending(&self) -> bool {
-        self.pending.iter().any(|(_, pending)| pending.get())
+    pub fn check_pending(&self) -> Result<(), CheckError> {
+        match self.pending.borrow().first() {
+            Some(&index) => Err(CheckError::Unsupported(match self.get(ExprId(index)) {
+                Expr::Proj { .. } => "unchecked projection",
+                _ => "unchecked let",
+            })),
+            None => Ok(()),
+        }
     }
 
     pub fn resolve(&self, index: u32) -> Result<ExprId, CheckError> {

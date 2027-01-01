@@ -1,19 +1,34 @@
 # Projection boundary (LEAN-19)
 
-The [release converter](conversion.md) now executes projections on checked
-constructors. The original LEAN-19 isolated tests and measurements below
-are historical. Release builds decode exactly `typeName`, `idx` and
+**Release typing and conversion (LEAN-60/61).** Decode exactly `typeName`, `idx` and
 `struct` as unsigned 32-bit indices, resolving the name and the earlier
-expression. Bad payloads are malformed. An unused projection still returns
-`Unsupported` at EOF. The separate LEAN-19 semantic model is compiled only
-for tests and Kani.
+expression. Bad payloads are malformed. The retained LEAN-57 pending set
+keeps a projection unsupported at EOF until a successful typing walk uses
+it. This is not a cache of receiver types: every use is checked again.
+
+After the [structure schema](structures.md) verifies the family, constructor
+and rule, record the constructor and the parameter and field counts from
+the verified telescope on the family. The projection
+flag alone never provides a descriptor. `kernel/product/projection.rs`
+infers the receiver (including **all** constructor arguments), exposes the
+family application via shared `whnf`, checks `projection_field` and
+instantiates the checked constructor with the receiver's normalized levels.
+Aliases unfold only from checked bodies at the receiver's level instance.
+Require an earlier owner declaration and select metadata by the inferred
+family, not the claimed owner. A verified multi-constructor family or a
+mismatch with the claimed owner is invalid. Missing descriptors decline.
+Substitute each actual parameter, then projections of earlier fields, into
+the telescope. Select the next domain. Multiple fields are supported, but
+formation still excludes dependencies on earlier fields.
+The [release converter](conversion.md) separately reduces projections on
+checked constructors. The original LEAN-19 model below is test/Kani-only.
 
 **AC-1.** Check the instantiated receiver, select an existing field, substitute
 the receiver's parameters, and reduce only on a matching, fully applied and
 type-checked constructor. Decline unsupported dependencies and opaque types.
 Test: `cargo test --locked projection`
 
-## Conditional rule
+## Original conditional rule (LEAN-19)
 
 `DataStructure` is a private borrowed view constructed **only by the fixtures
 and proof**, not a verifier for declarations. Activation requires LEAN-15's
@@ -83,7 +98,7 @@ and a forged `CargoPair` owner on a `RenamedPair`. The script also checks the
 three kernel errors in `BadProjections.lean` (including a `Nat` receiver).
 `Packed.value` is valid in Lean but its earlier-field dependency remains outside
 the fragment. No Lean result is used for authorization. The prefix probe
-stops at the first unconsumed `proj` with `unsupported: expression` (exit 2).
+stops at the first unconsumed `proj` with `unsupported: unchecked projection` (exit 2).
 With LEAN-55 and shared conversion, the locked release checks both complete
 exported pairs and the frozen `Prod` accessors. The CLI regression also
 mutates the second accessor's field index and disables projection permission.
@@ -108,6 +123,7 @@ declarations and zero decisions.
 With LEAN-15 (`f95da56cb891`), both `084` and the regenerated pair export
 decline at `structure shape` on line 64, before the first projection on
 line 70. Both have two parameters and two fields; the checked fragment
-requires one of each. The CLI accepts the `NBox` group but declines a
-subsequent `proj` as `unsupported: expression`. Mathlib record 197 is still
-a target, not measured progress.
+requires one of each. That earlier CLI declined even a `proj` after `NBox`.
+The shared checker now tests successful and forged uses via `cargo test
+--locked --test cli projections::`, including a swapped and an out-of-range
+second field.

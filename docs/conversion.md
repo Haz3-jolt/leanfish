@@ -98,7 +98,7 @@ major position, structure eta eligibility (0–2 constructors, arbitrary flags
 and index count), and the proof/data decision for arbitrary proposition tests
 and potentially unavailable conversion evidence. Existing product harnesses
 cover variable edits, lookup, product formation and application with an
-identity comparison callback. These are conditional steps, not proofs of
+abstract conversion callback. These are conditional steps, not proofs of
 inference, recursion, general eta, uniqueness, scope restoration, descriptor
 construction, the entire level solver or end-to-end soundness.
 

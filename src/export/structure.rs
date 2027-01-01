@@ -264,14 +264,22 @@ impl CheckedGroup {
         Self(members.collect())
     }
 
-    pub fn publish(self, declarations: &mut Declarations) -> Result<(), CheckError> {
+    pub fn publish(self, arena: &Arena, declarations: &mut Declarations) -> Result<(), CheckError> {
         let mut names = HashSet::with_capacity(self.0.len());
         for member in &self.0 {
             if !names.insert(member.name) || declarations.contains_key(&member.name) {
                 return Err(Invalid("duplicate declaration name"));
             }
         }
-        declarations.extend(self.0.into_iter().map(|member| (member.name, member)));
+        let mut families = Declarations::with_capacity(self.0.len());
+        for member in self.0 {
+            let mut checker =
+                crate::kernel::product::Checker::new(arena, declarations, &member.params)?;
+            checker.families = Some(&families);
+            checker.ensure_sort(member.ty)?;
+            families.insert(member.name, member);
+        }
+        declarations.extend(families);
         Ok(())
     }
 }
@@ -300,7 +308,9 @@ mod tests {
             assert_eq!(group.0, expected);
 
             let mut declarations = Declarations::new();
-            group.publish(&mut declarations).unwrap();
+            let mut arena = Arena::default();
+            arena.push(0, Expr::Sort(LevelId::ZERO)).unwrap();
+            group.publish(&arena, &mut declarations).unwrap();
             assert_eq!(declarations.len(), expected.len());
             for member in expected {
                 assert_eq!(declarations.get(&member.name), Some(&member));
@@ -313,7 +323,7 @@ mod tests {
         let group = CheckedGroup::new(signature(1), [signature(2), signature(2)], signature(3));
         let mut declarations = Declarations::new();
         assert_eq!(
-            group.publish(&mut declarations),
+            group.publish(&Arena::default(), &mut declarations),
             Err(Invalid("duplicate declaration name"))
         );
         assert!(declarations.is_empty());
@@ -326,7 +336,7 @@ mod tests {
         existing.params.push(NameId(5));
         let mut declarations = Declarations::from([(existing.name, existing)]);
         assert_eq!(
-            group.publish(&mut declarations),
+            group.publish(&Arena::default(), &mut declarations),
             Err(Invalid("duplicate declaration name"))
         );
         assert_eq!(declarations.len(), 1);

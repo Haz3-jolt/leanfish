@@ -211,9 +211,9 @@ impl DeclRefs {
                 .map(|&id| decoder.name(id))
                 .collect::<Result<_, _>>()?,
             ty: arena.resolve(self.r#type)?,
-            recursor: None,
             body: None,
             inductive: None,
+            recursor: None,
         })
     }
 }
@@ -466,21 +466,22 @@ impl Line {
             }))
         }
 
-        fn entry(input: &mut &str, separator: char) -> Option<Field> {
-            match field(input, separator)? {
-                "ie" => Some(Field::Ie(index(input)?)),
-                "lam" => Some(Field::Lam(binder(input)?)),
-                "forallE" => Some(Field::ForallE(binder(input)?)),
-                _ => None,
+        let (mut ie, mut term) = (None, None);
+        for separator in ['{', ','] {
+            match field(&mut input, separator)? {
+                "ie" => ie = Some(index(&mut input)?),
+                kind @ ("lam" | "forallE") => term = Some((kind, binder(&mut input)?)),
+                _ => return None,
             }
         }
-
-        let first = entry(&mut input, '{')?;
-        let second = entry(&mut input, ',')?;
         if !matches!(input, "}" | "}\n") {
             return None;
         }
-        Self::indexed(first, second)
+        match term? {
+            ("lam", lam) => Some(Self::Lam { ie: ie?, lam }),
+            ("forallE", forall_e) => Some(Self::Pi { ie: ie?, forall_e }),
+            _ => None,
+        }
     }
 
     fn indexed(first: Field, second: Field) -> Option<Self> {
@@ -610,30 +611,37 @@ impl<R: BufRead> Decoder<R> {
         Ok((arena.resolve(binder.r#type)?, arena.resolve(binder.body)?))
     }
 
-    fn other_expr(&self, arena: &Arena, expr: OtherExpr) -> Result<Expr, CheckError> {
+    fn other_expr(
+        &self,
+        arena: &mut Arena,
+        ie: u32,
+        expr: OtherExpr,
+    ) -> Result<ExprId, CheckError> {
         match expr {
             OtherExpr::LetE(Object(binding)) => {
                 self.name(binding.name)?;
-                Ok(Expr::Let {
-                    ty: arena.resolve(binding.r#type)?,
-                    value: arena.resolve(binding.value)?,
-                    body: arena.resolve(binding.body)?,
-                })
+                let ty = arena.resolve(binding.r#type)?;
+                let value = arena.resolve(binding.value)?;
+                let body = arena.resolve(binding.body)?;
+                return arena.push_pending(ie, Expr::Let { ty, value, body });
             }
             OtherExpr::Proj(Object(projection)) => {
                 let (owner, index, receiver) = self.projection(arena, projection)?;
-                Ok(Expr::Proj {
-                    owner,
-                    index,
-                    receiver,
-                })
+                return arena.push_pending(
+                    ie,
+                    Expr::Proj {
+                        owner,
+                        index,
+                        receiver,
+                    },
+                );
             }
             OtherExpr::Mdata(Object(metadata)) => {
                 arena.resolve(metadata.expr)?;
-                Err(Unsupported("expression"))
             }
-            OtherExpr::Literal => Err(Unsupported("expression")),
+            OtherExpr::Literal => {}
         }
+        Err(Unsupported("expression"))
     }
 
     fn projection(
@@ -659,13 +667,18 @@ impl<R: BufRead> Decoder<R> {
         let name = self.name(decl.name)?;
         let ty = arena.resolve(decl.r#type)?;
         let value = arena.resolve(decl.value)?;
-        let mut members = std::collections::HashSet::new();
-        for member in decl.all {
-            if !members.insert(self.name(member)?) {
-                return Err(Malformed("duplicate declaration group member"));
+        let contains_name = if let [member] = decl.all.as_slice() {
+            self.name(*member)? == name
+        } else {
+            let mut members = std::collections::HashSet::new();
+            for &member in &decl.all {
+                if !members.insert(self.name(member)?) {
+                    return Err(Malformed("duplicate declaration group member"));
+                }
             }
-        }
-        if !members.contains(&name) {
+            members.contains(&name)
+        };
+        if !contains_name {
             return Err(Malformed("invalid declaration group"));
         }
         let params = decl
@@ -673,7 +686,7 @@ impl<R: BufRead> Decoder<R> {
             .into_iter()
             .map(|index| self.name(index))
             .collect::<Result<_, _>>()?;
-        if members.len() != 1 {
+        if decl.all.len() != 1 {
             return Err(Unsupported("mutual declaration"));
         }
         Ok(Theorem {
@@ -834,7 +847,7 @@ impl<R: BufRead> Decoder<R> {
             }
             Line::OtherExpr { ie, expr } => {
                 arena.check_next(ie)?;
-                Record::Expr(arena.push_pending(ie, self.other_expr(arena, expr)?)?)
+                Record::Expr(self.other_expr(arena, ie, expr)?)
             }
             Line::Opaque {
                 opaque: Object(opaque),
@@ -968,6 +981,10 @@ mod binder_tests {
             assert!(serde_json::from_str::<Line>(input).is_err(), "{input:?}");
             compare_suffix(input, Err(Malformed("invalid export record")));
         };
+        reject(r#"{"ie":7,"ie":7}"#);
+        let payload = LAM.strip_prefix(r#"{"ie":7,"#).unwrap();
+        let field = payload.strip_suffix('}').unwrap();
+        reject(&format!("{{{field},{field}}}"));
         for line in BINDERS {
             for end in 1..line.len() {
                 reject(&line[..end]);

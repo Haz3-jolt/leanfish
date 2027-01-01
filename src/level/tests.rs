@@ -101,6 +101,34 @@ fn simultaneous_universe_substitution() {
 }
 
 #[test]
+fn interned_universes_rebind_simultaneously() {
+    let levels = Levels(vec![
+        Param(PARAMS[0]),
+        Param(PARAMS[1]),
+        Succ(LevelId(1)),
+        IMax(LevelId(1), LevelId(2)),
+    ]);
+    let mut scope = Scope::new(&levels, &PARAMS).unwrap();
+    let first = scope.sort(LevelId(1)).unwrap();
+    let second = scope.sort(LevelId(2)).unwrap();
+    let successor = scope.successor(first).unwrap();
+    let expected = scope
+        .with_arguments(&PARAMS, &[LevelId(2), LevelId(3)], |instance| {
+            instance.sort(LevelId(4))
+        })
+        .unwrap();
+    let caller = scope.enter_sorts(&PARAMS, &[second, successor]).unwrap();
+    assert_eq!(scope.sort(LevelId(4)), Ok(expected));
+    let nested = scope.enter_sorts(&PARAMS, &[successor, 0]).unwrap();
+    assert_eq!(scope.sort(LevelId(4)), Ok(0));
+    scope.restore(nested);
+    assert_eq!(scope.sort(LevelId(4)), Ok(expected));
+    scope.restore(caller);
+    assert_eq!(scope.sort(LevelId(1)), Ok(first));
+    assert_eq!(scope.sort(LevelId(2)), Ok(second));
+}
+
+#[test]
 fn callback_error_restores_caller_scope_and_memo() {
     let levels = Levels(vec![Param(PARAMS[0]), Param(PARAMS[1]), Param(PARAMS[0])]);
     let mut outer = Scope::new(&levels, &PARAMS).unwrap();

@@ -56,7 +56,8 @@ The script exports the three theorems independently. To replay the rejected
 source `BadEta.lean`, it changes the inner application in `etaOuter` from
 `g y` to `g x` under the lambda (argument expression 5 → 6). The final
 argument remains `#0`, so stripping a trailing application alone is unsound.
-The frozen streams are unmodified.
+The frozen streams are unmodified. Shared inference uses typed function eta
+in release conversion for all three.
 
 | Stdin | Lean kernel | Local release |
 | --- | --- | --- |

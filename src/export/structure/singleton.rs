@@ -44,9 +44,9 @@ pub(super) fn check(
     let family = owner.decl.signature(decoder, arena)?;
     let constructor = ctor.decl.signature(decoder, arena)?;
     let recursor = rec.decl.signature(decoder, arena)?;
-    let level = match *arena.get(family.ty) {
-        Expr::Sort(level) => level,
-        ref expr if crate::export::inductive::needs_reduction(expr) => {
+    let level = match arena.get(family.ty) {
+        Expr::Sort(level) => *level,
+        expr if crate::export::inductive::needs_reduction(expr) => {
             return Err(Unsupported("singleton sort requires reduction"));
         }
         _ => return Err(Invalid("singleton family must be a sort")),

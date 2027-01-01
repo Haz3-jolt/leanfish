@@ -1,7 +1,11 @@
-# Scoped product domains (LEAN-22)
+# Shared dependent inference (LEAN-60)
 
 When the [format profile](export31.md) permits it, `check_declaration` restarts
-both walks on `Unsupported` from the simple checker.
+both walks after `Unsupported` from the compact checker. Both theorem and
+definition checking use `kernel::product::Checker`. Checked inductive groups
+use its `ensure_sort` before atomic publication, in addition to the separate
+formation, positivity and eliminator checks. `push_type` extends the same
+context for clients checking telescopes.
 `arrow_binder_then_quantified_argument` exercises a `P → P` binder followed
 by an ignored quantified argument: the argument still has to be a proposition,
 not a product ending in a proof. The retry in `src/kernel/product.rs` starts
@@ -10,16 +14,29 @@ single `BinderType::Var` or `Sort`. Instead, intern syntax with normalized
 sort IDs per declaration. Equal IDs mean identical syntax modulo binder
 names, binder info and level normalization. They **never** cache typing:
 infer both uses of an open expression in their own contexts.
-The fallback shares only the earlier verified declarations with the simple
-walk. A constant carries its name and normalized universe instance;
-lookup, arity and caller scope are checked before instantiating its signature.
-`product_fallback_checks_constant_arguments` exercises this boundary.
+`lower` reads the existing arena. For each constant, resolve the canonical
+name and check arity and caller scope. Intern the entire vector of normalized
+level IDs, not raw wire IDs. Infer by lowering the verified signature under
+that simultaneous substitution. `Scope::restore` reinstates the caller's
+bindings and level memo; all instances share the normal form interner.
+Within a check, reuse lowered syntax by arena index and substitution: the
+caller or a signature name (fixing the parameter order) paired with its
+interned level vector. Clear that cache with pending lets and projections before the
+next check. Each initial lowering step (including a cache hit) reserves one
+inference step for that root. Each use consumes a reservation or charges the
+remaining budget, including each binder in an iterative product walk. Unused
+reservations expire at the next root. Instantiating verified signatures and
+bodies, universe arguments, rewrites and reductions never draw on or create
+these reservations.
 
 * Infer `Sort u : Sort (succ u)`. Look up `#i` in the prefix before its
   binder, lifting the stored type by `i + 1` when using it here.
 * For `∀ x : A, B`, require `A : Sort u` before extending by **A**, not
-  by `Sort u`. Require `B : Sort v` in that extended context. Pop the
-  binder and use `Scope::product_sort(&[u], v)` for `Sort (imax u v)`.
+  by `Sort u`. Require `B : Sort v` in that extended context. Lower and
+  form consecutive products iteratively, charging each binder but reserving
+  recursive depth for domains and the final body. `Scope::product_sort`
+  folds `imax` from the last domain back to the first. Restore the original
+  context length on both success and failure.
   For a lambda with the same domain, infer the body type in that context
   and build the corresponding product. No proposition shortcut skips a
   domain, even when `v = 0`.
@@ -28,11 +45,21 @@ lookup, arity and caller scope are checked before instantiating its signature.
   the codomain. At cutoff `d`, keep smaller indices, replace `#d` by
   `a` lifted by `d`, and lower larger indices by one. Lifting shifts only
   indices at or above the cutoff. Only a binder body increases the cutoff.
-* Require the declared type to inhabit a sort, specifically `Prop` for a
-  theorem. For both theorems and safe definitions, compare the entire declared
-  type with the inferred type of the value by [conversion](conversion.md). Exceeding
-  128 recursive steps per descent or 100,000 combined inference and rewrite
-  visits per declaration also declines. The level budget applies separately.
+* For an ordinary `let`, form the annotation and check the value even if
+  unused. Substitute that value capture-free in the body before inference.
+  A let binds only in its body, not its annotation or value. Neither value of
+  `nondep` changes these checks. [Projections](projections.md) use the same substitution
+  on the checked constructor telescope.
+* Form the declared type once. Require a sort, specifically `Prop` for a
+  theorem. Compare the entire inferred type of the value with the same
+  lowered declaration. Complete pending lets and projections only on success.
+  Types built solely from normalized sorts,
+  variables and products are rigid: none of these reductions can change
+  them, so distinct interned IDs suffice to reject a mismatch without a
+  second traversal. Otherwise use [shared conversion](conversion.md) for
+  weak-head reduction, congruence, typed eta and proof irrelevance.
+  Depth 128 and 100,000 work units bound each checker's
+  recursive traversals and universe arguments; normalization has a separate budget.
 
 ## Proof boundary
 
@@ -41,18 +68,23 @@ lookup, arity and caller scope are checked before instantiating its signature.
 * `scoped_lookup`: every index in every prefix of eight arbitrary IDs,
   including overflow, yields precisely the selected ID and required lift
   or an error.
-* `formation`: arbitrary domain and body types must both be sorts; using a
+* `formation`: only a sort permits appending the original domain to a
+  one-entry context. Arbitrary domain and body types must both be sorts; using a
   numeric `imax` callback yields zero exactly for a zero body. The shared
   LEAN-14 `level::product_universes` checks the fold up to four domains over
   three numeric levels. Actual sort IDs are **not** numbers to maximize:
   production uses the guarded level join, not the proof callback.
 * `application`: arbitrary inputs select the codomain and substitution of
-  the supplied term exactly for a product and matching domain ID when
-  the comparison callback is identity of IDs. Production uses conversion.
+  the supplied term exactly for a product whose comparison callback succeeds.
+  The callback models identical IDs or a successful conversion.
 * `binder_cutoffs` checks child selection, binder depth and reconstruction
-  for products, lambdas, applications, lets and projections. `variable_lift`
-  and `variable_edits` check the index laws, overflow and replacement callback
-  arguments for arbitrary machine indices and each replacement constructor.
+  for arbitrary children and all reachable cutoffs. `variable_lift` and `variable_edits` check
+  the index laws, overflow and replacement callback arguments for arbitrary
+  machine indices.
+* `let_and_projection_cutoffs` checks all three let operands and the
+  projection receiver, including call counts, cutoffs and reconstruction
+  with arbitrary replacement IDs. `projection_selection` checks family, head, arity
+  and field bounds, assuming verified descriptor and rigid receiver judgments.
 
 These are local implications, not an induction over the recursive walks.
 They assume correct subjudgments, interning, scoped sort IDs, callback
@@ -60,6 +92,86 @@ implementations and context construction. They do not verify the whole
 normalizer, recursion, parser, dispatch, final comparison or executable.
 
 ## Verification and integration
+
+LEAN-60 AC-1: Check universes, constants, dependent application and binder
+scope across products, lambdas, lets and verified projections; reject invalid
+arguments, unverified bodies, forward references and forged fields.
+`projection_receiver_head` compares direct and abbreviated `Parcel Prop`,
+a different verified family and a reducible applied alias.
+Test: `cargo test --locked --workspace && bash scripts/check-release.sh target/release/leanfish`
+
+LEAN-60 AC-2: `paired_binders_match_separate_walks` compares the compact
+decisions with shared checking on 4,096 generated type/value pairs in each
+declaration mode. `shared_product_signature_is_formed_once` checks both dense
+DAGs and balanced trees shared between a declared binder and a lambda in both
+modes. The valid and incorrect bodies cost `4 * leaves + 14` and
+`4 * leaves + 8` units respectively on the balanced trees. At 24,996 leaves
+both decisions fit; at 24,998 only the rejection fits; at 25,000 both decline.
+`shared_signature_uses_each_universe_instance` distinguishes
+two instantiations of the same signature. `wide_enumeration_telescopes`
+accepts 124, 125 and 128 constructors and rejects a forged last branch at
+each width. `wide_product_rechecks_open_domains_and_restores_the_prefix`
+checks a late ill-typed binder and context cleanup.
+`dependent_projection_under_binders` uses an earlier definition,
+a projected proposition and a let in both declaration kinds. The pinned
+release differential includes `recover`, `transportProof`, `recoverAlias`
+and five mutations. It also compares `recoverAbbrev` through its accessor
+and with the projection directly under the alias-typed binder, plus a bad
+field. With general structure dependencies, `--structures`
+additionally checks `instHAdd`, `chooseRight` on a newly constructed renamed
+pair and forged companions (including changing just the return field type). Set
+`MATHLIB_PREFIX` to the private 512-record prefix to test through record 244.
+`--combined` also requires the projection equation after conversion integration.
+Test: `bash scripts/check-inference.sh` and, on the integrated release, `bash scripts/check-inference.sh --combined`
+
+### LEAN-60 AC-3: local review replay
+
+R-1191, before publication: `eef75463ee49` and the corrected release match
+on all 32 shared-signature controls. `83e11784` lost both decisions at
+20,000 and 24,996 balanced leaves in each mode. All 493 `cb9adefe` verdicts
+match `83e11784` (147 correct, 346 declines). Pinned `leanchecker-paranoid`
+accepted all 14 gains over `eef75463ee49` listed below. In 12 paired rounds
+against that base all five local controls matched; peak RSS in KiB was
+8,436 → 8,456 (`projections`) and 8,632 → 8,648 (`shared`). Retired
+instruction counters and full Mathlib were unavailable locally.
+
+R-1159, before publication: both new CLI regressions pass with `eef75463ee49`
+and the corrected release, but `ae7a8704` declines the 125-constructor and
+larger shared-signature positives. The corrected release matches `ae7a8704`
+on all 493 `cb9adefe` cases, retaining the 14 gains listed below. In 12 paired
+rounds against `eef75463ee49`, all five local controls matched; maximum RSS
+in KiB was 8,452 → 8,472 (`projections`) and 8,648 → 8,664 (`shared`). Retired
+instruction counters were unavailable. This is not a published-head replay.
+
+Locked release, `eef75463ee49` versus the R-1104 checkout, before publication:
+`cb9adefe` valid accepts 64 → 78 of 258, invalid rejections 69 → 69 of 235
+(41 invalid, 28 malformed), declines 360 → 346. No losses, wrong answers or
+errors. Pinned `leanchecker` accepted all 14 gains: `names-same-spelling`,
+`identical-nesting`, `056_pPairFst`, `067_pBoxGet`, `030_peano1`, `033_letType`,
+`034_letTypeDep`, `035_letRed`, `064_twoBoolRec`, `066_prodRec`, `068_punitRec`,
+`069_eqRec`, `070_nRec` and `084_Prod.snd`. On the supplied 6,678-record Mathlib
+prefix the first decline moved from projection 197 (13 signatures, four groups)
+to structure formation at 324 (20 signatures, five groups). Stopping at 197
+still declines; the genuine prefix through 244 checks and its mutation fails.
+
+The existing canonical binder reader now builds `Pi`/`Lam` without two
+temporary `Field` values. Singleton declaration groups compare canonical names
+without allocating a set. Boxing the enumeration descriptor costs one allocation
+per enumeration recursor but restores the x86-64 signature size from 80 to the
+base's 72 bytes. `bench/run.py --samples 12` (local corpus v1, all five controls
+matched) measured peak KiB 8,456 → 8,508 on `projections` and 8,632 → 8,700 on
+`shared`. Single Callgrind instruction-reference counts on those completed
+streams were 210,329,794 → 198,461,106 and 210,677,168 → 198,135,414 respectively.
+These are **not** retired hardware instructions; local counters were unavailable.
+
+Test: `python3 scripts/check-arena.py "$archive" "$base" "$head"` and
+`python3 -B bench/run.py "$base" --head "$head" --samples 12`. Require fresh
+published-pair VF-9 and VF-8 reports with all controls, retired instruction
+medians and peak memory. Neither previous failure is cleared by local diagnostics.
+Also require VF-6 (binder arithmetic only), full proofs, pinned differentials,
+493-case and full Mathlib replay, CI and independent review on that revision.
+
+### Original scoped product regressions (LEAN-22)
 
 AC-1: Accept nested and dependent products; reject escaped variables,
 non-sort components, wrong arguments, wrong universes and forward references.

@@ -10,10 +10,12 @@ theorems over propositions, including `theorem propId (P : Prop) (h : P) : P := 
 It supports universe-polymorphic theorems with `Sort` levels built from
 zero, parameters, successor, `max` and `imax`, dependent products including
 [scoped product domains](docs/products.md), annotated lambdas, bound variables
-and restricted dependent application.
+and dependent applications, including applications in types. The shared
+[inference path](docs/products.md) also checks ordinary lets and infers
+[projections](docs/projections.md) from verified structure signatures.
 Theorem conclusions must be propositions. [Standalone definitions](docs/definitions.md)
 can also have non-propositional types, for example `def propAtType : Type := Prop`.
-In 3.2.0 the simple checker can reference earlier checked theorems and safe definitions
+In 3.2.0 both inference paths can reference earlier checked theorems and safe definitions
 at exactly their declared universe arity. It also checks [field-bearing structures](docs/structures.md),
 [empty types and enumerations](docs/enumerations.md) and
 [indexed reflexivity families](docs/indexed.md), as well as
