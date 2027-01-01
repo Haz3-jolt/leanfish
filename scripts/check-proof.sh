@@ -23,6 +23,8 @@ for harness in export::projection::parameter_selection_and_lift export::projecti
                export::v31::proofs::exact_version export::v31::proofs::polymorphic_values \
                export::recursive::direct_call_operand \
                export::inductive::motive_universes \
+               export::structure::proofs::{structure_formation,structure_rule} \
+               indexed::schema::proof::indexed_{constructor,elimination,computation} \
                export::structure::singleton::singleton_elimination \
                kernel::eta::proofs::fresh_index kernel::eta::proofs::typed_expansion \
                kernel::structure_eta::proofs::exact_instance kernel::structure_eta::proofs::typed_fields \
@@ -33,14 +35,11 @@ for harness in export::projection::parameter_selection_and_lift export::projecti
                kernel::product::proofs::{formation,scoped_lookup,application,binder_cutoffs,variable_edits}; do
     timeout -k 10s 120s cargo kani --lib --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
-for harness in lifted_field structure_rule; do
+for harness in lifted_field field_parameters telescope_arguments; do
     timeout -k 10s 120s kani src/export/structure/schema.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
 for harness in only_uniform_direct_fields recursive_calls_in_field_order; do
     timeout -k 10s 120s kani src/export/recursive/field.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
-done
-for harness in proof::indexed_{constructor,elimination,computation}; do
-    timeout -k 10s 120s kani src/indexed/schema.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
 for harness in strictly_positive_function_fields occurrence::higher_order_ih_preserves_bindings; do
     RUSTFLAGS=--edition=2024 timeout -k 10s 120s kani examples/recursive/proofs.rs --target-dir target/proof --harness "$harness" --exact --output-format terse

@@ -17,8 +17,11 @@ cargo test --locked --lib "$test_name" -- --exact --ignored | tee "$work/differe
 grep -Fq "test $test_name ... ok" "$work/differential.log"
 cargo build --release --locked
 export LEANFISH_TEST_BIN="${CARGO_TARGET_DIR:-target}/release/leanfish"
+frontier=$(bash scripts/check-structures.sh --frontier "$LEANFISH_PROJECTIONS" "$LEANFISH_TEST_BIN")
+grep -F 'accepted_inductive_prefix=' <<< "$frontier"
+grep -F 'variant=proj reason=expression' <<< "$frontier"
 status=0
 "$LEANFISH_TEST_BIN" < "$LEANFISH_PROJECTIONS" 2> "$work/decline" || status=$?
 test "$status" = 2
-grep -Fx 'unsupported: structure shape' "$work/decline"
+grep -Fx 'unsupported: expression' "$work/decline"
 cargo test --locked --test cli projection
