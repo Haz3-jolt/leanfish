@@ -219,9 +219,12 @@ exercise dependent applications, forward references and forged fields.
 For example, `projection_receiver_head` compares direct and abbreviated
 `Parcel Prop`, a different verified family and a reducible applied alias.
 
-`paired_binders_match_separate_walks` compares the compact
-decisions with shared checking on 4,096 generated type/value pairs in each
-declaration mode. `shared_product_signature_is_formed_once` checks both dense
+`paired_binders_match_separate_walks` generates 4,096 type/value pairs and
+tries each as both a theorem and a definition. When the compact checker
+returns `Unsupported`, the test skips the comparison for that mode.
+Otherwise it checks that both paths agree on whether to accept the pair.
+
+`shared_product_signature_is_formed_once` checks both dense
 DAGs and balanced trees shared between a declared binder and a lambda in both
 modes. With closed telescope domain reuse, both decisions now fit at 24,996,
 24,998 and 25,000 leaves. Reusing the checked binder also resolves both cases

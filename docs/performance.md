@@ -44,9 +44,17 @@ memory. The expression arena and checked declarations can keep growing.
 
 ## Local Arena replay
 
-Use the downloadable `cb9adefe` archive `lean-arena-tests.tar.gz` (SHA-256
-`724fa9f521ab5dfe29cae682312253dbb7eb2a58fb99bf2445771cd2145e5d6a`). Set
-`ARCHIVE` to its path. For the snapshot at
+The [Arena download](https://arena.lean-lang.org/lean-arena-tests.tar.gz)
+changes as cases are added. This replay uses the **frozen `cb9adefe`**
+copy of `lean-arena-tests.tar.gz`. Set `ARCHIVE` to the file's path and
+check it before running the comparison:
+
+```sh
+printf '%s  %s\n' 724fa9f521ab5dfe29cae682312253dbb7eb2a58fb99bf2445771cd2145e5d6a "$ARCHIVE" | sha256sum --check
+```
+
+If the checksum differs, ask for the `cb9adefe` copy rather than treating
+the latest suite as the same workload. For the snapshot at
 `61faa1a5388083e8221919538f86070d2e0d1b76`, build that revision and give the
 [comparison script](../scripts/check-arena.py) the same binary twice.
 
