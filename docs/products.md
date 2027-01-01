@@ -107,7 +107,9 @@ is closed. Other terms use ordinary inference, including non-sort arguments.
   order. No proposition shortcut skips a domain, even when `v = 0`.
 * For `f a`, require a product type of `f` in weak head form and conversion of the
   inferred argument type and domain. Substitute **a**, not its type, in
-  the codomain. Across consecutive products, retain the checked arguments
+  the codomain. A stack of application frames handles nested arguments without
+  spending a recursive call per application. Each frame owns its pending
+  arguments and substitutions. Across consecutive products, retain the checked arguments
   in application order. Instantiate only the next domain and the final
   result, flushing the prefix before reducing a non-product head. At cutoff
   `d`, keep smaller indices, replace `#(d+i)` for `i < n` by argument
@@ -120,8 +122,11 @@ is closed. Other terms use ordinary inference, including non-sort arguments.
   these checks. [Projections](projections.md) use the same substitution on
   the verified constructor telescope.
 * Form the declared type once. Require a sort, specifically `Prop` for a
-  theorem. Compare the entire inferred type of the value with the same
-  lowered declaration. Complete pending lets and projections only on success.
+  theorem. When the declared product and lambda use the exact same domain
+  expression under the same prefix, extend the context with the checked domain
+  and compare their bodies. Stop reusing at the first different annotation
+  and check the entire remaining value against the remaining type. Complete
+  pending lets and projections only on success.
   Exceeding 128 nested recursive steps or 100,000 combined visits per checker
   declines. Products and lambdas along a telescope and applications along a
   spine charge visits rather than recursion depth. Rewrites use an explicit stack, visiting
@@ -143,6 +148,9 @@ is closed. Other terms use ordinary inference, including non-sort arguments.
   LEAN-14 `level::product_universes` checks the fold up to four domains over
   three numeric levels. Actual sort IDs are **not** numbers to maximize:
   production uses the guarded level join, not the proof callback.
+* `aligned_binders`: for any pair of expression IDs and a checked node,
+  reuse returns exactly the product domain and body if the IDs agree and the
+  node is a product. The proof assumes the type was checked in this context.
 * `application`: with one prior argument, only a product whose domain check
   succeeds returns its codomain and appends the supplied term. The proof
   checks the comparison inputs, not domain instantiation or conversion.
@@ -175,9 +183,12 @@ decisions with shared checking on 4,096 generated type/value pairs in each
 declaration mode. `shared_product_signature_is_formed_once` checks both dense
 DAGs and balanced trees shared between a declared binder and a lambda in both
 modes. With closed telescope domain reuse, both decisions now fit at 24,996,
-24,998 and 25,000 leaves. For this tree generator both still fit at 27,587;
-at 27,588 only the rigid mismatch fits. Both decline at 27,589 under the
-unchanged 100,000-visit limit.
+24,998 and 25,000 leaves. Reusing the checked binder also resolves both cases
+at 27,587, 27,588 and 27,589 leaves. The 65,536-leaf control still declines
+under the unchanged 100,000-visit limit. `flat_enumeration_lambdas` checks
+30,000 and 34,000 matching binders with a late wrong argument as a negative
+control. `nested_enumeration_arguments` checks the same pair beneath up to
+1,024 nested applications.
 `shared_signature_uses_each_universe_instance` distinguishes
 two instantiations of the same signature. `wide_enumeration_telescopes`
 accepts 124, 125 and 128 constructors and rejects a forged last branch at

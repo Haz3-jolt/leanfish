@@ -302,3 +302,21 @@ fn variable_edits() {
         }
     }
 }
+
+#[kani::proof]
+fn aligned_binders() {
+    let pi: u32 = kani::any();
+    let lam: u32 = kani::any();
+    let node: Node = kani::any();
+    let result = aligned_domain(
+        crate::term::model_expr_id(pi),
+        crate::term::model_expr_id(lam),
+        node,
+    );
+    assert_eq!(result.is_some(), pi == lam && matches!(node, Node::Pi(..)));
+    if let Some((domain, body)) = result {
+        assert_eq!(node, Node::Pi(domain, body));
+        kani::cover!(domain != body);
+    }
+    kani::cover!(pi != lam && matches!(node, Node::Pi(..)));
+}

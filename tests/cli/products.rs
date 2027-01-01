@@ -38,7 +38,8 @@ fn shared_product_signature_is_formed_once() {
     for (last, extra, expected) in [
         (19, 17, decisive),
         (19, 19, decisive),
-        (20, 20, over_budget),
+        (20, 20, decisive),
+        (23, 23, over_budget),
     ] {
         let mut terms = vec![binder(7, "forallE", 0, 0)];
         for index in 8..=last {
@@ -54,8 +55,9 @@ fn shared_product_signature_is_formed_once() {
         (24_998, decisive),
         (25_000, decisive),
         (27_587, decisive),
-        (27_588, ["unsupported", "invalid"]),
-        (27_589, over_budget),
+        (27_588, decisive),
+        (27_589, decisive),
+        (65_536, over_budget),
     ] {
         let mut terms = Vec::new();
         let domain = balanced(&mut terms, leaves);
