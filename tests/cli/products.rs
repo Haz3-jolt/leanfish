@@ -51,8 +51,11 @@ fn shared_product_signature_is_formed_once() {
         (16_384, decisive),
         (20_000, decisive),
         (24_996, decisive),
-        (24_998, ["unsupported", "invalid"]),
-        (25_000, over_budget),
+        (24_998, decisive),
+        (25_000, decisive),
+        (27_587, decisive),
+        (27_588, ["unsupported", "invalid"]),
+        (27_589, over_budget),
     ] {
         let mut terms = Vec::new();
         let domain = balanced(&mut terms, leaves);

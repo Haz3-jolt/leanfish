@@ -21,11 +21,6 @@ pub(crate) fn model_expr_id(index: u32) -> ExprId {
     ExprId(index)
 }
 
-#[cfg(kani)]
-pub(crate) fn model_index(id: ExprId) -> usize {
-    id.0 as usize
-}
-
 #[cfg_attr(test, derive(Clone))]
 #[derive(Debug, Eq, PartialEq)]
 pub enum Expr {
@@ -72,13 +67,34 @@ pub struct Signature {
     pub name: NameId,
     pub params: Vec<NameId>,
     pub ty: ExprId,
-    pub body: Option<ExprId>,
     pub inductive: Option<Box<InductiveInfo>>,
+    pub body: Option<ExprId>,
     pub recursor: Option<Recursor>,
 }
 
+pub(crate) fn projection_field(
+    owner: NameId,
+    family: NameId,
+    head: NameId,
+    parameters: usize,
+    arguments: usize,
+    fields: usize,
+    index: usize,
+) -> Result<(), CheckError> {
+    if owner != family || head != owner {
+        return Err(CheckError::Invalid("projection receiver type mismatch"));
+    }
+    if arguments != parameters {
+        return Err(CheckError::Unsupported("projection instance mismatch"));
+    }
+    if index >= fields {
+        return Err(CheckError::Invalid("projection index out of range"));
+    }
+    Ok(())
+}
+
 impl Signature {
-    pub fn identity_domain(&self, arena: &Arena) -> Option<LevelId> {
+    pub fn sort_identity_domain(&self, arena: &Arena) -> Option<LevelId> {
         if let Expr::Lam { domain, body } = *arena.get(self.body?)
             && let Expr::Sort(level) = *arena.get(domain)
             && arena.get(body) == &Expr::BVar(0)
@@ -110,31 +126,9 @@ pub struct ConstructorInfo {
     pub rhs: Option<ExprId>,
 }
 
-pub(crate) fn projection_field(
-    owner: NameId,
-    family: NameId,
-    head: NameId,
-    parameters: usize,
-    arguments: usize,
-    fields: usize,
-    index: usize,
-) -> Result<(), CheckError> {
-    if owner != family || head != owner {
-        return Err(CheckError::Invalid("projection receiver type mismatch"));
-    }
-    if arguments != parameters {
-        return Err(CheckError::Unsupported("projection instance mismatch"));
-    }
-    if index >= fields {
-        return Err(CheckError::Invalid("projection index out of range"));
-    }
-    Ok(())
-}
-
 #[derive(Debug, Eq, PartialEq)]
 pub enum Recursor {
     Structure(StructureRecursor),
-    GeneralStructure,
     Direct,
     Indexed(crate::indexed::Eliminator),
     Enumeration(Box<EnumerationRecursor>),

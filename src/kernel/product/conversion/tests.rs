@@ -33,8 +33,14 @@ fn opacity_and_resource_failure_are_not_conversion() {
     for body in [None, Some(prop), Some(reference)] {
         declarations.get_mut(&name).unwrap().body = body;
         let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
-        let constant = checker.lower(reference, DEPTH).unwrap();
-        let sort = checker.lower(prop, DEPTH).unwrap();
+        let constant = checker
+            .store
+            .lower(&mut checker.scope, reference, DEPTH, None)
+            .unwrap();
+        let sort = checker
+            .store
+            .lower(&mut checker.scope, prop, DEPTH, None)
+            .unwrap();
         if body == Some(reference) {
             assert!(matches!(
                 checker.defeq(constant, sort, 8),
@@ -44,7 +50,7 @@ fn opacity_and_resource_failure_are_not_conversion() {
             assert_eq!(checker.defeq(constant, sort, 8), Ok(body.is_some()));
         }
         assert!(matches!(checker.defeq(sort, sort, 0), Err(Unsupported(_))));
-        checker.remaining = 0;
+        checker.store.remaining = 0;
         assert!(matches!(checker.whnf(sort, DEPTH), Err(Unsupported(_))));
     }
 }
@@ -55,17 +61,17 @@ fn beta_under_lambdas_never_captures() {
     let declarations = Declarations::new();
     for depth in 1..=12 {
         let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
-        let prop = checker.intern(Node::Sort(0));
+        let prop = checker.store.intern(Node::Sort(0));
         checker.context.push(prop);
-        let outer = checker.intern(Node::Var(0));
-        let mut body = checker.intern(Node::Var(depth));
+        let outer = checker.store.intern(Node::Var(0));
+        let mut body = checker.store.intern(Node::Var(depth));
         let mut captured = outer;
         for _ in 0..depth {
-            body = checker.intern(Node::Lam(prop, body));
-            captured = checker.intern(Node::Lam(prop, captured));
+            body = checker.store.intern(Node::Lam(prop, body));
+            captured = checker.store.intern(Node::Lam(prop, captured));
         }
-        let function = checker.intern(Node::Lam(prop, body));
-        let call = checker.intern(Node::App(function, outer));
+        let function = checker.store.intern(Node::Lam(prop, body));
+        let call = checker.store.intern(Node::App(function, outer));
         checker.infer(call, DEPTH).unwrap();
         assert_eq!(checker.defeq(call, body, DEPTH), Ok(true));
         assert_eq!(checker.defeq(captured, call, DEPTH), Ok(false));
@@ -78,10 +84,10 @@ fn typed_comparison_does_not_reuse_a_shadowed_context() {
     let arena = Arena::default();
     let declarations = Declarations::new();
     let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
-    let prop = checker.intern(Node::Sort(0));
-    let data = checker.infer(prop, DEPTH).unwrap();
-    let recent = checker.intern(Node::Var(0));
-    let earlier = checker.intern(Node::Var(1));
+    let prop = checker.store.intern(Node::Sort(0));
+    let data = checker.infer(prop, DEPTH).unwrap().1;
+    let recent = checker.store.intern(Node::Var(0));
+    let earlier = checker.store.intern(Node::Var(1));
     for (sort, equal) in [(prop, true), (data, false), (prop, true)] {
         checker.context = vec![sort, recent, earlier];
         assert_eq!(checker.defeq(earlier, recent, DEPTH), Ok(equal));
@@ -133,11 +139,14 @@ fn uniqueness_requires_verified_eta_even_under_a_product() {
         let declarations =
             Declarations::from([(owner, family), (constructor, signature(constructor, ty))]);
         let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
-        let singleton = checker.lower(ty, DEPTH).unwrap();
-        let prop = checker.intern(Node::Sort(0));
-        let function = checker.intern(Node::Pi(prop, singleton));
-        let first = checker.intern(Node::Var(1));
-        let second = checker.intern(Node::Var(0));
+        let singleton = checker
+            .store
+            .lower(&mut checker.scope, ty, DEPTH, None)
+            .unwrap();
+        let prop = checker.store.intern(Node::Sort(0));
+        let function = checker.store.intern(Node::Pi(prop, singleton));
+        let first = checker.store.intern(Node::Var(1));
+        let second = checker.store.intern(Node::Var(0));
         for domain in [singleton, function] {
             checker.context = vec![domain, domain];
             assert_eq!(checker.defeq(first, second, DEPTH), Ok(expected));
@@ -154,29 +163,32 @@ fn two_field_projection_uses_the_checked_parameter_offset() {
     let mut decoder = crate::export::Decoder::new(export.as_bytes());
     while let Some(record) = decoder.next_record(&mut arena, &declarations).unwrap() {
         if let crate::export::Record::Structure(group) = record {
-            group.publish(&arena, &mut declarations).unwrap();
+            group.publish(&mut declarations).unwrap();
             break;
         }
     }
     let owner = NameId(1);
     let constructor = NameId(6);
     let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
-    checker.levels.push(vec![0, 0]);
-    let head = checker.intern(Node::Const(constructor, 0));
-    let prop = checker.intern(Node::Sort(0));
-    let universe = checker.infer(prop, DEPTH).unwrap();
-    let recent = checker.intern(Node::Var(0));
+    let levels = checker
+        .store
+        .instance(&mut checker.scope, &[LevelId::ZERO; 2])
+        .unwrap();
+    let head = checker.store.intern(Node::Const(constructor, levels));
+    let prop = checker.store.intern(Node::Sort(0));
+    let universe = checker.infer(prop, DEPTH).unwrap().1;
+    let recent = checker.store.intern(Node::Var(0));
     checker.context = vec![universe, recent, prop];
-    let other_type = checker.intern(Node::Var(2));
-    let other = checker.intern(Node::Var(1));
+    let other_type = checker.store.intern(Node::Var(2));
+    let other = checker.store.intern(Node::Var(1));
     let pair = checker
         .apply_all(head, &[prop, other_type, recent, other])
         .unwrap();
-    let pair_type = checker.infer(pair, DEPTH).unwrap();
-    let wrapped = checker.intern(Node::Let(pair_type, pair, recent));
+    let pair_type = checker.infer(pair, DEPTH).unwrap().1;
+    let wrapped = checker.store.intern(Node::Let(pair_type, pair, recent));
     for (index, value, ty) in [(0, recent, prop), (1, other, other_type)] {
-        let projection = checker.intern(Node::Proj(owner, index, wrapped));
-        assert_eq!(checker.infer(projection, DEPTH), Ok(ty));
+        let projection = checker.store.intern(Node::Proj(owner, index, wrapped));
+        assert_eq!(checker.infer(projection, DEPTH).map(|(_, ty)| ty), Ok(ty));
         assert_eq!(checker.defeq(projection, value, DEPTH), Ok(true));
         let wrong = if index == 0 { other_type } else { prop };
         assert_eq!(checker.defeq(ty, wrong, DEPTH), Ok(false));
@@ -184,6 +196,6 @@ fn two_field_projection_uses_the_checked_parameter_offset() {
     let forged = checker
         .apply_all(head, &[prop, other_type, other, other])
         .unwrap();
-    let projected = checker.intern(Node::Proj(owner, 1, forged));
+    let projected = checker.store.intern(Node::Proj(owner, 1, forged));
     assert!(checker.infer(projected, DEPTH).is_err());
 }

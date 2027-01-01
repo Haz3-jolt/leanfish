@@ -110,13 +110,13 @@ fn recursive_fields_and_results() {
         &groups,
         r#""arg":12,"fn":57"#,
         r#""arg":58,"fn":57"#,
-        "unsupported",
+        "invalid",
     );
     edit(
         &groups,
         r#""type":138},"ie":145"#,
         r#""type":60},"ie":145"#,
-        "unsupported",
+        "invalid",
     );
 }
 
@@ -149,7 +149,11 @@ fn outside_direct_fragment() {
             unary(),
             &format!(r#""{flag}":false"#),
             &format!(r#""{flag}":true"#),
-            "unsupported",
+            if flag == "isUnsafe" {
+                "unsupported"
+            } else {
+                "invalid"
+            },
         );
     }
     edit(

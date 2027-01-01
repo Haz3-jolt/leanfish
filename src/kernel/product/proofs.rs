@@ -70,19 +70,16 @@ fn application() {
     let argument: Id = kani::any();
     let actual: Id = kani::any();
     let convertible: bool = kani::any();
-    let result = function.application(argument, actual, |ty, domain| {
-        assert_eq!(ty, actual);
-        if convertible || ty == domain {
-            Ok(())
-        } else {
-            Err(CONVERSION)
-        }
+    let result = function.application(argument, actual, |left, right| {
+        assert_eq!(left, actual);
+        assert!(matches!(function, Node::Pi(domain, _) if domain == right));
+        convertible.then_some(()).ok_or(CONVERSION)
     });
     match function {
         Node::Pi(domain, body) if convertible || domain == actual => {
             assert_eq!(result, Ok((body, Edit::Substitute(argument))));
             kani::cover!(argument != actual);
-            kani::cover!(domain != actual);
+            kani::cover!(domain != actual && convertible);
         }
         _ => {
             assert!(result.is_err());
@@ -100,6 +97,11 @@ fn binder_cutoffs() {
     let first: Id = kani::any();
     let second: Id = kani::any();
     let binary = |node: Node, second_depth| {
+        let bound = |child| if child == left { first } else { second };
+        assert_eq!(
+            node.loose(bound) <= depth,
+            bound(left) <= depth && bound(right) <= second_depth
+        );
         let mut calls = 0;
         let result = node.map_children(depth, |child, cutoff| {
             calls += 1;
@@ -124,6 +126,8 @@ fn binder_cutoffs() {
     leaf(Node::Sort(left));
     leaf(Node::Var(left));
     leaf(Node::Const(kani::any(), right));
+    leaf(Node::Definition(kani::any(), right));
+    leaf(Node::Alias(left));
     kani::cover!(left == right && first != second && matches!(product, Node::Pi(..)));
     kani::cover!(depth == DEPTH - 1 && matches!(lambda, Node::Lam(..)));
     kani::cover!(matches!(application, Node::App(..)));
@@ -140,6 +144,7 @@ fn let_and_projection_cutoffs() {
     let replacement: Id = kani::any();
     let projection = Node::Proj(owner, index, receiver);
     let mut calls = 0;
+    assert_eq!(projection.loose(|child| child), receiver);
     let result = projection.map_children(depth, |child, cutoff| {
         assert_eq!((child, cutoff), (receiver, depth));
         calls += 1;
@@ -151,6 +156,10 @@ fn let_and_projection_cutoffs() {
     let children: [Id; 3] = kani::any();
     let outputs: [Id; 3] = kani::any();
     let binding = Node::Let(children[0], children[1], children[2]);
+    assert_eq!(
+        binding.loose(|child| child) <= depth,
+        children[0] <= depth && children[1] <= depth && children[2] <= depth + 1
+    );
     let mut next = 0;
     let result = binding.map_children(depth, |child, cutoff| {
         assert_eq!(child, children[next]);
@@ -230,6 +239,8 @@ fn variable_edits() {
         check_replacement(argument, depth, Node::Lam(first, second));
         check_replacement(argument, depth, Node::App(first, second));
         check_replacement(argument, depth, Node::Const(name, first));
+        check_replacement(argument, depth, Node::Definition(name, first));
+        check_replacement(argument, depth, Node::Alias(first));
         check_replacement(argument, depth, Node::Let(first, second, third));
         check_replacement(argument, depth, Node::Proj(name, first, second));
         kani::cover!(depth > 1);

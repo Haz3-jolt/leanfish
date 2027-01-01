@@ -15,16 +15,15 @@ and dependent applications, including applications in types. The shared
 [projections](docs/projections.md) from verified structure signatures.
 Theorem conclusions must be propositions. [Standalone definitions](docs/definitions.md)
 can also have non-propositional types, for example `def propAtType : Type := Prop`.
-In 3.2.0 both inference paths can reference earlier checked theorems and safe definitions
-at exactly their declared universe arity. It also checks [field-bearing structures](docs/structures.md),
-[empty types and enumerations](docs/enumerations.md) and
-[indexed reflexivity families](docs/indexed.md), as well as
-[closed zero-field singletons](docs/singletons.md) and a bounded fragment
-of [directly recursive families](docs/recursive.md).
-It checks recursor signatures and executes validated computation rules.
+In 3.2.0 both paths can reference earlier checked theorems and safe definitions
+at exactly their declared universe arity. The [inductive checker](docs/inductives.md)
+validates [parameterized structures](docs/structures.md), [closed singletons](docs/singletons.md),
+[enumerations](docs/enumerations.md), [indexed](docs/indexed.md) and mutual families,
+including [recursive arguments](docs/recursive.md) under functions.
 The [shared conversion engine](docs/conversion.md) handles dependent applications,
-local lets, checked definition unfolding, projections, typed eta and proof irrelevance.
-Other indexed families, nested and mutual groups and full Mathlib remain unsupported.
+local lets, checked definition unfolding, validated recursor computation,
+projections, typed eta and proof irrelevance. Nested inductives and full
+Mathlib checking remain unsupported.
 
 From the repository root on x86-64 Linux, use Rust 1.100.0 with Cargo,
 rustfmt and Clippy, Bash and the default Cargo target directory:
@@ -49,8 +48,8 @@ See [fixture provenance](tests/fixtures/README.md) for optional regeneration.
 The machine-checked results cover **bounded context lookup, lifting, argument
 type comparison, codomain substitution, universe argument pairing, guarded
 level operations, definition signature comparison, product formation steps,
-product universe folding, selected structure and enumeration rules, singleton
-elimination flags, motive universe selection and indexed reflexivity schema steps**.
+product universe folding, motive universe selection, binder relocation,
+large elimination permissions, singleton flags and selected specialized schema steps**.
 For the separate proof check,
 with rustup, `flock`, GNU `timeout` and Cargo's bin directory on `PATH`:
 

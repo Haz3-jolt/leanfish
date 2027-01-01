@@ -6,8 +6,9 @@
 
 ## Judgment
 
-After [structural checking](inductives.md), `src/export/indexed.rs` accepts
-only one safe, nonrecursive, nonnested family, one constructor and its recursor.
+After [general inductive checking](inductives.md), `src/export/indexed.rs`
+selects the restricted computation adapter only for a checked reflexivity
+family. The historical schema below is not an alternative publication route.
 The names below are metavariables. All parameters and arguments are explicit:
 
 ```text
@@ -23,9 +24,9 @@ rule for c : fun A a M s => s
 Zero and canonical parameter names are distinct; compound levels are outside
 this schema. `Candidate::derive` checks the two uniform parameters and one
 index, including the repeated point in the constructor result. Lean compares
-constructor parameter domains by conversion. For `Sort u` and `A`, the checker
-rejects rigid mismatches but declines applications and constants that may
-require reduction. Generated recursor and rule annotations remain syntactic.
+constructor parameter domains by conversion. Shared inference checks even
+beta-equivalent domains for `Sort u` and `A` before the restricted adapter
+is considered. Generated recursor and rule annotations remain syntactic.
 
 A fieldless singleton in Prop has no recursive occurrences or hidden data. Require both
 K flags and large elimination, with no impredicativity flag, projections or
@@ -37,17 +38,16 @@ acquire K or large elimination by changing flags.
 Lean's `add_inductive_fn::init_elim_level`. With exactly one family universe,
 the target is the root name `u` unless the family parameter is itself `u`,
 in which case it is `u_1`. The shared `Decoder::recursor_target` checks the
-canonical target and inherited suffix. Only after deriving the indexed shape
-does `Schema::check_rec` require that validated target, so unrelated indexed
-families can still decline. A different fresh name is invalid even if used consistently. This
+canonical target and inherited suffix during group validation. The execution
+adapter also requires this target in `Schema::check_rec`. A different fresh
+name is invalid even if used consistently. This
 restriction does not apply to the family name, constructor name or universes
 of a definition applying the recursor. The checker reconstructs
 the dependent motive, minor, major and conclusion at their respective binder
 depths, and checks the four lambda annotations and body of the sole rule.
 The constructor substitutes `a` for the index and `c A a` for the major,
-so the conclusion specializes to the type of `s`. Only then does the validator
-return the same `CheckedGroup` as the [structure validator](structures.md),
-with a distinct `Recursor::Indexed` descriptor. `CheckedGroup::publish`
+so the conclusion specializes to the type of `s`. Only then does the adapter
+provide a `Recursor::Indexed` descriptor for the group. `CheckedGroup::publish`
 preflights all three names before extending the single signature map. A failed
 rule or collision on the last member leaves the preceding environment intact.
 
@@ -98,11 +98,11 @@ reject changing the interned target to `fresh` for `TraceAt` or `u_1` for
 `indexed::recursor_target_is_generated_from_the_family_universe`.
 Both also reject a wrong index, forged rule, wrong constructor
 result, wrong constructor carrier or point domain, and unauthorized large
-elimination. Lean accepts beta-equivalent identity applications in either
-constructor domain; leanfish declines both. Both accept the four computed
+elimination. Both accept beta-equivalent identity applications in either
+constructor domain. Both accept the four computed
 call variants, including a witness at the beta-equivalent point
-`(fun x => x) a`. Lean accepts `SmallAt` from `WeakIndexed.lean` and the
-extra-field `HiddenAt`; leanfish declines both.
+`(fun x => x) a`. Both accept `SmallAt` from `WeakIndexed.lean` and the
+extra-field `HiddenAt` through the general inductive rules.
 `BadIndexed.lean` also exercises Lean kernel declarations and term diagnostics.
 Only tests invoke Lean.
 

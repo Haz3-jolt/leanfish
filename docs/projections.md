@@ -4,7 +4,8 @@
 `struct` as unsigned 32-bit indices, resolving the name and the earlier
 expression. Bad payloads are malformed. The retained LEAN-57 pending set
 keeps a projection unsupported at EOF until a successful typing walk uses
-it. This is not a cache of receiver types: every use is checked again.
+it or the [inductive validator](inductives.md) verifies a relocated copy
+of an already checked expression. This is not a cache of receiver types.
 
 After the [structure schema](structures.md) verifies the family, constructor
 and rule, record the constructor and the parameter and field counts from
@@ -18,8 +19,8 @@ Require an earlier owner declaration and select metadata by the inferred
 family, not the claimed owner. A verified multi-constructor family or a
 mismatch with the claimed owner is invalid. Missing descriptors decline.
 Substitute each actual parameter, then projections of earlier fields, into
-the telescope. Select the next domain. Multiple fields are supported, but
-formation still excludes dependencies on earlier fields.
+the telescope. Select the next domain. This supports multiple fields,
+including dependencies on earlier fields within the formation fragment.
 The [release converter](conversion.md) separately reduces projections on
 checked constructors. The original LEAN-19 model below is test/Kani-only.
 

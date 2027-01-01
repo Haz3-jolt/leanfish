@@ -6,7 +6,10 @@ use std::collections::{HashMap, HashSet};
 use std::io::BufRead;
 
 mod arity;
-pub(super) mod enumeration;
+#[cfg(test)]
+mod enumeration;
+mod formation;
+mod schema;
 
 pub(crate) fn motive_target(
     family: &[NameId],

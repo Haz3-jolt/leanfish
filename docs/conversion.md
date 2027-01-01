@@ -30,7 +30,8 @@ judgment never triggers a second chance. No external verdict enters this path.
 * `infer` validates operands before comparing their types. Applications expose
   the function's type, compare the actual argument type with the domain and
   instantiate the codomain with the argument. Lets check the annotation and
-  value even when unused, then check the substituted body. The theorem gate
+  value even when unused, lift the value at each lookup in the body and
+  substitute it out of the inferred type. The theorem gate
   independently requires the declared type to inhabit `Sort 0`. A pending
   let or projection never reached by a checked declaration prevents exit 0.
 * `whnf` works on typed terms. Beta consumes the first argument; zeta consumes
@@ -43,7 +44,7 @@ judgment never triggers a second chance. No external verdict enters this path.
   simultaneous level substitution with a fresh raw-level memo, restore the
   caller on both success and failure, and share its normal-form interner.
 * The existing group validators check telescope shapes and computation rules
-  before atomic publication. The adapter in `src/export/structure.rs` retains
+  before atomic publication. `src/export/inductive/formation.rs` retains
   checked constructor IDs, arities and RHSs. For iota, locate the major after
   parameters, motives, minors and indices. Instantiate the matching rule with
   the recursor universes. Apply the prefix **without indices**, then the
@@ -61,8 +62,8 @@ judgment never triggers a second chance. No external verdict enters this path.
   preceding projections. Reduction requires the actual constructor with its
   full field count; a neutral receiver stays stuck. The two-field test publishes
   the actual `Prod` group through the [structure validator](structures.md)
-  before checking both field offsets. Earlier-field dependencies remain
-  outside that validator's formation fragment.
+  before checking both field offsets. Later fields can depend on earlier
+  fields; their types use projections of the same receiver.
 * `defeq` compares domains before extending the context for bodies. It tries
   congruence on applications and projections and compares normalized universes.
   The typed fallback infers **both** types in the current context and requires

@@ -5,14 +5,15 @@ and a derivation for every declaration, in its actual context, with no imported
 axioms. Only the [bounded export profile checks](export31.md), the bounded
 lookup, application, parameter pairing, level and prefix lemmas below,
 the [definition lemmas](definitions.md), [scoped product steps](products.md),
-the [inductive telescope lemma](inductives.md), selected [structure](structures.md)
-and [enumeration rules](enumerations.md), [singleton elimination and motive
-universe checks](singletons.md) and [bounded indexed schema checks](indexed.md)
+the [inductive telescope, binder and eligibility lemmas](inductives.md), selected [structure](structures.md)
+and [enumeration rules](enumerations.md), [singleton elimination](singletons.md)
+and [bounded indexed schema checks](indexed.md)
 are machine-checked.
 Separate bounded proofs cover [recursive fields and operands](recursive.md)
-in production and the original [function eta](eta.md) model. See
-[release conversion](conversion.md) for the new bounded steps and which
-older computation harnesses now describe models rather than the release path.
+and [function eta](eta.md). Earlier shape-specific harnesses are not proofs
+of the shared inductive validator.
+See [release conversion](conversion.md) for the bounded conversion steps
+and the distinction between older models and the release path.
 The rest of this document describes the implementation and its test obligations.
 
 ## From bytes to declarations
@@ -51,20 +52,19 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    `instImplicit` before discarding both. `bvar` stores a relative index, not
    a typing judgment. Even unused nodes must decode; open syntax need not be
    closed in isolation. Each use must be checked in its context, including
-   the exact prefix match described below for theorems only.
+   the exact prefix match described below for theorems only. Ordinary lets
+   bind only in their bodies. Lets require successful typing; projections
+   require a successful [typing or recursor-copy check](projections.md).
+   Either kind still pending at EOF causes a decline.
 5. For `thm` and `def`, name zero denotes the anonymous name. `type` and `value` already exist,
    `levelParams` lists distinct non-anonymous names and `all` contains
    exactly the declaration's own name.
    `check_export` rejects repeated canonical names across all kinds. It adds
    a theorem or definition signature to the shared environment **only after**
    `check_declaration` succeeds. A 3.2.0 inductive must independently pass
-   structural validation and one of the [field-bearing structure](structures.md),
-   [closed singleton](singletons.md), [enumeration](enumerations.md),
-   [indexed](indexed.md) or [direct recursion](recursive.md) schemas.
-   `CheckedGroup::publish` preflights
-   the family, all constructors and the recursor. The shared checker requires
-   a sort for each signature in order, with only preceding members in a
-   group-local overlay. Only the complete group becomes visible globally. Metadata,
+   structural validation and [group formation and recursor reconstruction](inductives.md).
+   `CheckedGroup::publish` preflights every family, constructor and recursor
+   before inserting any signature. Metadata,
    names and expressions never count as declarations. Success requires clean
    EOF and a nonempty declaration set. Any error propagates immediately;
    there is no second route to exit 0. Tests include multiple theorems, an
@@ -79,6 +79,10 @@ substitution takes exactly one normal form per formal; actual arguments are
 not recursively resubstituted. The iterative walk memoizes raw
 level IDs only inside that substitution. Both operands must be in scope
 even for `imax u 0`. No unused open syntax acquires a global meaning.
+When the right operand normalizes to zero, `Scope::check_discarded` checks
+the left DAG for bound parameters without constructing its atom sets.
+It records a scope-only entry (`None`) after checking the children. A later
+use that needs the value must still normalize that node; `None` is not zero.
 
 A normal form is a sorted maximum of guarded atoms, empty for zero. Guards
 are sets of parameters required to be positive. An atom is zero if inactive;
@@ -89,6 +93,10 @@ in its guard. Thus activation and positive value coincide.
   to every offset and includes unconditional one, even when all atoms vanish.
 - `max` takes the union. `imax u v` is zero when `v` is zero and `max u v`
   otherwise. Keep `v` and conjoin each guard in `u` with each guard in `v`.
+  `Normal::insert` returns the retained atom covering each candidate. If
+  it also covers the original left atom, stop processing that atom: further
+  conjunctions can only restrict its guard. Covering just the current
+  conjunction does not suffice, as another right guard may be active alone.
 - Discard an atom only if another requires a subset of its guard and covers
   its value: the same variable at least as high, or a constant covered by
   the other's minimum active value. Sorting then gives structural comparison.
@@ -98,8 +106,10 @@ in its guard. Thus activation and positive value coincide.
 - Intern equal forms as one sort identifier within this declaration; zero is
   reserved for `Prop`. This identifier is **not** a numeric universe height.
   More than 128 formal parameters, checked offset overflow or exhaustion of
-  4,000,000 work units (one plus current atom count per insertion attempt
-  or memoized result) declines rather than guessing equality.
+  4,000,000 work units declines rather than guessing equality. Charge one
+  plus the current atom count per insertion attempt. A memoized node costs
+  one visit plus the size of its normal form; a scope-only entry pays the
+  visit first and the atom cost only if the value is later computed.
 
 `small_levels_match_natural_numbers` compares all depth-two expressions on
 two parameters with direct evaluation on 25 assignments, including equality
@@ -118,17 +128,15 @@ constants after these checks. In 3.2.0, declaration order is checked
 at **use**: allocating syntax does not introduce a declaration. In `infer`,
 the current declaration and all later ones are absent from the environment.
 Only signatures of checked theorems, safe definitions and complete inductive
-groups are available, never an axiom, opaque declaration or a provisional member.
-Only checked safe definitions publish a body. Shared conversion instantiates
-that body at the caller's actual levels, charging for lowering and reduction.
-The [structure parameter check](structures.md)
-recognizes an identity wrapper only by inspecting that checked body for
-`fun (x : Sort u) => x` and instantiating its domain in the caller's scope.
-A checked recursor descriptor includes
-the family, spine layout and checked constructor rules. A [closed singleton](singletons.md)
-with small elimination publishes no executable recursor descriptor. Neither a
-bare signature, a general structure or direct recursion marker nor a
-reducibility hint licenses a computation step.
+groups are available. Only constructor checking sees an additional local
+table of the current group's well-formed family types. Only checked safe
+definitions publish a body. Shared conversion instantiates that body at the
+caller's actual levels, charging for lowering and reduction. The product
+checker recognizes `fun (x : Sort u) => x` from the body, not a name or
+signature alone. The family and recursor carry matching checked metadata.
+Computing with the recursor requires the relevant checked rule and its
+spine layout. A small eliminator has no rules. Neither a bare signature,
+a `Direct` marker nor a reducibility hint licenses a computation step.
 
 `Scope::with_arguments` checks exact arity and normalizes every actual in
 the caller, including arguments for unused parameters. `bind` pairs results
@@ -141,7 +149,7 @@ before checking the next operand. No body is rechecked or assumed valid
 from its type alone. The result is reversed into inference order. A constant
 in a type goes through [shared inference](products.md) instead. `enter_sorts`
 binds normalized arguments with the same arity and simultaneous substitution
-rule; `Checker::instance` restores caller bindings even when lowering fails.
+rule; `Store::instantiate_signature` restores caller bindings even when lowering fails.
 
 `constant_matches_inline_proof_under_simultaneous_substitution` compares a
 reference at `(v, succ u)` with the explicit lambda on matching and mismatched
@@ -176,6 +184,9 @@ decline is final: the retry could introduce an incompatible implicit `imax`.
 The scoped retry does not reuse the prefix cache or a partial typing result.
 It checks both operands before [conversion](conversion.md), including
 unselected recursor minors and arguments discarded by beta reduction.
+It checks applications, constant lookups and universe arguments even in
+annotations, interning the name and normalized arguments. Checked sort aliases use their declared type for
+inference and defer body normalization to sort exposure or comparison.
 
 Contexts list binder types oldest first; `#0` is the newest variable. A
 stored type is relative to the context **before** its binder. The context is
@@ -255,9 +266,10 @@ and stream validation. Test: `cargo test --locked --workspace`
 
 ### Binder-prefix reuse (LEAN-10)
 
-`check_export` creates one append-only chain for this stream. Every theorem
-still creates a fresh `Scope` before using it. Only the empty universe binding
-list is eligible, and the only keys are literal `Sort 0` and `BVar(j)` with
+`check_export` creates one append-only chain for this stream. An eligible
+prefix with two variable tails needs no `Scope`; fallback creates a fresh
+one before continuing. Only the empty universe binding list is eligible,
+and the only keys are literal `Sort 0` and `BVar(j)` with
 the exact index. Even a nonzero level ID normalizing to zero falls back:
 the checker must validate all parameter references and charge the usual
 normalization budget. `Scope::sort` on literal zero returns zero without
@@ -325,9 +337,9 @@ Test: `bash scripts/test-kani-setup.sh`
 
 `scripts/check-proof.sh` checks the Kani version and runs harnesses sequentially with
 `kani` on inductive arity, enumeration rules, context, level atoms, universe
-bindings, structure schema and recursive fields, and with `cargo kani` on
-the library including indexed and structure checks, enumeration use and
-the shared recursor universe check (4 GiB virtual memory per
+bindings, the standalone structure model and recursive fields, and with
+`cargo kani` on the library including indexed checks, two-field structures
+and shared recursor universe selection (4 GiB virtual memory per
 process, GNU `timeout` at 120 s per harness).
 The [eta harnesses](eta.md) exercise a test/Kani-only module; the recursive
 field checks (`only_uniform_direct_fields`, `recursive_calls_in_field_order`)
@@ -341,14 +353,16 @@ for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
 The eight [shared inference harnesses](products.md) also check let and projection
 cutoffs, conversion-dependent application and projection selection.
 The four [conversion harnesses](conversion.md) have twelve covers.
-The six [structure harnesses](structures.md) have fifteen covers;
-the shared `motive_universes` harness has three more.
+The seven [structure harnesses](structures.md) have seventeen covers.
 The four [enumeration harnesses](enumerations.md) have eleven covers.
 The two eta harnesses have seven covers and the two recursive-field
 harnesses have three. The operand harness has three more.
 The two [export profile harnesses](export31.md) have five.
 The three [indexed harnesses](indexed.md) have eight covers.
-The [singleton elimination harness](singletons.md) has four covers.
+The five shared inductive harnesses have thirteen covers: three for motive
+universe selection, two for binder relocation, two for [prefix application
+comparison](inductives.md), two for large elimination
+and four for [singleton elimination](singletons.md).
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
@@ -409,7 +423,9 @@ For two well-formed atoms over two parameters, arbitrary `u32` offsets and
 parameter values, Kani checks that dominance implies pointwise inequality,
 that increment with unconditional one gives successor or detects overflow,
 and that guarding the left atom by the right and keeping the right gives
-natural-number `imax`. The evaluation specification uses `u64`. This does
+natural-number `imax`. It also checks that dominance survives strengthening
+the dominated atom's guard by an arbitrary third atom, the local implication
+used to stop a live join. The evaluation specification uses `u64`. This does
 not verify entire normal forms, set minimization, substitution, interning,
 or completeness of equality.
 
@@ -447,11 +463,10 @@ sufficient memory. No consistency, resource bound or full Lean result follows.
 
 Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
-mutual groups, axioms, unsafe or partial definitions, opaque declarations,
-quotients, inductives outside the [supported schemas](inductives.md),
-unchecked lets and projections, literals and expression metadata. Shared inference does not
-extend the inductive schemas: for example, a closed singleton whose family
-sort is hidden by a let declines rather than failing the literal sort check.
+mutual definitions, axioms, unsafe or partial definitions, opaque declarations,
+quotients, inductives outside the [supported schemas](inductives.md), unchecked
+lets and projections, literals and expression metadata. Shared conversion
+does not replace exact checks on generated recursor and rule annotations.
 Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the
 tables so far, including nested inductive declarations and recursor rules.

@@ -18,3 +18,6 @@ def recoverAlias (α : Type u) (box : Vault (universeAlias α)) : universeAlias 
 abbrev VaultAlias := Vault Prop
 
 def recoverAbbrev (box : VaultAlias) : Prop := box.item
+
+structure Sealed (box : Vault Prop) : Type where
+  evidence : route Prop box.item

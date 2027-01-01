@@ -45,7 +45,7 @@ fn check_records<R: BufRead>(
             | export::Record::Expr(_)
             | export::Record::Level(_) => continue,
             export::Record::Structure(group) => {
-                group.publish(&arena, declarations)?;
+                group.publish(declarations)?;
                 #[cfg(test)]
                 {
                     decoder.published_groups += 1;
@@ -72,8 +72,8 @@ fn check_records<R: BufRead>(
                 name: declaration.name,
                 params: declaration.params,
                 ty: declaration.ty,
-                body,
                 inductive: None,
+                body,
                 recursor: None,
             },
         );

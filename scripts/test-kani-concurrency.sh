@@ -49,14 +49,15 @@ for pid in "${pids[@]}"; do
 done
 [[ $status == 0 && ! -e target/kani/kani-release.tar.gz ]]
 for pid in "${pids[@]:2}"; do
-    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 48 ]]
-    for harness in kernel::structure::structure_application lifted_field export::inductive::motive_universes \
-                   field_parameters telescope_arguments export::projection::{parameter_selection_and_lift,two_field_projection} \
+    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 52 ]]
+    for harness in kernel::structure::structure_application lifted_field structure_rule \
                    kernel::product::conversion::proofs::{beta_zeta,projection_and_iota,structure_eta_guard,proof_irrelevance} \
                    kernel::product::proofs::{variable_lift,variable_edits,let_and_projection_cutoffs,projection_selection} \
-                   export::structure::proofs::{structure_formation,structure_rule} \
-                   export::structure::singleton::singleton_elimination \
+                   export::inductive::formation::singleton_elimination \
+                   field_parameters telescope_arguments export::projection::{parameter_selection_and_lift,two_field_projection} \
+                   export::inductive::schema::proofs::{prefix_application,structure_formation,structure_rule} \
                    enumeration_telescope enumeration_elimination \
+                   export::inductive::{motive_universes,schema::binder_relocation,formation::elimination_permissions} \
                    kernel::enumeration::{enumeration_application,enumeration_forwarding} \
                    indexed::schema::proof::indexed_{constructor,elimination,computation} export::recursive::direct_call_operand; do
         grep -Fq -- "--harness $harness --exact" "target/harnesses-$pid"
