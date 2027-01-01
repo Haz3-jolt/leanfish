@@ -1,7 +1,13 @@
 # Shared dependent inference (LEAN-60)
 
-For a fully applied recursor inside a simple term, the iterative walk passes
-the application to the shared checker. It imports the local binder types in
+Checked formation supplies two adapters for fully applied recursors. The
+iterative walk can check a constant enumeration motive with variable
+branches directly. It checks every branch, even if the constructor selects
+a different one. A definition unpacking a single plain field can use the
+same iterative walk for its minor and payload. Nested structure elimination
+uses the shared checker to avoid unbounded recursion through the adapter.
+
+For other applications the iterative walk calls the shared checker. It imports the local binder types in
 order, sharing the caller’s universe scope and the remaining checker budget.
 The checker validates every argument against the published recursor type.
 Only a local type variable or a sort can return to the compact continuation.
