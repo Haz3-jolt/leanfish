@@ -8,7 +8,9 @@ the [definition lemmas](definitions.md), [scoped product steps](products.md),
 the [inductive telescope, binder and eligibility lemmas](inductives.md), selected [structure](structures.md)
 and [enumeration rules](enumerations.md), [singleton elimination](singletons.md)
 and [bounded indexed schema checks](indexed.md)
-are machine-checked.
+are machine-checked. For [natural literals](naturals.md), the proofs check
+family recognition on a four-signature model, decimal decoding through four
+bytes and preservation of a closed leaf when mapping binder children.
 Separate bounded proofs cover [recursive fields and operands](recursive.md)
 and [function eta](eta.md). Earlier shape-specific harnesses are not proofs
 of the shared inductive validator.
@@ -471,7 +473,8 @@ Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
 mutual definitions, axioms, unsafe or partial definitions, opaque declarations,
 quotients, inductives outside the [supported schemas](inductives.md), unchecked
-lets and projections, literals, expression metadata and work limits when
+lets and projections, unauthenticated natural literals, positive literal
+recursion, other literal kinds, expression metadata and work limits when
 neither head beta nor shared inference can finish. Shared conversion
 does not replace exact checks on generated recursor and rule annotations.
 Before declining a recognized 3.2.0 record,
