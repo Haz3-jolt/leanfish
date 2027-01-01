@@ -36,7 +36,8 @@ def save(name, stream):
     (work / (name + '.ndjson')).write_text(''.join(json.dumps(row, separators=(',', ':')) + '\n' for row in stream))
 
 
-def replay(label, data, expected, blocker):
+def replay(label, data, rejection=None):
+    expected = int(rejection is not None)
     lean = subprocess.run(['leanchecker', '--from-export', '/dev/stdin'], input=data,
                           capture_output=True, timeout=30)
     fish = subprocess.run([binary], input=data, capture_output=True, timeout=30, env={})
@@ -45,17 +46,12 @@ def replay(label, data, expected, blocker):
     print(f'{label}: Lean {lean.returncode} {diagnostic}; release {fish.returncode} {reason}')
     if lean.returncode != expected or (expected and 'incorrectly marked as having large elimination' not in diagnostic):
         raise SystemExit('unexpected Lean replay')
-    if blocker is not None and fish.returncode == 2 and reason == 'unsupported: ' + blocker:
-        return
-    if fish.returncode != expected or (not expected and reason) or (expected and not reason.startswith('invalid:')):
+    if fish.returncode != expected or fish.stdout or reason != (f'invalid: {rejection}' if rejection else ''):
         raise SystemExit('unexpected release decision')
 
 
-formation = 'structure formation or field'
-shape = 'structure shape'
-for name, blocker in [('SealedProof', formation), ('Secret', shape), ('fromProof', formation),
-                      ('fromSecret', shape), ('controls', 'inductive semantics')]:
-    replay(name, (work / (name + '.ndjson')).read_bytes(), 0, blocker)
+for name in ['SealedProof', 'Secret', 'fromProof', 'fromSecret', 'controls']:
+    replay(name, (work / (name + '.ndjson')).read_bytes())
 
 expected = {
     'NoProof': True, 'Alternatives': False, 'AtParam': True, 'PromotedIndex': True,
@@ -100,17 +96,17 @@ for index, domain in enumerate([12, 16, 24, 0], 28):
     forged.append({'ie': index, 'lam': dict(name=0, binderInfo='default', type=domain, body=index-1)})
 forged.append({'inductive': group})
 save('forged', forged)
-for name, status, blocker in [('smaller', 0, shape), ('forged', 1, 'structure elimination mode')]:
-    replay('synthetic ' + name, (work / (name + '.ndjson')).read_bytes(), status, blocker)
+replay('synthetic smaller', (work / 'smaller.ndjson').read_bytes())
+replay('synthetic forged', (work / 'forged.ndjson').read_bytes(), 'forbidden large elimination')
 
 with tarfile.open(archive) as frozen:
-    for case, blocker in [('good/tutorial/072_boolPropRec', None),
-                          ('good/tutorial/074_existsRec', shape),
-                          ('good/tutorial/076_sortElimPropRec', shape),
-                          ('bad/bugs/large-elim-index-occurs', 'application in a type'),
-                          ('bad/bugs/large-elim-param', 'not a closed empty type or enumeration')]:
+    for case, rejection in [('good/tutorial/072_boolPropRec', None),
+                            ('good/tutorial/074_existsRec', None),
+                            ('good/tutorial/076_sortElimPropRec', None),
+                            ('bad/bugs/large-elim-index-occurs', 'constructor field universe'),
+                            ('bad/bugs/large-elim-param', 'recursor universe')]:
         data = frozen.extractfile(case + '.ndjson').read()
-        replay(case, data, int(case.startswith('bad/')), blocker)
+        replay(case, data, rejection)
         (work / (Path(case).name + '.ndjson')).write_bytes(data)
 PY
 PROP_ELIM_DIR="$work" cargo test --locked --lib export::inductive::elim::tests -- --include-ignored

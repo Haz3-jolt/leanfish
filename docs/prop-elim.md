@@ -1,10 +1,9 @@
 # Prop elimination: isolated recursor check
 
-**The general motive check does not authorize release acceptance.** The
-separate [enumeration validator](enumerations.md) checks `072_boolPropRec`
-including its Prop-only recursor. The other four target streams still decline.
-The isolated motive check neither publishes declarations nor consults Lean
-or test metadata.
+**This isolated motive check does not authorize release acceptance.** The
+pinned base already decides all five targets through [inductive formation
+and elimination](inductives.md). The additional check neither publishes
+declarations nor consults Lean or test metadata.
 
 ## Rule and integration contract
 
@@ -27,8 +26,8 @@ exporter's choice. For one checked, non-nested family:
   bounds here need a separate inequality check and decline. Do not infer K
   from a merely possibly-zero result. Unclassified levels are not positive.
 
-After structural and semantic group validation, call
-`Recursor::check_elimination(decoder, arena, owner, family)` before publication.
+The isolated adapter `Recursor::check_elimination(decoder, arena, owner, family)`
+requires structural and semantic group validation before publication.
 It skips the parameter binders and the motive's indices and major premise,
 normalizes the codomain level, then calls `check_motive`. Small elimination
 requires a false large flag, the inherited levels in order and codomain Prop.
@@ -50,15 +49,15 @@ constructor telescopes, recursive occurrence facts and checked result
 applications (including the head, universes and index typing). Leave facts
 absent when unresolved. Neither these inputs nor formation, positivity,
 other flags, full recursor typing or computation rules follow from this check.
-LEAN-15 provides `CheckedGroup` and atomic publication. LEAN-55's
-[structure validator](structures.md) supports multiple fields but requires a
-definitely positive family universe. It and the separate
-[closed singleton rule](singletons.md) use the shared `motive_target` check
-for the generated motive level name. Freshness here does not replace that check.
-General integration still needs checked family facts and validation of the
-rest of the recursor before publication. LEAN-59 owns that boundary.
+LEAN-59's release path checks the field universe bound, impredicativity,
+K, projections and eta in `formation.rs`, then matches the full eliminator
+and rules in `schema.rs` before `CheckedGroup` publication. Its
+`permits_large` uses the validated flags, not just the maximum scope above.
+Freshness here does not replace `motive_target`'s generated-name check.
+Do not substitute this single-family view for those checks: it has neither
+the group's validated flags nor a representation for all normalized levels.
 
-## Differential (R-1101)
+## Differential (R-1390)
 
 Use Rust 1.100.0, Python 3 and the bundled `lean`, `leanexport` and `leanchecker`
 from Lean 4.38.0-rc1 (`4b0b4e960f459d46bcc702df65fcda065cba602f`) on PATH:
@@ -85,23 +84,21 @@ elimination. Lean rejects it for impredicativity, not a parser error.
 
 | Stream | Lean exit | Release exit / first blocker | Isolated motive check |
 |---|---:|---|---|
-| Genuine `SealedProof`, `fromProof` | 0 | 2 / structure formation or field | pass / not scored |
-| Genuine `Secret`, `fromSecret` | 0 | 2 / structure shape | pass / not scored |
-| Genuine controls | 0 | 2 / inductive semantics | not scored |
-| Synthetic `smaller` | 0 | 2 / structure shape | pass |
-| Synthetic `forged` | 1 | 2 / structure elimination mode | invalid |
+| Genuine `SealedProof`, `fromProof` | 0 | 0 / accepted | pass / not scored |
+| Genuine `Secret`, `fromSecret` | 0 | 0 / accepted | pass / not scored |
+| Genuine controls | 0 | 0 / accepted | not scored |
+| Synthetic `smaller` | 0 | 0 / accepted | pass |
+| Synthetic `forged` | 1 | 1 / forbidden large elimination | invalid |
 | good/tutorial/072_boolPropRec | 0 | 0 / accepted | pass |
-| good/tutorial/074_existsRec | 0 | 2 / structure shape, line 54 | pass |
-| good/tutorial/076_sortElimPropRec | 0 | 2 / structure shape, line 87 | pass |
-| bad/bugs/large-elim-index-occurs | 1 | 2 / application in a type, line 208 | invalid |
-| bad/bugs/large-elim-param | 1 | 2 / not a closed empty type or enumeration, line 86 | invalid |
+| good/tutorial/074_existsRec | 0 | 0 / accepted | pass |
+| good/tutorial/076_sortElimPropRec | 0 | 0 / accepted | pass |
+| bad/bugs/large-elim-index-occurs | 1 | 1 / constructor field universe | invalid |
+| bad/bugs/large-elim-param | 1 | 1 / recursor universe | invalid |
 
-The ruleless recursors in `Secret` and `smaller` stop before the elimination
-mode check, whereas `forged` supplies a rule and reaches that check.
-`074` stops at `Exists` and `076` at `SortElimProp`. Both attacks pass
-`True`. The first stops at theorem `tf`, before `P`; the second reaches
-`MyBool` but lacks a supported enumeration schema. The differential requires
-acceptance of `072` and checks the exact `unsupported:` reason for declines.
+Lean rejects both frozen attacks for large elimination. Release rejects them
+earlier, so only the synthetic forgery demonstrates direct release rejection
+at that check. The differential requires all decisions and exact release
+rejection reasons; a decline is no longer a passing result here.
 
 The last column is **not** an export verdict. In `elim/tests.rs` the script's
 additional tests decode the original non-group records including constants
@@ -109,8 +106,10 @@ with an empty declaration map,
 check the final group's structure and supply independently specified
 family facts. The production adapter checks the actual motive, prefix and
 flag against those assumptions. The two frozen attacks pass structure but
-fail that comparison. The CLI regression also checks that a synthetic group
-with enough structure to reach the semantic boundary still declines.
+fail that comparison. The CLI regression starts from the checked `HiddenAt`
+export, rejects extra computation rules and a forged large flag, and requires
+`unsupported: inductive result requires reduction` for both scopes when a
+let hides the family result sort.
 
 ## Implementation proofs and gates
 
@@ -134,13 +133,11 @@ including unwinding assertions:
 These are bounded implementation checks, not proofs of the adapter, decoder,
 universe normalization, unknown-input handling, arbitrary sizes or consistency.
 
-## Local paired replay (R-1101)
+## Local paired replay (R-1390)
 
-Factory merged `eef75463ee4932f5950d07bb4b23786732f87c82` into C-41.
-The local merge `5adb836311f4981605b1047edfc5f28ee767ce19` has that exact
-merge base. It retains the base's indexed differential and CI workflow and
-the reviewed head's proof registrations. The Init-only fallback in the
-indexed differential passed. This is **not** the post-publication replay.
+T-547 merges `33c54438ad98691354c79accf37a49d319593d74` into C-41 head
+`5eb7a1963a255054cec81fc2eef03371728e9bfa`. This is **not** the independent
+post-publication replay.
 
 With separate locked release builds of that base and local merge,
 `python3 -B scripts/check-arena.py "$ARCHIVE" "$BASE_BIN" "$HEAD_BIN"`
@@ -148,33 +145,29 @@ reported all 493 public cb9adefe outcomes and first blockers unchanged:
 
 | Inputs | Decisions on both | Declines on both |
 |---|---|---|
-| 258 good | 64 accepted | 194 |
-| 235 bad | 41 invalid, 28 malformed | 166 |
+| 258 good | 166 accepted | 92 |
+| 235 bad | 115 invalid, 29 malformed | 91 |
 
 Zero wrong or lost decisions, crashes, timeouts or other execution errors.
 The separate `structures::frozen_progress` diagnostic on both trees counted
-43,948 parsed records, 2,631 verified declarations and 757 published groups.
-Of 360 declines, 159 first stopped on `inductive`, including 60 on
-`structure formation or field` and 41 on `structure shape`.
-The four declining targets above had 0, 4, 12 and 5
-verified declarations respectively. **Zero new fully checked declarations
+162,218 parsed records, 6,960 verified declarations and 1,509 published groups.
+Of 183 declines, 119 first stopped on expressions (`natVal` 117, `strVal` 2).
+The 177 losses in P-9181 against the stale head do not recur.
+**Zero new fully checked declarations
 or complete decisions relative to the pinned base.** Full Mathlib was not mounted.
 
 ## Independent replay (AC-14, HOLD)
 
-P-7254 confirmed restoration of 11 accepts and one invalid, not new gains.
-Its Mathlib runs both declined at `expression`, but its head
-`1933a9f6d3704f9eeb26871363846e9c64d09155` had merge base
-`8de7d1f07ad463ab84623f0becc4e5fd3559a87f`, not the measured `eef75463ee49`.
-Neither that report nor the local comparison closes AC-14.
+P-9290 measured the old head against a newer base (`61faa1a5`), not this
+merge. Neither that report nor the local comparison closes AC-14.
 
-Per P-7394, after Factory publishes T-423, pin the full SHAs once. With
+After Factory refreshes and publishes C-41, pin the full SHAs once. With
 up-to-date remote refs, run `verify_pair` before building and again after
 measurement **without reassigning either SHA**:
 
 ```bash
 set -euo pipefail
-base_sha=eef75463ee4932f5950d07bb4b23786732f87c82
+base_sha=$(git rev-parse origin/main)
 head_sha=$(factory change status C-41 | jq -er .head_sha)
 verify_pair() {
     test "$base_sha" = "$(git rev-parse origin/main)" &&
@@ -191,4 +184,4 @@ the public comparison above and replay full Mathlib separately on both via
 stdin. Record both full revisions, decision transitions, first blockers and
 execution errors on the item board. Require zero wrong or lost decisions and
 zero errors, uninterrupted proofs, passing CI and independent review on that
-same published head. General Prop publication remains disabled pending LEAN-59.
+same published head. The isolated adapter remains outside release authorization.

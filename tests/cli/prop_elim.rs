@@ -1,43 +1,42 @@
-use super::{IDENTITY, append, binder, verdict};
-use serde_json::json;
+use super::{Value, append, binder, json, lets::binding, verdict};
 
 #[test]
 fn prop_elim_authorization_boundary() {
-    let header = IDENTITY.lines().next().unwrap().to_owned() + "\n";
-    for large in [false, true] {
-        let levels = if large { vec![4] } else { vec![] };
+    let export = include_str!("../fixtures/indexed.ndjson");
+    verdict(export, "");
+    let (prefix, last) = export.trim_end().rsplit_once('\n').unwrap();
+    let prefix = format!("{prefix}\n");
+    let hidden: Value = serde_json::from_str(last).unwrap();
+    let mut forged = hidden.clone();
+    forged["inductive"]["recs"][0]["rules"] = json!([{"ctor":34,"nfields":1,"rhs":41}]);
+    assert_eq!(
+        verdict(&append(&prefix, &[forged.clone()]), "invalid"),
+        "invalid: incorrect computation rule count\n"
+    );
+    forged["inductive"]["types"][0]["hasLargeElim"] = json!(true);
+    forged["inductive"]["recs"][0]["levelParams"] = json!([11, 2]);
+    assert_eq!(
+        verdict(&append(&prefix, &[forged.clone()]), "invalid"),
+        "invalid: forbidden large elimination\n"
+    );
+
+    for mut record in [hidden, forged] {
+        record["inductive"]["types"][0]["type"] = json!(144);
         let input = append(
-            &header,
+            &prefix,
             &[
-                json!({"in":1,"str":{"pre":0,"str":"Hidden"}}),
-                json!({"in":2,"str":{"pre":1,"str":"mk"}}),
-                json!({"in":3,"str":{"pre":1,"str":"rec"}}),
-                json!({"in":4,"str":{"pre":0,"str":"u"}}),
-                json!({"il":1,"param":4}),
-                json!({"ie":0,"sort":0}),
-                json!({"ie":1,"sort":1}),
-                binder(2, "forallE", 0, 0),
-                binder(3, "forallE", 0, u32::from(large)),
-                binder(4, "forallE", 0, 2),
-                binder(5, "forallE", 3, 4),
-                binder(6, "forallE", 0, 5),
-                json!({"inductive":{
-                    "types":[{"name":1,"all":[1],"type":2,"levelParams":[],"ctors":[2],
-                        "isUnsafe":false,"isRec":false,"isImpredicative":true,"isK":false,
-                        "hasEta":false,"hasProjections":false,
-                        "numParams":1,"numIndices":0,"numNested":0,"hasLargeElim":large}],
-                    "ctors":[{"name":2,"type":4,"levelParams":[],"induct":1,"cidx":0,
-                        "isUnsafe":false,"numParams":1,"numFields":1}],
-                    "recs":[{"name":3,"type":6,"all":[1],"levelParams":levels,"numParams":1,
-                        "isUnsafe":false,"k":false,
-                        "numIndices":0,"numMotives":1,"numMinors":1,
-                        "rules":[{"ctor":2,"nfields":1,"rhs":0}]}]
-                }}),
+                json!({"il":6,"succ":0}),
+                json!({"ie":140,"sort":6}),
+                binding(141, 140, 3, 1),
+                binder(142, "forallE", 2, 141),
+                binder(143, "forallE", 1, 142),
+                binder(144, "forallE", 0, 143),
+                record,
             ],
         );
         assert_eq!(
             verdict(&input, "unsupported"),
-            "unsupported: structure elimination mode\n"
+            "unsupported: inductive result requires reduction\n"
         );
     }
 }
