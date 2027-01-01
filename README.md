@@ -20,6 +20,9 @@ at exactly their declared universe arity. The [inductive checker](docs/inductive
 validates [parameterized structures](docs/structures.md), [closed singletons](docs/singletons.md),
 [enumerations](docs/enumerations.md), [indexed](docs/indexed.md) and mutual families,
 including [recursive arguments](docs/recursive.md) under functions.
+After validating the Nat declaration, the checker accepts [arbitrary-precision
+natural literals](docs/naturals.md). Positive literals stay compact. Recursion
+on them still requires a constructor view and is declined.
 The [shared conversion engine](docs/conversion.md) handles dependent applications,
 local lets, checked definition unfolding, validated recursor computation,
 projections, typed eta and proof irrelevance. Nested inductives and full

@@ -1,6 +1,6 @@
 # Declaration safety: isolated prerequisite
 
-**No new release decisions.** At `33c54438` the checked prefix contains signatures
+**No new release decisions.** At `61faa1a5` the checked prefix contains signatures
 of theorems, safe definitions and supported inductive groups. `check_records`
 publishes `Signature.body` only for checked definitions. The decoder declines unsafe and
 partial definitions before publication. `src/kernel/safety.rs` is built
@@ -48,7 +48,8 @@ Integration obligations, not proved or enabled here:
 - No provider on this base verifies an opaque export's independent witness
   and its correspondence to the public interface. Do not install one based
   on a raw loop, a name, a tag or the outcome of running Lean. Keep unresolved
-  unsafe/partial, opaque, mutual and literal paths closed.
+  unsafe/partial, opaque, mutual and unauthenticated literal paths closed.
+  Preserve the checked family requirement for [natural literals](naturals.md).
 
 ## Evidence and bounds
 
@@ -77,7 +78,7 @@ index shifts under the cleared environment in `tests/cli.rs`.
 
 Use Lean 4.38.0-rc1, commit `4b0b4e960f459d46bcc702df65fcda065cba602f`,
 and its bundled leanexport 3.2.0 on `PATH`. `BASE_BIN` is an absolute path
-to the locked release saved from `33c54438ad98691354c79accf37a49d319593d74`.
+to the locked release saved from `61faa1a5388083e8221919538f86070d2e0d1b76`.
 
 ```sh
 cargo build --release --locked
@@ -133,9 +134,10 @@ with format 3.2.0), different record/name ordering and implicit recursor motive.
 The script compares the relevant names, proposition, `False`, literal and both
 declarations after the hint change, not byte equality of those prefixes.
 
-Local paired public results: 166/258 valid accepts and 144/235 invalid rejects
-(115 invalid, 29 malformed) on both, 183 unchanged declines, zero wrong decisions,
-losses, errors or gains. The 102 additional accepts and 75 additional rejects
-relative to `fbdbe505` were declines on that older head. The pinned base
-restores those decisions, not safety enforcement. Fresh independent
+Local paired public results: 172/258 valid accepts and 157/235 bad inputs rejected
+(128 invalid, 29 malformed) on both, 164 unchanged declines, zero wrong decisions,
+losses, errors or gains. The pinned base restores 108 accepts and 88 rejects
+relative to `fbdbe505`. Of these, six accepts and thirteen rejects were still
+expression declines on `60e43cf5` before the natural literal merge. None of
+these decisions comes from safety enforcement. Fresh independent
 integrated Arena and full Mathlib results, CI and review are still required.

@@ -99,3 +99,18 @@ fn proof_irrelevance() {
     kani::cover!(left && right && result == Ok(CommonType::Proof));
     kani::cover!(left != right && equal);
 }
+
+#[kani::proof]
+fn natural_successor() {
+    let n: u32 = kani::any();
+    let target: u32 = kani::any();
+    let result = peel_successor(Magnitude::Small(n)).unwrap();
+    assert_eq!(
+        result == Some(Magnitude::Small(target)),
+        u64::from(n) == u64::from(target) + 1
+    );
+    assert_eq!(result.is_none(), n == 0);
+    assert!(peel_successor(Magnitude::Interned(n)).is_err());
+    kani::cover!(n == 0);
+    kani::cover!(n == u32::MAX && target == n - 1);
+}

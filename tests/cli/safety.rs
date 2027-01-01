@@ -72,7 +72,7 @@ fn safety_unresolved_prerequisite() {
         ),
         (
             append(primitives(), &[json!({"ie":7,"natVal":"0"})]),
-            "expression",
+            "unchecked natural type",
         ),
         (
             append(primitives(), &[json!({"ie":7,"strVal":"x"})]),
