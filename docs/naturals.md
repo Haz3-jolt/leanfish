@@ -16,15 +16,18 @@ the witness only after atomic publication. An axiom, alias, forward reference
 or merely isomorphic group cannot authorize even an unused literal.
 
 After removing leading zeros, decode zero as the checked `Nat.zero` constant.
-Intern each positive value by its complete significant bytes in the decoder.
-Its first consecutive expression index identifies that value within this
-stream; equality uses the full key, not a digest. This takes storage
-proportional to the total length of distinct canonical strings, not the numeric magnitude.
-The scoped checker infers the authenticated family constant, **not its sort**.
-The leaf is closed under lifting and substitution. A rigid local family
-applied to different literal indices gives a mismatch. Positive literals do
-not expand into successors. This change adds neither successor conversion,
-Nat recursor execution nor primitive arithmetic.
+Store positive values up to the 32-bit unsigned maximum directly. If a
+decimal step overflows, intern the full significant digits and use the first
+expression index as the identity. A separate tag keeps these identities
+distinct from small numbers. The checker never expands a literal into a
+chain of constructors.
+
+The scoped checker infers the authenticated family constant as the type.
+Lifting and substitution preserve the closed leaf. Comparing a literal with
+an explicit chain of checked `Nat.succ` applications consumes one existing
+constructor per step. Thus `2` equals `Nat.succ (Nat.succ Nat.zero)`.
+Comparing an interned large value with a successor still gives an unsupported
+result. Recursion over positive literals and primitive arithmetic remain open.
 
 ## Checks
 
@@ -42,7 +45,9 @@ sufficient here. These comparisons are test-only.
 symbolic canonical names, family sort and polymorphism, direct marker and
 constructor references) and `decimal_and_typing` (all byte strings of length
 0–4, preservation of the canonical value and selection of the exact family
-or zero from an optional witness). These assume correct group validation,
+or zero from an optional witness). The `decimal_overflow` and
+`natural_successor` proofs compare each bounded step with 64-bit arithmetic,
+including the 32-bit boundary. These assume correct group validation,
 publication and interning. They do not prove JSON parsing, unbounded decimal
 normalization or end-to-end kernel soundness.
 

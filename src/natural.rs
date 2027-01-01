@@ -5,8 +5,19 @@ use crate::term::{Expr, NameId};
 #[cfg_attr(kani, derive(kani::Arbitrary))]
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct Natural {
-    first: u32,
+    pub value: Magnitude,
     pub family: NameId,
+}
+
+#[cfg_attr(kani, derive(kani::Arbitrary))]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum Magnitude {
+    Small(u32),
+    Interned(u32),
+}
+
+fn append_digit(n: u32, digit: u8) -> Option<u32> {
+    n.checked_mul(10)?.checked_add(u32::from(digit))
 }
 
 fn decimal(digits: &[u8]) -> Result<&[u8], CheckError> {
@@ -32,10 +43,14 @@ pub(crate) fn decode(
             levels: Box::new([]),
         });
     }
-    Ok(Expr::Nat(Natural {
-        first: intern(key),
-        family,
-    }))
+    let value = match key
+        .iter()
+        .try_fold(0, |n, digit| append_digit(n, digit - b'0'))
+    {
+        Some(n) => Magnitude::Small(n),
+        None => Magnitude::Interned(intern(key)),
+    };
+    Ok(Expr::Nat(Natural { value, family }))
 }
 
 #[cfg(kani)]
@@ -74,7 +89,8 @@ fn decimal_and_typing() {
             assert_eq!(name, checked.constants()[1]);
         }
         Ok(Expr::Nat(value)) => {
-            assert!(available && expected != 0 && value.first == index);
+            assert!(available && expected != 0);
+            assert_eq!(value.value, Magnitude::Small(u32::from(expected)));
             assert_eq!(value.family, checked.constants()[0]);
         }
         Err(Unsupported(_)) => assert!(!available),
@@ -91,6 +107,18 @@ fn decimal_and_typing() {
     kani::cover!(!available && actual == 0);
     kani::cover!(available && len == 4 && actual == 0);
     kani::cover!(actual == 9999);
+}
+
+#[cfg(kani)]
+#[kani::proof]
+fn decimal_overflow() {
+    let n: u32 = kani::any();
+    let digit: u8 = kani::any();
+    kani::assume(digit < 10);
+    let exact = 10 * u64::from(n) + u64::from(digit);
+    assert_eq!(append_digit(n, digit), u32::try_from(exact).ok());
+    kani::cover!(exact == u64::from(u32::MAX));
+    kani::cover!(exact == u64::from(u32::MAX) + 1);
 }
 
 #[test]
