@@ -51,24 +51,27 @@ judgment never triggers a second chance. No external verdict enters this path.
   K additionally requires a checked fieldless constructor, a proposition and
   equality of the constructor result with the major's type. This last check
   rules out collapsing a proof between distinct data endpoints.
-  For a [closed singleton](singletons.md), checked eta and projection flags
-  also permit replacing a neutral major with the sole fieldless constructor
-  at the same type. This is not proof irrelevance for data. Without a checked
-  computation rule, the recursor does not reduce.
+  For an unindexed, eta-enabled structure with projections, rebuild a neutral
+  major by applying the unique constructor to the parameters and all field
+  projections in order. Infer this application and compare its type with the
+  major's type before iota. A [closed singleton](singletons.md) has no fields
+  to project. Without a checked computation rule the recursor does not reduce.
 * Projection typing checks the receiver, owner, structure eligibility, arity
   and index. Instantiate the constructor telescope with the parameters and
   preceding projections. Reduction requires the actual constructor with its
-  full field count; a neutral receiver stays stuck. The release adapter on
-  this base admits projections only for the one-field schema. The two-field test
-  supplies metadata for a decoded constructor: it tests the consumer, **not**
-  group validation. General structure publication belongs to LEAN-59.
+  full field count; a neutral receiver stays stuck. The two-field test publishes
+  the actual `Prod` group through the [structure validator](structures.md)
+  before checking both field offsets. Earlier-field dependencies remain
+  outside that validator's formation fragment.
 * `defeq` compares domains before extending the context for bodies. It tries
   congruence on applications and projections and compares normalized universes.
   The typed fallback infers **both** types in the current context and requires
   conversion of those types. Proof irrelevance requires both types themselves
   to inhabit `Sort 0`. A lambda is compared with a function applied to a fresh
-  variable after lifting. Partial K recursors can similarly be extended to
-  their major; the new comparison requires an actual head step. Structure eta
+  variable after lifting. Partial K and eta-enabled structure recursors can
+  similarly be extended to their major; the comparison requires an actual
+  head step. For a partial constructor, extend through the remaining products
+  only if the result family certifies that constructor for eta. Structure eta
   requires a checked eta-enabled nonindexed structure, comparing every field
   against the corresponding projection. The uniqueness check descends through
   product codomains and all fields of an eta-eligible single constructor with
@@ -91,7 +94,8 @@ projection models do **not** prove the replacement evaluator.
 The new Kani harnesses in `src/kernel/product/conversion/proofs.rs` exercise
 production helpers: beta versus zeta operand and spine consumption (0–3
 arguments), exact constructor slicing (0–6 arguments) and overflow-safe
-major position, and the proof/data decision for arbitrary proposition tests
+major position, structure eta eligibility (0–2 constructors, arbitrary flags
+and index count), and the proof/data decision for arbitrary proposition tests
 and potentially unavailable conversion evidence. Existing product harnesses
 cover variable edits, lookup, product formation and application with an
 identity comparison callback. These are conditional steps, not proofs of
@@ -102,9 +106,10 @@ Run `cargo build --release --locked` before the differential scripts. Use
 Lean `4b0b4e960f459d46bcc702df65fcda065cba602f` (4.38.0-rc1), with its
 `bin` directory on `PATH`. `check-conversion.sh` exports each source case
 independently. The composed case combines let, polymorphic delta, recursor
-computation and projection. The script requires matching exits on ten valid
-and seven invalid inputs, including matching diagnostic categories. The
-neutral singleton control fails with eta disabled or the wrong minor. The
+computation and projection. The script requires matching exits on thirteen valid
+and eleven invalid inputs, including matching diagnostic categories. Neutral
+majors and partial constructors and recursors have disabled-eta controls.
+The pair and singleton tests also change the selected field or minor. The
 indexed suite now requires acceptance of the four computed call variants;
 constructor-domain conversion, weak elimination and the incomplete indexed
 stream still decline. The fixture and test names are never consulted by Rust.

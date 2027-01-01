@@ -19,8 +19,12 @@ fn identical_checked_graphs() {
         let mut first = Arena::default();
         let mut second = Arena::default();
         loop {
-            let record = left.next_record(&mut first).unwrap();
-            assert_eq!(record, right.next_record(&mut second).unwrap());
+            let declarations = crate::Declarations::new();
+            let record = left.next_record(&mut first, &declarations).unwrap();
+            assert_eq!(
+                record,
+                right.next_record(&mut second, &declarations).unwrap()
+            );
             match record {
                 Some(Record::Expr(id)) => assert_eq!(first.get(id), second.get(id)),
                 None => break,

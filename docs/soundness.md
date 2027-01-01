@@ -58,7 +58,7 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    `check_export` rejects repeated canonical names across all kinds. It adds
    a theorem or definition signature to the shared environment **only after**
    `check_declaration` succeeds. A 3.2.0 inductive must independently pass
-   structural validation and one of the [one-field](structures.md),
+   structural validation and one of the [field-bearing structure](structures.md),
    [closed singleton](singletons.md), [enumeration](enumerations.md),
    [indexed](indexed.md) or [direct recursion](recursive.md) schemas.
    `CheckedGroup::publish` preflights the family, all constructors and the
@@ -117,11 +117,14 @@ at **use**: allocating syntax does not introduce a declaration. In `infer`,
 the current declaration and all later ones are absent from the environment.
 Only signatures of checked theorems, safe definitions and complete inductive
 groups are available, never an axiom, opaque declaration or a provisional member.
-Only safe definitions publish a body. A checked recursor descriptor includes
+Only safe definitions publish a body. The [structure parameter check](structures.md)
+recognizes an identity wrapper only by inspecting that checked body for
+`fun (x : Sort u) => x` and instantiating its domain in the caller's scope.
+A checked recursor descriptor includes
 the family, spine layout and checked constructor rules. A [closed singleton](singletons.md)
 with small elimination publishes no executable recursor descriptor. Neither a
-bare signature, a direct recursion marker nor a reducibility hint licenses a
-computation step.
+bare signature, a general structure or direct recursion marker nor a
+reducibility hint licenses a computation step.
 
 `Scope::with_arguments` checks exact arity and normalizes every actual in
 the caller, including arguments for unused parameters. `bind` pairs results
@@ -317,8 +320,9 @@ Test: `bash scripts/test-kani-setup.sh`
 
 `scripts/check-proof.sh` checks the Kani version and runs harnesses sequentially with
 `kani` on inductive arity, enumeration rules, context, level atoms, universe
-bindings, structure and indexed schemas and recursive fields, and with
-`cargo kani` on the library (4 GiB virtual memory per
+bindings, structure schema and recursive fields, and with `cargo kani` on
+the library including indexed and structure checks, enumeration use and
+the shared recursor universe check (4 GiB virtual memory per
 process, GNU `timeout` at 120 s per harness).
 The [eta harnesses](eta.md) exercise a test/Kani-only module; the recursive
 field checks (`only_uniform_direct_fields`, `recursive_calls_in_field_order`)
@@ -330,15 +334,15 @@ five for application, three each for `guarded_level_rules`,
 `exact_simultaneous_bindings` and `complete_signature`, and two each
 for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
 The six [scoped product harnesses](products.md) have seventeen covers in total.
-The three [conversion harnesses](conversion.md) have nine covers.
-The three [structure harnesses](structures.md) have six covers.
+The four [conversion harnesses](conversion.md) have twelve covers.
+The six [structure harnesses](structures.md) have fifteen covers;
+the shared `motive_universes` harness has three more.
 The four [enumeration harnesses](enumerations.md) have eleven covers.
 The two eta harnesses have seven covers and the two recursive-field
 harnesses have three. The operand harness has three more.
 The two [export profile harnesses](export31.md) have five.
 The three [indexed harnesses](indexed.md) have eight covers.
-The [singleton elimination and motive universe harnesses](singletons.md) have
-four and three covers respectively.
+The [singleton elimination harness](singletons.md) has four covers.
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`

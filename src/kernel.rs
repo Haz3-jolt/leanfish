@@ -474,6 +474,9 @@ fn infer<const DEFINITION: bool>(
                     Some(Recursor::Structure(_)) => {
                         return Err(Unsupported("partial structure recursor"));
                     }
+                    Some(Recursor::GeneralStructure) => {
+                        return Err(Unsupported("general structure elimination"));
+                    }
                     Some(Recursor::Enumeration(_)) => {
                         return Err(Unsupported("partial enumeration recursor"));
                     }
@@ -587,6 +590,10 @@ mod tests {
                 &mut Simple::new(&declarations, true),
             )
         };
+        assert_eq!(
+            check(Recursor::GeneralStructure),
+            Err(Unsupported("general structure elimination"))
+        );
         let structure = Recursor::Structure(StructureRecursor {
             family,
             constructor: NameId(3),

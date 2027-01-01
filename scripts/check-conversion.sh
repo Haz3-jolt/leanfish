@@ -27,6 +27,14 @@ for name in composed repack proofs dataControl recursiveReduction neutralK neutr
     leanexport Conversion -- "$name" > "$out/$name.ndjson"
     compare "$name" 0
 done
+for name in neutralFields partialRec partialCtor; do
+    leanexport Conversion -- "$name" > "$out/$name.ndjson"
+    compare "$name" 0
+    sed 's/"hasEta":true/"hasEta":false/' "$out/$name.ndjson" > "$out/disabled$name.ndjson"
+    compare "disabled$name" 1
+done
+sed 's/"idx":1/"idx":0/' "$out/neutralFields.ndjson" > "$out/otherField.ndjson"
+compare otherField 1
 for name in etaPlain etaDependent etaOuter; do
     leanexport Eta -- "$name" > "$out/$name.ndjson"
     compare "$name" 0

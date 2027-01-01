@@ -55,6 +55,26 @@ fn projection_and_iota() {
 }
 
 #[kani::proof]
+fn structure_eta_guard() {
+    let count: usize = kani::any();
+    let indices: usize = kani::any();
+    let eta: bool = kani::any();
+    let projections: bool = kani::any();
+    kani::assume(count <= 2);
+    let constructors = [2, 3].map(|name| ConstructorInfo {
+        name: NameId(name),
+        num_fields: kani::any(),
+        rhs: None,
+    });
+    let allowed = eta_candidate(eta, projections, indices, &constructors[..count]);
+    let enabled = eta && projections;
+    assert_eq!(allowed.is_some(), enabled && count == 1 && indices == 0);
+    kani::cover!(allowed.is_some_and(|ctor| ctor.num_fields == 2));
+    kani::cover!(enabled && count == 2 && allowed.is_none());
+    kani::cover!(!eta && projections && count == 1 && indices == 0 && allowed.is_none());
+}
+
+#[kani::proof]
 fn proof_irrelevance() {
     let left: bool = kani::any();
     let right: bool = kani::any();

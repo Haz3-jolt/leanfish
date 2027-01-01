@@ -1,11 +1,32 @@
 use super::{Checked, Checker, Id, Node};
 use crate::CheckError::Unsupported;
-use crate::term::{InductiveInfo, NameId};
+use crate::term::{ConstructorInfo, InductiveInfo, NameId};
 
 #[cfg(kani)]
 mod proofs;
 #[cfg(test)]
 mod tests;
+
+fn eta_constructor(info: &InductiveInfo) -> Option<&ConstructorInfo> {
+    eta_candidate(
+        info.has_eta,
+        info.has_projections,
+        info.num_indices,
+        &info.constructors,
+    )
+}
+
+fn eta_candidate(
+    eta: bool,
+    projections: bool,
+    indices: usize,
+    constructors: &[ConstructorInfo],
+) -> Option<&ConstructorInfo> {
+    match constructors {
+        [ctor] if eta && projections && indices == 0 => Some(ctor),
+        _ => None,
+    }
+}
 
 fn fields(arguments: &[Id], params: usize, count: usize) -> Option<&[Id]> {
     arguments
@@ -101,7 +122,7 @@ impl Checker<'_> {
         Ok(Some(values[index]))
     }
 
-    fn fieldless_major(
+    fn expand_major(
         &mut self,
         info: &InductiveInfo,
         argument: Id,
@@ -111,7 +132,7 @@ impl Checker<'_> {
         let [ctor] = &*info.constructors else {
             return Err(Unsupported("missing unique constructor"));
         };
-        if ctor.num_fields != 0 {
+        if info.k && ctor.num_fields != 0 {
             return Err(Unsupported("expected fieldless constructor"));
         }
         let expected = self.inferred_head(argument, fuel)?;
@@ -123,7 +144,12 @@ impl Checker<'_> {
             return Ok(None);
         }
         let constructor = self.intern(Node::Const(ctor.name, levels));
-        let value = self.apply_all(constructor, params)?;
+        let mut value = self.apply_all(constructor, params)?;
+        for index in 0..ctor.num_fields {
+            self.step(1)?;
+            let projection = self.intern(Node::Proj(info.family, index, argument));
+            value = self.intern(Node::App(value, projection));
+        }
         let actual = self.infer(value, fuel)?;
         Ok(self.defeq(actual, expected, fuel)?.then_some(value))
     }
@@ -149,21 +175,22 @@ impl Checker<'_> {
         let Some(&argument) = args.get(major) else {
             return Ok(None);
         };
-        let fieldless_eta = info.has_eta
-            && info.has_projections
-            && info.num_indices == 0
-            && matches!(&*info.constructors, [ctor] if ctor.num_fields == 0);
-        let value = if info.k || fieldless_eta {
-            let Some(value) =
-                self.fieldless_major(info, argument, &args[..info.num_params], fuel)?
-            else {
-                return Ok(None);
-            };
-            value
+        let value = if info.k {
+            argument
         } else {
             self.whnf(argument, fuel)?
         };
-        let (head, actuals) = self.spine(value)?;
+        let (mut head, mut actuals) = self.spine(value)?;
+        let needs_eta = eta_constructor(info).is_some_and(
+            |ctor| !matches!(self.nodes[head], Node::Const(name, _) if name == ctor.name),
+        );
+        if info.k || needs_eta {
+            let Some(expanded) = self.expand_major(info, value, &args[..info.num_params], fuel)?
+            else {
+                return Ok(None);
+            };
+            (head, actuals) = self.spine(expanded)?;
+        }
         let Node::Const(constructor, instance) = self.nodes[head] else {
             return Ok(None);
         };
@@ -250,12 +277,9 @@ impl Checker<'_> {
         right: Id,
         fuel: usize,
     ) -> Checked<bool> {
-        let [ctor] = &*info.constructors else {
+        let Some(ctor) = eta_constructor(info) else {
             return Ok(false);
         };
-        if !info.has_eta || !info.has_projections || info.num_indices != 0 {
-            return Ok(false);
-        }
         for (candidate, receiver) in [(left, right), (right, left)] {
             let (head, args) = self.spine(candidate)?;
             if !matches!(self.nodes[head], Node::Const(name, _) if name == ctor.name) {
@@ -298,14 +322,10 @@ impl Checker<'_> {
         let Some(info) = self.lookup(name)?.inductive.as_deref() else {
             return Ok(false);
         };
-        let [ctor] = &*info.constructors else {
+        let Some(ctor) = eta_constructor(info) else {
             return Ok(false);
         };
-        if !info.has_eta
-            || info.family != name
-            || info.num_indices != 0
-            || info.num_params != params.len()
-        {
+        if info.family != name || info.num_params != params.len() {
             return Ok(false);
         }
         let decl = self.lookup(ctor.name)?;
@@ -339,28 +359,48 @@ impl Checker<'_> {
         let Node::Const(name, _) = self.nodes[head] else {
             return Ok(false);
         };
-        let Some(info) = self.lookup(name)?.inductive.as_deref() else {
-            return Ok(false);
+        let (remaining, constructor) = if let Some(info) = self.lookup(name)?.inductive.as_deref() {
+            if name == info.family || !info.k && eta_constructor(info).is_none() {
+                return Ok(false);
+            }
+            let arity = major_position(
+                info.num_params,
+                info.num_motives,
+                info.num_minors,
+                info.num_indices,
+            )
+            .and_then(|major| major.checked_add(1))
+            .ok_or(Unsupported("recursor arity"))?;
+            if args.len() >= arity {
+                return Ok(false);
+            }
+            (arity - args.len(), None)
+        } else {
+            let mut result = ty;
+            let mut remaining = 0;
+            while let Node::Pi(_, body) = self.nodes[result] {
+                self.step(1)?;
+                result = body;
+                remaining += 1;
+            }
+            let (head, _) = self.spine(result)?;
+            let Node::Const(owner, _) = self.nodes[head] else {
+                return Ok(false);
+            };
+            let Some(info) = self.lookup(owner)?.inductive.as_deref() else {
+                return Ok(false);
+            };
+            if info.family != owner || eta_constructor(info).is_none_or(|ctor| ctor.name != name) {
+                return Ok(false);
+            }
+            (remaining, Some(info))
         };
-        if name == info.family || !info.k {
-            return Ok(false);
-        }
-        let major = major_position(
-            info.num_params,
-            info.num_motives,
-            info.num_minors,
-            info.num_indices,
-        )
-        .ok_or(Unsupported("recursor arity"))?;
-        if args.len() > major {
-            return Ok(false);
-        }
         let depth = self.context.len();
         let result = (|| {
             let mut left = term;
             let mut right = other;
             let fresh = self.intern(Node::Var(0));
-            for _ in args.len()..=major {
+            for _ in 0..remaining {
                 fuel = self.step(fuel)?;
                 let pi = self.whnf(ty, fuel)?;
                 let Node::Pi(domain, body) = self.nodes[pi] else {
@@ -372,6 +412,9 @@ impl Checker<'_> {
                 right = self.intern(Node::App(function, fresh));
                 self.context.push(domain);
                 ty = body;
+            }
+            if let Some(info) = constructor {
+                return self.structure_eta(info, left, right, fuel);
             }
             let reduced = self.whnf(left, fuel)?;
             Ok(reduced != left && self.defeq(reduced, right, fuel)?)

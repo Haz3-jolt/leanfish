@@ -14,12 +14,12 @@ and restricted dependent application.
 Theorem conclusions must be propositions. [Standalone definitions](docs/definitions.md)
 can also have non-propositional types, for example `def propAtType : Type := Prop`.
 In 3.2.0 the simple checker can reference earlier checked theorems and safe definitions
-at exactly their declared universe arity. It also checks [one-field structures](docs/structures.md),
+at exactly their declared universe arity. It also checks [field-bearing structures](docs/structures.md),
 [empty types and enumerations](docs/enumerations.md) and
-[indexed reflexivity families](docs/indexed.md), with restricted recursor use.
-For [closed zero-field singletons](docs/singletons.md) and a bounded fragment
-of [directly recursive families](docs/recursive.md),
-it checks recursor signatures and executes validated computation rules.
+[indexed reflexivity families](docs/indexed.md), as well as
+[closed zero-field singletons](docs/singletons.md) and a bounded fragment
+of [directly recursive families](docs/recursive.md).
+It checks recursor signatures and executes validated computation rules.
 The [shared conversion engine](docs/conversion.md) handles dependent applications,
 local lets, checked definition unfolding, projections, typed eta and proof irrelevance.
 Other indexed families, nested and mutual groups and full Mathlib remain unsupported.

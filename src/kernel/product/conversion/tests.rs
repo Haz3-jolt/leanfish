@@ -148,35 +148,18 @@ fn uniqueness_requires_verified_eta_even_under_a_product() {
 
 #[test]
 fn two_field_projection_uses_the_checked_parameter_offset() {
-    let prefix = include_str!("../../../../tests/fixtures/prod-snd.ndjson")
-        .split_once(r#"{"inductive""#)
-        .unwrap()
-        .0;
+    let export = include_str!("../../../../tests/fixtures/prod-snd.ndjson");
     let mut arena = Arena::default();
-    let mut decoder = crate::export::Decoder::new(prefix.as_bytes());
-    while decoder.next_record(&mut arena).unwrap().is_some() {}
+    let mut declarations = Declarations::new();
+    let mut decoder = crate::export::Decoder::new(export.as_bytes());
+    while let Some(record) = decoder.next_record(&mut arena, &declarations).unwrap() {
+        if let crate::export::Record::Structure(group) = record {
+            group.publish(&mut declarations).unwrap();
+            break;
+        }
+    }
     let owner = NameId(1);
     let constructor = NameId(6);
-    let mut family = signature(owner, arena.resolve(4).unwrap());
-    let mut ctor = signature(constructor, arena.resolve(14).unwrap());
-    family.params = vec![NameId(2), NameId(3)];
-    ctor.params = family.params.clone();
-    family.inductive = Some(Box::new(InductiveInfo {
-        family: owner,
-        num_params: 2,
-        num_indices: 0,
-        num_minors: 1,
-        num_motives: 1,
-        has_projections: true,
-        has_eta: true,
-        k: false,
-        constructors: vec![ConstructorInfo {
-            name: constructor,
-            num_fields: 2,
-            rhs: None,
-        }],
-    }));
-    let declarations = Declarations::from([(owner, family), (constructor, ctor)]);
     let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
     checker.levels.push(vec![0, 0]);
     let head = checker.intern(Node::Const(constructor, 0));

@@ -135,6 +135,111 @@ fn mutate(input: &str, expr: Option<u32>, path: &str, replacement: Value) -> Str
 }
 
 #[test]
+#[ignore = "requires pinned exports from scripts/check-structures.sh"]
+fn general_groups() {
+    let directory = std::path::PathBuf::from(std::env::var_os("STRUCTURE_EXPORTS").unwrap());
+    for (family, prior, edits) in [
+        (
+            "Mixer",
+            1,
+            [
+                (r#""str":"u_1""#, r#""str":"freshTarget""#),
+                (r#""us":[7]"#, r#""us":[6]"#),
+                (
+                    r#""body":13,"name":15,"type":13"#,
+                    r#""body":13,"name":15,"type":2"#,
+                ),
+                (r#""rhs":59"#, r#""rhs":58"#),
+            ]
+            .as_slice(),
+        ),
+        (
+            "Couplet",
+            0,
+            &[
+                (r#""ie":2,"sort":5"#, r#""ie":2,"sort":3"#),
+                (r#""us":[1,2]"#, r#""us":[2,1]"#),
+                (r#""arg":16,"fn":35"#, r#""arg":5,"fn":35"#),
+            ],
+        ),
+        (
+            "Crate",
+            4,
+            &[
+                (
+                    r#""body":57,"name":17,"type":4"#,
+                    r#""body":57,"name":17,"type":56"#,
+                ),
+                (
+                    r#""body":65,"name":17,"type":7"#,
+                    r#""body":65,"name":17,"type":4"#,
+                ),
+                (r#""rhs":77"#, r#""rhs":76"#),
+            ],
+        ),
+    ] {
+        let input = std::fs::read_to_string(directory.join(format!("{family}.ndjson"))).unwrap();
+        let (result, _, members) = run(&input);
+        result.unwrap();
+        assert_eq!(members.len(), prior + 3);
+        assert!(
+            members
+                .values()
+                .any(|member| member.recursor == Some(term::Recursor::GeneralStructure))
+        );
+        let prefix = input.rsplit_once(r#"{"inductive""#).unwrap().0;
+        let before = run(prefix).2;
+        assert_eq!(before.len(), prior);
+        for &(from, to) in edits {
+            let (result, _, after) = run(&change(&input, from, to));
+            assert!(result.is_err(), "{family}: {from}");
+            assert_eq!(before, after);
+        }
+        if family == "Crate" {
+            let dependency = input
+                .lines()
+                .find(|line| line.starts_with(r#"{"inductive""#))
+                .unwrap();
+            let missing = change(&input, &format!("{dependency}\n"), "");
+            let (result, _, entries) = run(&missing);
+            assert_eq!(result, Err(Unsupported("structure formation or field")));
+            assert!(entries.is_empty());
+            let group = change(
+                input.lines().last().unwrap(),
+                r#""type":59"#,
+                r#""type":81"#,
+            );
+            let wrong_level = format!(
+                r#"{prefix}{{"ie":78,"const":{{"name":1,"us":[0]}}}}
+{{"ie":79,"app":{{"fn":78,"arg":3}}}}
+{{"ie":80,"forallE":{{"name":17,"binderInfo":"default","type":79,"body":57}}}}
+{{"ie":81,"forallE":{{"name":3,"binderInfo":"implicit","type":0,"body":80}}}}
+{group}
+"#
+            );
+            let (result, _, entries) = run(&wrong_level);
+            assert_eq!(result, Err(Unsupported("structure formation or field")));
+            assert_eq!(before, entries);
+        }
+    }
+}
+
+#[test]
+fn generated_structure_targets() {
+    for (input, target) in [(BOX, "u"), (STRUCTURES, "u_1")] {
+        run(input).0.unwrap();
+        let renamed = change(
+            input,
+            &format!(r#""str":"{target}""#),
+            r#""str":"freshTarget""#,
+        );
+        let (result, _, entries) = run(&renamed);
+        assert!(matches!(result, Err(Invalid(_))), "{result:?}");
+        assert!(entries.is_empty());
+    }
+}
+
+#[test]
 fn singleton_publication_is_atomic() {
     let input = include_str!("../tests/fixtures/singletons.ndjson");
     let forged = change(input, r#""str":"u""#, r#""str":"lift""#);
@@ -351,6 +456,14 @@ fn descriptive_flags_are_typed_but_do_not_authorize_rules() {
                 let (result, _, entries) = run(&input);
                 assert_eq!(result, Err(Invalid("structure eta requires projections")));
                 assert!(entries.is_empty());
+                run(&mutate(
+                    &input,
+                    None,
+                    "/inductive/types/0/hasEta",
+                    json!(false),
+                ))
+                .0
+                .unwrap();
             } else {
                 run(&input).0.unwrap();
             }

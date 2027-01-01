@@ -25,3 +25,20 @@ inductive Seal : Type where
 
 theorem neutralEta (s : Seal) (P _Q : Prop) (h : P) :
     Seal.rec (motive := fun _ => Prop) P s := h
+
+structure Envelope (α : Type u) where
+  first : α
+  second : α
+
+theorem neutralFields (α : Type u) (x : Envelope α) :
+    Envelope.rec (motive := fun _ => α) (fun _ b => b) x = x.second := rfl
+
+theorem partialRec (α : Type u) (f : Envelope α → α) :
+    Envelope.rec (motive := fun _ => α) (fun a b => f (Envelope.mk a b)) = f := rfl
+
+structure Tagged (α : Type u) where
+  value : α
+  tag : True
+
+theorem partialCtor (α : Type u) (f : True → Tagged α) :
+    Tagged.mk (f True.intro).value = f := rfl
