@@ -19,7 +19,7 @@ jobs:
       - run: cargo build --release --locked
       - run: bash scripts/check-enumerations.sh --fixtures
       - run: bash scripts/check-structures.sh --fixtures
-      - name: Compare structures, enumerations, indexed families and negative diagnostics with pinned Lean
+      - name: Compare structures, enumerations, indexed families, unit-like types and negative diagnostics with pinned Lean
         env:
           ELAN_TOOLCHAIN: leanprover/lean4:v4.38.0-rc1
         run: |
@@ -50,7 +50,14 @@ jobs:
           bash scripts/check-conversion.sh
           bash scripts/check-products.sh
           bash scripts/check-inference.sh --combined
+          mkdir -p target/unit-like
+          lean -R tests/fixtures -o target/unit-like/UnitLike.olean tests/fixtures/UnitLike.lean > target/unit-like/kernel.txt
+          for name in emptyFields dependent nested flagControl resultControl indexControl noEtaControl; do
+            LEAN_PATH=target/unit-like leanexport UnitLike -- "$name" > "target/unit-like/$name.ndjson"
+          done
       - run: bash scripts/check-release.sh target/release/leanfish
+        env:
+          LEANFISH_UNIT_LIKE_DIR: target/unit-like
       - run: bash scripts/test-release-paths.sh
 
   proofs:

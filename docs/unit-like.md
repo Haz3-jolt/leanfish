@@ -45,14 +45,19 @@ predicate declines indexed data; the production checker can check
 
 Use the [pinned toolchain](../tests/fixtures/README.md) with `lean`,
 `leanexport` and `leanchecker` on PATH (Lean 4.38.0-rc1, `4b0b4e96`).
-Use Bash and `jq` from the repository root. Build the integrated pair from
-the exact trees measured in P-9361, keeping generated files in `target`.
+Use Bash and `jq` from the repository root. For a new pair, check out the
+published draft and verify it integrates the main revision being measured.
+If main has advanced, refresh through the provider. If refresh is unavailable,
+set `BASE_REVISION` to the full SHA of the actual integrated base (P-9956).
+The check below rejects both moving main and an older, superseded base.
 
 ```sh
 set -eo pipefail
 mkdir -p target
-base=61faa1a5388083e8221919538f86070d2e0d1b76
-candidate=7604ffcd7e602f9ec6d1647bd54e6d7685e49f23
+base=$(git rev-parse "${BASE_REVISION:-origin/main}")
+candidate=$(git rev-parse HEAD)
+test "$base" = "$(git merge-base origin/main "$candidate")"
+printf 'base %s\nhead %s\n' "$base" "$candidate"
 for revision in "$base" "$candidate"; do
   tree=target/"$revision"
   mkdir -p "$tree"
@@ -119,7 +124,9 @@ elaboration of bare `h` can fail even when the kernel accepts the term.
 `unit_like_differential` exercises the same Rust predicate on model inputs.
 The directory variable additionally checks live `kernel.txt` against the
 recorded results and runs `unit_like_release_boundary` on inductive prefixes,
-complete exports, renamings and four synthetic conclusion mutations. Without it CI exercises
+complete exports, renamings and four synthetic conclusion mutations. CI
+regenerates these inputs under `target/unit-like` with pinned Lean and sets
+the directory for the release check. Without it, local tests still exercise
 the isolated comparisons and renamed constant prefixes. No Lean result is
 passed to the checker.
 
@@ -171,7 +178,8 @@ while read -r name; do
 done
 ```
 
-Exit codes for the integrated pair. Both releases accepted eight with empty
+Historical exit codes for the integrated P-9361 pair (`61faa1a5388083e8221919538f86070d2e0d1b76`
+→ `7604ffcd7e602f9ec6d1647bd54e6d7685e49f23`). Both releases accepted eight with empty
 stderr and rejected four with `invalid: product type mismatch`. No case
 declined. Case 134 checks the declaration; 135 tests the invalid equality.
 
@@ -195,4 +203,11 @@ predicate. Local paired replay of cb9adefe preserved all 493 outcomes: 172
 accepted, 128 invalid, 29 malformed and 164 unsupported. Independent P-9361
 reported the same 329 correct decisions, **zero gains, losses, wrong decisions
 or errors**, and a separate unsupported full Mathlib run for both revisions.
-Repeat independent paired checks, CI, proofs and review for any updated head.
+
+Historical parity does not establish results for a new head. In particular,
+P-9760 compared a head that did not integrate its measured base. Per P-9956,
+record the independent 493-case and full Mathlib results on the Factory board
+after publication, not in a new commit. Include both full SHAs, first declines,
+attributable gains, losses, wrong decisions and execution errors. A Mathlib
+decline is not a completed check. Require zero losses, wrong decisions and
+errors, plus passing CI, proofs and independent review on that same head.
