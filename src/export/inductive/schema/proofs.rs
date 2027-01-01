@@ -1,10 +1,9 @@
 use super::*;
-use crate::export::structure::schema::{self, Mismatch, Node, Schema};
+use crate::term::model_expr_id as id;
 
 #[kani::proof]
 #[kani::unwind(5)]
 fn structure_formation() {
-    use crate::term::model_expr_id as id;
     let indices: [usize; 2] = kani::any();
     let annotation: usize = kani::any();
     let rank: usize = kani::any();
@@ -42,7 +41,13 @@ fn structure_formation() {
             let Expr::BVar(index) = *read(field).unwrap() else {
                 return false;
             };
-            schema::parameter_sort(&[2], index, lift).is_some_and(|sort| sort <= rank)
+            let context = [Some(2), None];
+            let Ok((Some(sort), _)) = crate::kernel::product::binding(&context[..=lift], index)
+            else {
+                return false;
+            };
+            super::super::formation::field_universe(false, sort, rank, crate::level::bounded_leq)
+                .is_ok()
         });
     let ordered = matches!(indices, [0, 1]);
     assert_eq!(formed, annotation == 2 && rank == 2 && ordered);
@@ -54,82 +59,66 @@ fn structure_formation() {
 #[kani::proof]
 #[kani::unwind(4)]
 fn structure_rule() {
-    use Node::*;
+    use crate::export::recursive::at_slot;
+    use Expr::BVar;
     let names: [u8; 5] = kani::any();
     let vars: [usize; 16] = kani::any();
     let swapped: bool = kani::any();
     let wrong_parameter: bool = kani::any();
-    let mut arena = Arena::default();
-    let level = arena.levels.push(1, Level::Succ(LevelId::ZERO)).unwrap();
-    let schema = Schema {
-        family: 1u8,
-        constructor: 2,
-        target: 4,
-        parameters: &[16],
-        fields: &[17, 18],
+    let mut levels = crate::level::Levels::default();
+    let mut parameter = |index, name: u8| {
+        let level = levels
+            .push(index, Level::Param(NameId(name.max(1).into())))
+            .unwrap();
+        if name == 0 { LevelId::ZERO } else { level }
     };
-    let family = schema::constant(names[0], &[3], &[names[1]], Ok);
-    let constructor = schema::constant(names[3], &[3], &[names[4]], Ok);
-    let nodes = [
-        Sort(3),
-        Var(0),
-        Var(1),
-        Sort(names[2]),
-        App(42, 0),
-        App(42, 1),
-        Pi(21, 19),
-        App(43, 5),
-        App(23, 6),
-        App(24, 7),
-        App(4, 25),
-        Pi(3, 26),
-        Pi(2, 27),
-        App(42, 8),
-        App(9, 10),
-        Pi(29, 30),
-        Pi(28, 31),
-        Pi(22, 32),
-        Pi(44, 33),
-        App(13, 14),
-        if swapped { App(15, 35) } else { App(35, 15) },
-        Lam(12, 36),
-        Lam(11, 37),
-        Lam(28, 38),
-        Lam(22, 39),
-        Lam(44, 40),
-    ];
-    let read = |id: usize| match id {
-        0..16 => Ok(Var(vars[id])),
-        42 => family,
-        43 => constructor,
-        44 => Ok(Sort(if wrong_parameter { 0 } else { 3 })),
-        _ => Ok(nodes[id - 16]),
+    let target = parameter(1, names[2]);
+    let family = parameter(2, names[1]);
+    let constructor = parameter(3, names[4]);
+    let mut arena = Arena::model(vec![BVar(vars[13]), BVar(vars[14]), BVar(vars[15])]);
+    arena.levels = levels;
+    let terms = Terms::new(&arena);
+    let minor = first_minor(1, 1);
+    let prefix = minor + 1;
+    let (head, arguments): (_, &[ExprId]) = if swapped {
+        (id(2), &[id(0)])
+    } else {
+        (id(0), &[id(1), id(2)])
     };
-    let expr = |id| match read(id)? {
-        Var(index) => Ok(Expr::BVar(index)),
-        Sort(3) => Ok(Expr::Sort(level)),
-        Sort(_) => Ok(Expr::Sort(LevelId::ZERO)),
-        _ => Err(Mismatch::Conversion),
+    let annotation = if wrong_parameter {
+        LevelId::ZERO
+    } else {
+        family
     };
-    let accepted = schema.instance(&read, 20, schema.family, 2).is_ok()
-        && schema
-            .elimination(
-                &read,
-                |left, right, lift| {
-                    let matches = match (expr(left)?, expr(right)?) {
-                        (Expr::BVar(index), Expr::BVar(actual)) => {
-                            let slots = [0, 1 + lift];
-                            let count = index + 1;
-                            relocated(index, 0, &slots[..count], count + lift) == Some(actual)
-                        }
-                        (left, right) => left == right,
-                    };
-                    matches.then_some(()).ok_or(Mismatch::Invalid)
-                },
-                34,
-                41,
+    let accepted = annotation == family
+        && terms
+            .instance(NameId(names[0].into()), &[family], NameId(1), &[NameId(3)])
+            .is_ok()
+        && terms
+            .instance(
+                NameId(names[3].into()),
+                &[constructor],
+                NameId(2),
+                &[NameId(3)],
             )
-            .is_ok();
+            .is_ok()
+        && at_slot(vars[0], 0, 3)
+        && at_slot(vars[1], 0, 1)
+        && terms.levels(&[target], &[NameId(4)]).is_ok()
+        && relocated(0, 0, &[0], minor) == Some(vars[2])
+        && relocated(1, 0, &[0, minor], minor + 1) == Some(vars[3])
+        && at_slot(vars[4], 1, minor + 2)
+        && at_slot(vars[5], 0, minor + 2)
+        && at_slot(vars[6], minor, minor + 2)
+        && at_slot(vars[7], minor + 1, minor + 2)
+        && at_slot(vars[8], 0, prefix)
+        && at_slot(vars[9], 1, prefix + 1)
+        && at_slot(vars[10], prefix, prefix + 1)
+        && relocated(0, 0, &[0], prefix) == Some(vars[11])
+        && relocated(1, 0, &[0, prefix], prefix + 1) == Some(vars[12])
+        && terms
+            .rule_application(head, arguments, minor, prefix, prefix + 2)
+            .is_ok_and(|calls| calls.is_empty());
     let valid = !wrong_parameter && matches!(names, [1, 3, 4, 2, 3]);
     let ordered = matches!(vars, [2, 0, 1, 2, 2, 3, 1, 0, 2, 2, 0, 2, 3, 2, 1, 0]);
     assert_eq!(accepted, valid && !swapped && ordered);

@@ -16,6 +16,19 @@ use std::io::BufRead;
 
 pub(super) type Check<T> = Result<T, CheckError>;
 
+pub(super) fn field_universe(
+    impredicative: bool,
+    sort: usize,
+    universe: usize,
+    leq: impl FnOnce(usize, usize) -> Check<bool>,
+) -> Check<()> {
+    if impredicative || leq(sort, universe)? {
+        Ok(())
+    } else {
+        Err(Invalid("constructor field universe"))
+    }
+}
+
 pub(super) struct Occurrence {
     pub field: usize,
     pub family: usize,
@@ -238,9 +251,9 @@ impl Formation<'_> {
                 });
             }
             let sort = checker.push_type(domain)?;
-            if !impredicative && !checker.scope.leq(sort, universe)? {
-                return Err(Invalid("constructor field universe"));
-            }
+            field_universe(impredicative, sort, universe, |lower, upper| {
+                checker.scope.leq(lower, upper)
+            })?;
         }
         let (actual, indices) = self.application(output, fields.len())?;
         if actual != owner || checker.ensure_sort(output)? != universe {
@@ -346,9 +359,15 @@ impl Inductive {
             }
             let (domains, end) = terms.telescope(signature.ty, false)?;
             let indices = terms.uniform(&group.parameters, domains)?;
-            if arena.get(end) != &Expr::Sort(result) {
+            let Expr::Sort(level) = *arena.get(end) else {
                 return Err(Unsupported("mixed mutual universes"));
-            }
+            };
+            terms
+                .same_level(result, level)
+                .map_err(|error| match error {
+                    Invalid(_) => Unsupported("mixed mutual universes"),
+                    _ => error,
+                })?;
             Checker::new(arena, declarations, &group.levels)?.ensure_sort(signature.ty)?;
             let rec_sig = rec.decl.signature(decoder, arena)?;
             group.target =

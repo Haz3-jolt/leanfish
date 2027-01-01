@@ -158,16 +158,17 @@ levels, arbitrary name IDs and presence of each candidate),
 `field_parameters` (0–4 parameters, 0–6 intervening binders,
 arbitrary indices) and `telescope_arguments` (0–4 arguments at offsets 0–5),
 `lifted_field` (0–4 arrows at offsets 0–2), the standalone unary `structure_rule`,
-`structure_formation` (production telescope walk for two direct fields, with
-modeled parameter lookup and numeric sort comparison at ranks 0–2),
+`structure_formation` (production telescope walk for two direct fields,
+scoped binding selection and field admission on normalized ranks 0–2),
 `schema::proofs::structure_rule` (two fields,
 five name/level slots, sixteen variable slots, parameter mismatch and swapped
 computation) and `kernel::structure::structure_application`
 (arbitrary indices, minor signatures up to length three and payload signatures
 up to length two, exact comparison and result lowering). The two-field rule
-uses production slot relocation inside the bounded structure schema model;
-its covers include isolated bad lifts on the second minor and rule binders.
-The graph supplies already resolved names and shares the motive and minor.
+uses `first_minor`, `Terms::instance`, slot relocation, variable checks and
+`Terms::rule_application` from the release path. Its covers include isolated
+bad lifts on the second minor and rule binders. It supplies the resolved
+spines, context and field layout rather than proving their extraction.
 The standalone schema is not a second acceptance path. These are bounded
 checks, not proofs of decoding, map publication, full inference,
 arbitrary graph shapes or consistency. All earlier proof gates remain required.

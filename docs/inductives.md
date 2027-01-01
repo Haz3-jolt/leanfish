@@ -45,7 +45,8 @@ shape before enforcing the ordinary recursor correspondence.
    all earlier binders with `push_type`. For predicative declarations require
    `max(field, result) = result` on normalized levels. Using `imax` here would
    lose the constraint at zero. Impredicative declarations must live in Prop
-   and cannot grant projections, K, eta or large elimination.
+   and cannot grant projections, eta or large elimination. The fieldless
+   K exception below does not authorize large elimination in this case.
 3. Scan every occurrence of every group name. The only recursive fields
    supported are `Π ys, F params indices`, including empty `ys`. Neither
    domains of `ys` nor index expressions may contain group names. The head
@@ -88,7 +89,11 @@ shape before enforcing the ordinary recursor correspondence.
 Nested auxiliaries (including the isolated LEAN-41/44 work), noncanonical
 telescopes requiring conversion, and excess work are not generalized here.
 The schema traversal budget is two million steps per group, in addition to
-the [product](products.md) and level limits. Matching is syntactic, not a
+the [product](products.md) and level limits. A rule visits every lambda,
+but a domain shared with the validated prefix at the identical binder
+positions needs no second traversal. Other domains are compared after
+relocation, including the structure of sort levels and constant universe
+arguments, not their table IDs. Matching is syntactic, not a
 complete decision procedure for conversion. The checker does not certify
 arbitrary equivalent exports or check Lean's consistency.
 
@@ -98,6 +103,14 @@ indexed `Walk`/`Passage` with different index counts. The projection theorem
 `selection` is a separate integration fixture: on this base projection syntax
 still declines. The declaration-only differential does not claim that theorem.
 
+`scripts/check-structures.sh` also runs `check-inductive-boundaries.py` on
+pinned exports. It checks duplicated `Mixer` and `Parcel` records, changed
+universes, an unresolved conversion, function fields and wide and dependent
+parameters at 127, 128 and 256 binders, and an 800-constructor enumeration.
+Both checkers reject the substituted last rule; `large_enumeration_rollback`
+checks that no declaration from that group was published. `Certificate`
+exercises a checked constant alias for Prop.
+
 Kani checks `motive_universes` for two family levels and three possible fresh
 names, `schema::binder_relocation` for up to four source slots, eight local
 binders and destination depth 32, and `formation::elimination_permissions`
@@ -105,8 +118,9 @@ for arbitrary counts and Boolean premises. The last assumes independently
 validated K, eta, positivity of the sort and impredicativity. For closed
 singletons, `formation::singleton_elimination` also checks the joint flag
 conditions for each of the three sort classes. The two-field [structure
-harnesses](structures.md) exercise telescope splitting and slot relocation
-with bounded inputs and a separate model of the rule. These proofs
+harnesses](structures.md) exercise production telescope splitting, scoped
+lookup, field universe admission, slot relocation, minor selection and
+rule application on bounded inputs. These proofs
 do not establish arbitrary telescope formation, positivity scanning, complete
 schema matching or publication. Legacy standalone schema harnesses are not
 proofs of the new general cases.

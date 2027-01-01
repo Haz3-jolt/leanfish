@@ -9,7 +9,11 @@ use crate::CheckError::Invalid;
 use crate::term::Recursor;
 
 pub(super) fn variable(arena: &Arena, actual: ExprId, slot: usize, depth: usize) -> bool {
-    matches!(*arena.get(actual), Expr::BVar(index) if slot < depth && depth - 1 - slot == index)
+    matches!(*arena.get(actual), Expr::BVar(index) if at_slot(index, slot, depth))
+}
+
+pub(super) fn at_slot(index: usize, slot: usize, depth: usize) -> bool {
+    slot < depth && depth - 1 - slot == index
 }
 #[cfg(kani)]
 #[kani::proof]

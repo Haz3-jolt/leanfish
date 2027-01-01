@@ -25,6 +25,17 @@ fn run(input: &str) -> (Result<(), CheckError>, usize, Declarations) {
 
 #[test]
 #[ignore = "requires pinned exports from scripts/check-structures.sh"]
+fn large_enumeration_rollback() {
+    let directory = std::path::PathBuf::from(std::env::var_os("STRUCTURE_EXPORTS").unwrap());
+    let input = std::fs::File::open(directory.join("forged-last.ndjson")).unwrap();
+    let (result, decoder, declarations) = measure(std::io::BufReader::new(input));
+    assert_eq!(result, Err(Invalid("inductive eliminator or rule")));
+    assert_eq!(decoder.published_groups, 0);
+    assert!(declarations.is_empty());
+}
+
+#[test]
+#[ignore = "requires pinned exports from scripts/check-structures.sh"]
 fn general_groups() {
     let directory = std::path::PathBuf::from(std::env::var_os("STRUCTURE_EXPORTS").unwrap());
     let input = std::fs::read_to_string(directory.join("groups.ndjson")).unwrap();

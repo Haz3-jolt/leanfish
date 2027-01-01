@@ -71,6 +71,12 @@ fn binder_cutoffs() {
     };
     let first: Id = kani::any();
     let second: Id = kani::any();
+    let bound = |child| if child == left { first } else { second };
+    let inner = depth + usize::from(!matches!(node, Node::App(..)));
+    assert_eq!(
+        node.loose(bound) <= depth,
+        bound(left) <= depth && bound(right) <= inner
+    );
     let mut calls = 0;
     let result = node.map_children(depth, |child, cutoff| {
         calls += 1;

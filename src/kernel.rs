@@ -62,7 +62,6 @@ impl PrefixCache {
         limit: usize,
         parent: usize,
         expr: &Expr,
-        sort: impl FnOnce(LevelId) -> Result<usize, CheckError>,
     ) -> Result<PrefixStep, CheckError> {
         let key = match *expr {
             Expr::Sort(LevelId::ZERO) => BinderType::Sort(0),
@@ -72,19 +71,14 @@ impl PrefixCache {
         if rows.get(parent) == Some(&key) {
             Ok(PrefixStep::Hit)
         } else if parent == rows.len() && parent < limit {
-            check_simple_domain(rows, expr, sort).map(PrefixStep::Append)
+            check_simple_domain(rows, expr, |_| Ok(0)).map(PrefixStep::Append)
         } else {
             Ok(PrefixStep::Fallback)
         }
     }
 
-    fn extend(
-        &mut self,
-        parent: usize,
-        expr: &Expr,
-        scope: &mut Scope,
-    ) -> Result<bool, CheckError> {
-        let step = Self::step(&self.rows, self.limit, parent, expr, |id| scope.sort(id));
+    fn extend(&mut self, parent: usize, expr: &Expr) -> Result<bool, CheckError> {
+        let step = Self::step(&self.rows, self.limit, parent, expr);
         #[cfg(test)]
         {
             let hit = matches!(step, Ok(PrefixStep::Hit));
@@ -180,11 +174,35 @@ fn check_simple(
     simple: &mut Simple,
     cache: &mut PrefixCache,
 ) -> Result<(), CheckError> {
-    let mut scope = Scope::new(&arena.levels, &theorem.params)?;
-    let mut prefix = 0;
-    let mut local = (!theorem.params.is_empty() || cache.limit == 0).then(LocalContext::new);
     let mut ty = theorem.ty;
     let mut value = theorem.value;
+    let mut prefix = 0;
+    if theorem.params.is_empty() && cache.limit != 0 {
+        while let (
+            Expr::Pi { domain, body },
+            Expr::Lam {
+                domain: annotation,
+                body: proof,
+            },
+        ) = (arena.get(ty), arena.get(value))
+        {
+            if domain != annotation || !cache.extend(prefix, arena.get(*domain))? {
+                break;
+            }
+            prefix += 1;
+            ty = *body;
+            value = *proof;
+        }
+        if let (Expr::BVar(goal), Expr::BVar(proof)) = (arena.get(ty), arena.get(value)) {
+            #[cfg(test)]
+            {
+                cache.stats.borrowed_tails += 1;
+            }
+            return check_variable_tail(&cache.rows[..prefix], *goal, *proof);
+        }
+    }
+    let mut scope = Scope::new(&arena.levels, &theorem.params)?;
+    let mut context = cache.replay(prefix);
     while let (
         Expr::Pi { domain, body },
         Expr::Lam {
@@ -196,26 +214,11 @@ fn check_simple(
         if domain != annotation {
             break;
         }
-        if local.is_none() && cache.extend(prefix, arena.get(*domain), &mut scope)? {
-            prefix += 1;
-        } else {
-            let context = local.get_or_insert_with(|| cache.replay(prefix));
-            let binder = simple.binder(arena, context, *domain, &mut scope)?;
-            context.push(binder);
-        }
+        let binder = simple.binder(arena, &mut context, *domain, &mut scope)?;
+        context.push(binder);
         ty = *body;
         value = *proof;
     }
-    if local.is_none()
-        && let (Expr::BVar(goal), Expr::BVar(proof)) = (arena.get(ty), arena.get(value))
-    {
-        #[cfg(test)]
-        {
-            cache.stats.borrowed_tails += 1;
-        }
-        return check_variable_tail(&cache.rows[..prefix], *goal, *proof);
-    }
-    let mut context = local.unwrap_or_else(|| cache.replay(prefix));
     let expected = check_prop(arena, ty, &mut context, &mut scope, simple)?;
     if infer::<false>(arena, value, context, &mut scope, simple)? != expected {
         return Err(Invalid("proof type mismatch"));
@@ -365,7 +368,7 @@ fn prefix_reuse_matches_validation() {
     let depth: usize = kani::any();
     kani::assume(parent < depth && depth <= rows.len());
     let original = domain();
-    let inserted = PrefixCache::step(&rows[..parent], rows.len(), parent, &original, zero_sort);
+    let inserted = PrefixCache::step(&rows[..parent], rows.len(), parent, &original);
     let Ok(stored) = check_simple_domain(&rows[..parent], &original, zero_sort) else {
         kani::cover!(true);
         assert!(inserted.is_err());
@@ -375,7 +378,7 @@ fn prefix_reuse_matches_validation() {
     rows[parent] = stored;
 
     let expr = domain();
-    let probe = PrefixCache::step(&rows[..depth], rows.len(), parent, &expr, zero_sort);
+    let probe = PrefixCache::step(&rows[..depth], rows.len(), parent, &expr);
     if check_simple_domain(&rows[..parent], &expr, zero_sort).ok() != Some(stored) {
         kani::cover!(true);
         assert!(matches!(probe, Ok(PrefixStep::Fallback)));

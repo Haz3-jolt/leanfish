@@ -15,7 +15,10 @@ The fallback shares earlier verified declarations with the simple walk.
 family overlay during constructor checking. A constant node carries its name
 and an interned list of normalized universe arguments. `Scope::with_arguments`
 checks arity and caller scope before lowering the closed signature in that
-instance. Applications of a checked definition `fun x : Sort u => x` can
+instance. A checked definition whose body is a sort exposes that sort under
+the same universe substitution. Other definition heads that obstruct a sort,
+function or equality judgment require conversion, unlike rigid constants.
+Applications of a checked definition `fun x : Sort u => x` can
 use the argument itself, after the ordinary argument check.
 `product_fallback_checks_constant_arguments` exercises this boundary.
 
@@ -37,8 +40,13 @@ use the argument itself, after the ordinary argument check.
   with the inferred type of the value. A mismatch at an
   application may require conversion, so decline it. There is no rule for
   proof irrelevance, eta, general beta reduction or general unfolding here. Exceeding
-  128 recursive steps per descent or 100,000 combined inference and rewrite
-  visits per declaration also declines. The level budget applies separately.
+  128 nested recursive steps or 100,000 combined visits per checker also
+  declines. Products along a telescope and applications along a spine charge
+  visits rather than recursion depth. Rewrites use an explicit stack, visiting
+  children in reverse order so rebuilding pops them in their original order.
+  Each interned node records the number of enclosing binders needed to close
+  it; an edit below that many local binders or more cannot affect it.
+  The level budget applies separately.
 
 ## Proof boundary
 
@@ -54,8 +62,9 @@ use the argument itself, after the ordinary argument check.
   production uses the guarded level join, not the proof callback.
 * `application`: arbitrary inputs select the codomain and substitution of
   the supplied term exactly for a product and matching domain ID.
-* `binder_cutoffs` checks child selection, binder depth and reconstruction
-  for arbitrary children and all reachable cutoffs. `variable_edits` checks
+* `binder_cutoffs` checks child selection, binder depth, reconstruction and
+  the loose-variable bound for arbitrary child bounds at cutoffs below 128.
+  `variable_edits` checks
   the index laws, overflow and replacement callback arguments for arbitrary
   machine indices.
 

@@ -171,9 +171,9 @@ checks nor invalid judgments are retried.
 For [polymorphic 3.1.0 declarations](export31.md), the simple walk's
 decline is final: the retry could introduce an incompatible implicit `imax`.
 The scoped retry does not reuse the prefix cache or a partial typing result.
-It validates constant lookups and universe arguments but declines rather than
-interning a constant. A product used only as a theorem term does not by
-itself trigger this fallback.
+It checks constant lookups and universe arguments, interning the name and
+normalized arguments unless a checked sort alias exposes a sort directly.
+A product used only as a theorem term does not by itself trigger this fallback.
 
 Contexts list binder types oldest first; `#0` is the newest variable. A
 stored type is relative to the context **before** its binder. The context is
@@ -253,9 +253,10 @@ and stream validation. Test: `cargo test --locked --workspace`
 
 ### Binder-prefix reuse (LEAN-10)
 
-`check_export` creates one append-only chain for this stream. Every theorem
-still creates a fresh `Scope` before using it. Only the empty universe binding
-list is eligible, and the only keys are literal `Sort 0` and `BVar(j)` with
+`check_export` creates one append-only chain for this stream. An eligible
+prefix with two variable tails needs no `Scope`; fallback creates a fresh
+one before continuing. Only the empty universe binding list is eligible,
+and the only keys are literal `Sort 0` and `BVar(j)` with
 the exact index. Even a nonzero level ID normalizing to zero falls back:
 the checker must validate all parameter references and charge the usual
 normalization budget. `Scope::sort` on literal zero returns zero without

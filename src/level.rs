@@ -69,6 +69,15 @@ fn product<Universe: Clone>(
 }
 
 impl Normal {
+    fn singleton_leq(lower: &[Atom], upper: &[Atom]) -> Option<bool> {
+        match (lower, upper) {
+            ([], _) => Some(true),
+            (_, []) => Some(false),
+            ([left], [right]) => Some(right.dominates(*left)),
+            _ => None,
+        }
+    }
+
     fn insert(&mut self, atom: Atom, budget: &mut usize) -> Result<(), CheckError> {
         *budget = budget.checked_sub(self.0.len() + 1).ok_or(LIMIT)?;
         if !self.0.iter().any(|old| old.dominates(atom)) {
@@ -235,8 +244,12 @@ impl<'a> Scope<'a> {
                 .find_map(|(form, &index)| (index == id).then_some(form))
                 .ok_or(LIMIT)
         };
+        let lower = form(lower)?;
         let upper = form(upper)?;
-        Ok(&form(lower)?.join(upper, false, &mut self.budget)? == upper)
+        if let Some(result) = Normal::singleton_leq(&lower.0, &upper.0) {
+            return Ok(result);
+        }
+        Ok(&lower.join(upper, false, &mut self.budget)? == upper)
     }
 
     pub fn product_sort(&mut self, domains: &[usize], body: usize) -> Result<usize, CheckError> {
@@ -258,6 +271,12 @@ impl<'a> Scope<'a> {
         let next = self.sorts.len() + 1;
         *self.sorts.entry(normal).or_insert(next)
     }
+}
+
+#[cfg(kani)]
+pub(crate) fn bounded_leq(lower: usize, upper: usize) -> Result<bool, CheckError> {
+    let forms: [&[Atom]; 3] = [&[], &[Atom::ONE], &[Atom::ONE.successor().unwrap()]];
+    Normal::singleton_leq(forms[lower], forms[upper]).ok_or(LIMIT)
 }
 
 #[cfg(kani)]

@@ -138,8 +138,42 @@ impl<'a> Terms<'a> {
         let Expr::Const { name, levels } = self.arena.get(id) else {
             return Err(MISMATCH);
         };
-        require(*name == expected)?;
+        self.instance(*name, levels, expected, params)
+    }
+
+    fn instance(
+        &self,
+        name: NameId,
+        levels: &[LevelId],
+        expected: NameId,
+        params: &[NameId],
+    ) -> Check<()> {
+        require(name == expected)?;
         self.levels(levels, params)
+    }
+
+    pub fn same_level(&self, left: LevelId, right: LevelId) -> Check<()> {
+        if left == right {
+            return Ok(());
+        }
+        let mut pending = vec![(left, right)];
+        let mut seen = std::collections::HashSet::new();
+        while let Some((left, right)) = pending.pop() {
+            self.step()?;
+            if left == right || !seen.insert((left, right)) {
+                continue;
+            }
+            match (self.arena.levels.get(left), self.arena.levels.get(right)) {
+                (Some(Level::Param(name)), Some(Level::Param(other))) => require(name == other)?,
+                (Some(Level::Succ(base)), Some(Level::Succ(other))) => pending.push((base, other)),
+                (Some(Level::Max(lhs, rhs)), Some(Level::Max(first, second)))
+                | (Some(Level::IMax(lhs, rhs)), Some(Level::IMax(first, second))) => {
+                    pending.extend([(lhs, first), (rhs, second)])
+                }
+                _ => return Err(MISMATCH),
+            }
+        }
+        Ok(())
     }
 
     fn copy(&self, original: ExprId, actual: ExprId, slots: &[usize], depth: usize) -> Check<()> {
@@ -171,7 +205,20 @@ impl<'a> Terms<'a> {
                         argument: arg,
                     },
                 ) => stack.extend([(*function, *head, locals), (*argument, *arg, locals)]),
-                (left @ (Expr::Const { .. } | Expr::Sort(_)), right) if left == right => (),
+                (Expr::Sort(level), Expr::Sort(other)) => self.same_level(*level, *other)?,
+                (
+                    Expr::Const { name, levels },
+                    Expr::Const {
+                        name: other,
+                        levels: args,
+                    },
+                ) => {
+                    require(name == other && levels.len() == args.len())?;
+                    for (&level, &argument) in levels.iter().zip(args) {
+                        self.step()?;
+                        self.same_level(level, argument)?;
+                    }
+                }
                 _ => return Err(MISMATCH),
             }
         }
@@ -193,14 +240,30 @@ impl<'a> Terms<'a> {
         Ok(slots)
     }
 
+    fn prefix(&self, source: &[ExprId], actual: &[ExprId], uniform: bool) -> Check<()> {
+        require(source.len() == actual.len())?;
+        if source == actual {
+            return Ok(());
+        }
+        let mut slots = Vec::with_capacity(source.len());
+        for (depth, (&domain, &other)) in source.iter().zip(actual).enumerate() {
+            if domain != other
+                && let Err(error) = self.copy(domain, other, &slots, depth)
+            {
+                if uniform && error == MISMATCH && matches!(self.arena.get(other), Expr::App { .. })
+                {
+                    return Err(Unsupported("parameter requires conversion"));
+                }
+                return Err(error);
+            }
+            slots.push(depth);
+        }
+        Ok(())
+    }
+
     pub fn uniform(&self, params: &[ExprId], mut domains: Vec<ExprId>) -> Check<Vec<ExprId>> {
         let prefix = domains.get(..params.len()).ok_or(MISMATCH)?;
-        for (&domain, &other) in params.iter().zip(prefix) {
-            if domain != other && matches!(self.arena.get(other), Expr::App { .. }) {
-                return Err(Unsupported("parameter requires conversion"));
-            }
-        }
-        self.domains(params, prefix, Vec::new(), 0)?;
+        self.prefix(params, prefix, true)?;
         Ok(domains.split_off(params.len()))
     }
 
@@ -344,13 +407,11 @@ impl<'a> Terms<'a> {
     ) -> Check<()> {
         let (domains, body) = self.telescope(rhs, true)?;
         let (common, fields) = domains.split_at_checked(prefix.len()).ok_or(MISMATCH)?;
-        self.domains(prefix, common, Vec::new(), 0)?;
+        self.prefix(prefix, common, false)?;
         let slots = self.domains(&branch.fields, fields, group.slots(), prefix.len())?;
-        let (head, args) = self.spine(body)?;
         let depth = domains.len();
-        self.variable(head, minor, depth)?;
-        let (values, calls) = args.split_at_checked(fields.len()).ok_or(MISMATCH)?;
-        self.variables(values, prefix.len()..depth, depth)?;
+        let (head, args) = self.spine(body)?;
+        let calls = self.rule_application(head, &args, minor, prefix.len(), depth)?;
         require(calls.len() == branch.recursive.len())?;
         for (occ, &call) in branch.recursive.iter().zip(calls) {
             self.hypothesis(group, occ, call, &slots, depth, true)?;
@@ -358,18 +419,33 @@ impl<'a> Terms<'a> {
         Ok(())
     }
 
+    fn rule_application<'b>(
+        &self,
+        head: ExprId,
+        args: &'b [ExprId],
+        minor: usize,
+        prefix: usize,
+        depth: usize,
+    ) -> Check<&'b [ExprId]> {
+        self.variable(head, minor, depth)?;
+        let fields = depth.checked_sub(prefix).ok_or(MISMATCH)?;
+        let (values, calls) = args.split_at_checked(fields).ok_or(MISMATCH)?;
+        self.variables(values, prefix..depth, depth)?;
+        Ok(calls)
+    }
+
     pub fn eliminators(&self, group: &Group) -> Check<()> {
         let params = group.parameters.len();
         for (owner, family) in group.families.iter().enumerate() {
             let (domains, result) = self.telescope(family.rec.ty, false)?;
             let (prefix, tail) = domains.split_at_checked(group.prefix()).ok_or(MISMATCH)?;
-            self.domains(&group.parameters, &prefix[..params], Vec::new(), 0)?;
-            let mut slot = params;
+            self.prefix(&group.parameters, &prefix[..params], false)?;
             for index in 0..group.families.len() {
+                let slot = params + index;
                 let (indices, target) = self.telescope(prefix[slot], false)?;
                 self.motive(group, index, &indices, target, slot, false)?;
-                slot += 1;
             }
+            let mut slot = first_minor(params, group.families.len());
             for (index, member) in group.families.iter().enumerate() {
                 for branch in &member.branches {
                     self.minor(group, index, branch, prefix[slot], slot)?;
@@ -387,14 +463,17 @@ impl<'a> Terms<'a> {
     }
 }
 
+fn first_minor(parameters: usize, motives: usize) -> usize {
+    parameters + motives
+}
+
 impl Group {
     fn slots(&self) -> Vec<usize> {
         (0..self.parameters.len()).collect()
     }
 
     fn prefix(&self) -> usize {
-        self.parameters.len()
-            + self.families.len()
+        first_minor(self.parameters.len(), self.families.len())
             + self
                 .families
                 .iter()

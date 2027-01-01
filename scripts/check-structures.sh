@@ -55,7 +55,7 @@ export LEAN_PATH="$directory"
 for module in GeneralStructures Combined; do
     "$bin/lean" -R tests/fixtures -o "$directory/$module.olean" "tests/fixtures/$module.lean"
 done
-for family in Mixer Couplet Collision Crate HAdd Prod Array; do
+for family in Mixer Couplet Collision Crate HAdd Prod Array Certificate; do
     "$bin/leanexport" GeneralStructures -- "$family" > "$directory/$family.ndjson"
 done
 "$bin/leanexport" Combined -- Duo Route Stem Twigs Evidence Choice Bundle True And Exists Acc Walk Passage > "$directory/groups.ndjson"
@@ -68,7 +68,7 @@ status=0
 grep -F "declaration type mismatch, 'choose'" "$directory/errors"
 sed 's/Duo/TwoParts/g; s/Route/Connection/g; s/Twigs/Children/g; s/Passage/Bridge/g' "$directory/groups.ndjson" > "$directory/renamed.ndjson"
 sed 's/"str":"outParam"/"str":"semiOutParam"/' "$directory/HAdd.ndjson" > "$directory/annotation.ndjson"
-for family in Mixer Couplet Collision Crate HAdd Prod Array groups renamed annotation; do
+for family in Mixer Couplet Collision Crate HAdd Prod Array Certificate groups renamed annotation; do
     stream="$directory/$family.ndjson"
     "$bin/leanchecker" --from-export "$stream"
     env -i PATH='' "$binary" < "$stream"
@@ -96,6 +96,8 @@ reject 's/"str":"u_2"/"str":"freshTarget"/' 'Invalid recursor Collision.rec' Col
 
 cp tests/fixtures/nbox.ndjson "$directory/NBox.ndjson"
 "$bin/leanexport" Structures -- Parcel > "$directory/Parcel.ndjson"
+PATH="$bin:$PATH" python3 scripts/check-inductive-boundaries.py "$directory" "$binary"
+STRUCTURE_EXPORTS="$directory" cargo test --release --locked --lib structures::large_enumeration_rollback -- --ignored --exact
 for family in NBox Parcel Mixer Couplet Collision Crate HAdd Prod Array; do
     stream="$directory/$family.ndjson"
     "$bin/leanchecker-paranoid" --from-export "$stream"
