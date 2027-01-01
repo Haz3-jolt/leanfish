@@ -156,6 +156,8 @@ fn flat_enumeration_lambdas() {
         compare(&input, "", 0);
         let invalid = input.replace(r#""fn":29,"arg":6"#, r#""fn":29,"arg":5"#);
         compare(&invalid, "invalid", 1);
+        let wrong = input.replace(r#""fn":32,"arg":5"#, r#""fn":32,"arg":6"#);
+        compare(&wrong, "invalid", 1);
     }
 }
 
@@ -182,6 +184,8 @@ fn nested_enumeration_arguments() {
         compare(&input, "", 0);
         let invalid = input.replace(r#""fn":29,"arg":6"#, r#""fn":29,"arg":5"#);
         compare(&invalid, "invalid", 1);
+        let wrong = input.replace(r#""fn":32,"arg":5"#, r#""fn":32,"arg":6"#);
+        compare(&wrong, "invalid", 1);
     }
 }
 
@@ -212,6 +216,54 @@ fn alternating_enumeration_binders() {
         compare(&input, "", 0);
         let invalid = input.replace(r#""fn":29,"arg":6"#, r#""fn":29,"arg":5"#);
         compare(&invalid, "invalid", 1);
+        let wrong = input.replace(r#""fn":32,"arg":5"#, r#""fn":32,"arg":6"#);
+        compare(&wrong, "invalid", 1);
+    }
+}
+
+#[test]
+fn repeated_enumeration_judgments() {
+    let switch = include_str!("../fixtures/enumeration.ndjson");
+    let suffix = include_str!("../fixtures/enumeration-application.ndjson");
+    let (body, declaration) = suffix.trim_end().rsplit_once('\n').unwrap();
+    for fresh in [false, true] {
+        for invalid in [false, true] {
+            let mut declaration: Value = serde_json::from_str(declaration).unwrap();
+            // Under P, Q, q : Q, build (fun (_ : Q) (x : Q) => x) pickOn.
+            let mut records = vec![binder(40, "lam", 24, 5), binder(41, "lam", 6, 40)];
+            let mut next = 42;
+            let mut value = 5;
+            for i in 0..1000 {
+                // The outermost function argument is visited first.
+                let bad = invalid && i == 0;
+                let pick = if fresh || bad {
+                    records.push(binder(next, "lam", 1, 22));
+                    records.push(app(next + 1, 23, next));
+                    records.push(app(next + 2, next + 1, 24));
+                    records.push(app(next + 3, next + 2, if bad { 5 } else { 6 }));
+                    records.push(app(next + 4, next + 3, 3));
+                    records.push(app(next + 5, 26, next + 4));
+                    records.push(app(next + 6, next + 5, 5));
+                    next += 7;
+                    next - 1
+                } else {
+                    33
+                };
+                records.push(app(next, 41, pick));
+                records.push(app(next + 1, next, value));
+                value = next + 1;
+                next += 2;
+            }
+            for domain in [5, 22, 22] {
+                records.push(binder(next, "lam", domain, value));
+                value = next;
+                next += 1;
+            }
+            declaration["def"]["value"] = json!(value);
+            records.push(declaration);
+            let input = append(&format!("{switch}{body}\n"), &records);
+            verdict(&input, if invalid { "invalid" } else { "" });
+        }
     }
 }
 

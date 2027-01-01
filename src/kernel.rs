@@ -115,7 +115,6 @@ struct Simple<'a> {
     declarations: &'a Declarations,
     allows_scoped_products: bool,
     remaining: usize,
-    used_recursor: bool,
 }
 
 impl<'a> Simple<'a> {
@@ -124,7 +123,6 @@ impl<'a> Simple<'a> {
             declarations,
             allows_scoped_products,
             remaining: product::VISITS,
-            used_recursor: false,
         }
     }
 
@@ -155,12 +153,7 @@ pub(super) fn check_declaration(
         Judgment::Theorem(cache) => check_simple(arena, declaration, &mut simple, cache),
         Judgment::Definition => definition::check_definition(arena, declaration, &mut simple),
     };
-    // A compact mismatch after a dependent result may require conversion.
-    // A rejected recursor argument itself is already a shared judgment.
-    if allows_scoped_products
-        && (matches!(result, Err(Unsupported(_)))
-            || (simple.used_recursor && matches!(result, Err(Invalid(_)))))
-    {
+    if allows_scoped_products && let Err(Unsupported(_)) = result {
         return product::check(arena, declaration, declarations, theorem);
     }
     result
@@ -415,7 +408,7 @@ fn expand_result(ty: &mut Vec<BinderType>) -> Result<(), CheckError> {
 }
 
 enum Frame {
-    Lambda,
+    Lambda(usize),
     Function {
         application: ExprId,
         argument: ExprId,
@@ -445,7 +438,7 @@ fn saturated_spine() {
                 argument: crate::term::model_expr_id(99),
             }
         } else {
-            Frame::Lambda
+            Frame::Lambda(0)
         }
     });
     let arity: usize = kani::any();
@@ -460,6 +453,76 @@ fn saturated_spine() {
     kani::cover!(available == 2 && arity == 3);
 }
 
+// All references live in a single arena and a single universe substitution.
+// Canonicalize common leaves and one layer of motive annotation. Opaque
+// subterms require the identical arena entry, never just an equal hash.
+#[derive(Debug, Eq, Hash, PartialEq)]
+enum ArgumentKey<'a> {
+    Var(usize),
+    Sort(LevelId),
+    Const(crate::term::NameId, &'a [LevelId]),
+    Lambda,
+    Other(u32),
+}
+
+fn leaf(arena: &Arena, id: ExprId) -> ArgumentKey<'_> {
+    match *arena.get(id) {
+        Expr::BVar(i) => ArgumentKey::Var(i),
+        Expr::Sort(level) => ArgumentKey::Sort(level),
+        Expr::Const { name, ref levels } => ArgumentKey::Const(name, levels),
+        _ => ArgumentKey::Other(id.index()),
+    }
+}
+
+fn recursor_arguments<'a>(arena: &'a Arena, frames: &[Frame]) -> Vec<ArgumentKey<'a>> {
+    let mut keys = Vec::with_capacity(frames.len());
+    for frame in frames {
+        let Frame::Function { argument, .. } = frame else {
+            unreachable!("checked application spine");
+        };
+        if let Expr::Lam { domain, body } = *arena.get(*argument) {
+            keys.push(ArgumentKey::Lambda);
+            keys.push(leaf(arena, domain));
+            keys.push(leaf(arena, body));
+        } else {
+            keys.push(leaf(arena, *argument));
+        }
+    }
+    keys
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(10)]
+fn recursor_key() {
+    use crate::term::model_expr_id as id;
+    let vars: [usize; 4] = kani::any();
+    let arena = Arena::model(vec![
+        Expr::BVar(vars[0]),
+        Expr::BVar(vars[1]),
+        Expr::Lam {
+            domain: id(0),
+            body: id(1),
+        },
+        Expr::BVar(vars[2]),
+        Expr::BVar(vars[3]),
+        Expr::Lam {
+            domain: id(3),
+            body: id(4),
+        },
+    ]);
+    let frame = |index| Frame::Function {
+        application: id(0),
+        argument: id(index),
+    };
+    let left = recursor_arguments(&arena, &[frame(2), frame(0)]);
+    let right = recursor_arguments(&arena, &[frame(5), frame(3)]);
+    assert_eq!(left == right, vars[0] == vars[2] && vars[1] == vars[3]);
+    assert_ne!(left, recursor_arguments(&arena, &[frame(0), frame(2)]));
+    kani::cover!(left == right);
+    kani::cover!(vars[0] == vars[2] && vars[1] != vars[3]);
+}
+
 fn infer<'a, const DEFINITION: bool>(
     arena: &'a Arena,
     mut value: ExprId,
@@ -468,6 +531,8 @@ fn infer<'a, const DEFINITION: bool>(
     simple: &mut Simple<'a>,
 ) -> Result<Vec<BinderType>, CheckError> {
     let mut pending = Vec::new();
+    let mut recursors = std::collections::HashMap::new();
+    let (mut prefix, mut next_prefix) = (0usize, 0usize);
     'visit: loop {
         let mut replacement = None;
         let mut ty = match *arena.get(value) {
@@ -475,7 +540,11 @@ fn infer<'a, const DEFINITION: bool>(
             Expr::Lam { domain, body } => {
                 let binder = simple.binder(arena, &mut context, domain, scope)?;
                 context.push(binder);
-                pending.push(Frame::Lambda);
+                pending.push(Frame::Lambda(prefix));
+                next_prefix = next_prefix
+                    .checked_add(1)
+                    .ok_or(Unsupported("binder overflow"))?;
+                prefix = next_prefix;
                 value = body;
                 continue;
             }
@@ -503,14 +572,24 @@ fn infer<'a, const DEFINITION: bool>(
                         let (start, application) =
                             recursor_spine(&pending, product::recursor_arity(info)?)
                                 .ok_or(Unsupported("partial recursor application"))?;
-                        let (result, selected) = product::recursor_judgment(
-                            arena,
-                            simple,
-                            scope,
-                            &context,
-                            application,
-                        )?;
-                        simple.used_recursor = true;
+                        let key = (
+                            prefix,
+                            name,
+                            levels.as_ref(),
+                            recursor_arguments(arena, &pending[start..]),
+                        );
+                        let (result, selected) = match recursors.entry(key) {
+                            std::collections::hash_map::Entry::Occupied(hit) => *hit.get(),
+                            std::collections::hash_map::Entry::Vacant(slot) => {
+                                *slot.insert(product::recursor_judgment(
+                                    arena,
+                                    simple,
+                                    scope,
+                                    &context,
+                                    application,
+                                )?)
+                            }
+                        };
                         pending.truncate(start);
                         replacement = selected;
                         vec![result]
@@ -554,7 +633,10 @@ fn infer<'a, const DEFINITION: bool>(
         };
         while let Some(frame) = pending.pop() {
             match frame {
-                Frame::Lambda => ty.push(context.pop().expect("lambda binder")),
+                Frame::Lambda(parent) => {
+                    prefix = parent;
+                    ty.push(context.pop().expect("lambda binder"));
+                }
                 Frame::Function { argument, .. } => {
                     if ty.len() < 2 {
                         return Err(Invalid("expected a function"));

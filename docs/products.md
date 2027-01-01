@@ -5,8 +5,15 @@ the application to the shared checker. It imports the local binder types in
 order, sharing the caller’s universe scope and the remaining checker budget.
 The checker validates every argument against the published recursor type.
 Only a local type variable or a sort can return to the compact continuation.
-A pending projection or let, a richer result type or a later mismatch that
-needs conversion sends the whole declaration through shared checking.
+A pending projection or let or a richer result type sends the whole
+declaration through shared checking. A subsequent compact type mismatch is
+decisive. It no longer retries the entire declaration.
+
+Within one inference call, each lambda entry receives a fresh context ID.
+Leaving the lambda restores the parent ID. Cache successful recursor judgments
+by context ID, recursor name, universe arguments and ordered argument keys.
+A lambda key includes both leaves. Constants include every level and other
+subterms require the original arena ID. The cache dies with the universe scope.
 
 When the [format profile](export31.md) permits it, `check_declaration` restarts
 both walks after `Unsupported` from the compact checker. Both theorem and
@@ -153,6 +160,10 @@ is closed. Other terms use ordinary inference, including non-sort arguments.
   LEAN-14 `level::product_universes` checks the fold up to four domains over
   three numeric levels. Actual sort IDs are **not** numbers to maximize:
   production uses the guarded level join, not the proof callback.
+* `recursor_key`: in a six-node arena, compare two independently encoded
+  arguments with arbitrary variable indices. Changing the annotation or
+  body or reordering the arguments prevents reuse. The proof does not cover
+  every expression shape or the hash table.
 * `saturated_spine`: for four stack entries with symbolic kinds and
   any arity, a nonempty suffix is consumed only if every frame in it is
   an application. The original expression ID comes from its outermost frame.

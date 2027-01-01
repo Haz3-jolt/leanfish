@@ -28,7 +28,7 @@ for harness in export::inductive::{motive_universes,schema::binder_relocation,fo
                indexed::schema::proof::indexed_{constructor,elimination,computation} \
                kernel::eta::proofs::fresh_index kernel::eta::proofs::typed_expansion \
                kernel::definition::complete_signature level::product_universes \
-               kernel::saturated_spine kernel::structure::structure_application \
+               kernel::recursor_key kernel::saturated_spine kernel::structure::structure_application \
                kernel::enumeration::{enumeration_application,enumeration_forwarding} \
                kernel::product::conversion::proofs::{beta_zeta,projection_and_iota,structure_eta_guard,proof_irrelevance} \
                kernel::product::proofs::{formation,scoped_lookup,application,binder_cutoffs,aligned_binders,variable_lift,variable_edits} \
