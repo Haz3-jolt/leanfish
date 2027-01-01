@@ -18,3 +18,8 @@ def relay (α : Sort u) : Sort u := markType α
 
 structure Delayed (α : relay (Type u)) where
   value : α
+
+def SortAlias := Prop
+
+structure Certificate (p : SortAlias) : Type where
+  proof : p
