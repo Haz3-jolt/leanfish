@@ -1,4 +1,4 @@
-use super::verdict;
+use super::{append, compare, definitions::definition, json, verdict};
 
 #[test]
 fn delta_checks_references_and_instantiated_sort() {
@@ -13,4 +13,23 @@ fn delta_checks_references_and_instantiated_sort() {
     assert_ne!(valid, invalid);
     verdict(valid, "");
     assert!(verdict(&invalid, "invalid").contains("type mismatch"));
+}
+
+#[test]
+fn delta_checks_natural_literal_against_type_alias() {
+    let naturals = include_str!("../fixtures/naturals.ndjson");
+    let (nat, nat_to_nat, literal_one) = (1, 2, 37);
+    for (body, category, lean_exit) in [(nat, "", 0), (nat_to_nat, "invalid", 1)] {
+        let stream = append(
+            naturals,
+            &[
+                json!({"in":20,"str":{"pre":0,"str":"deltaAlias"}}),
+                definition(20, 0, body),
+                json!({"ie":43,"const":{"name":20,"us":[]}}),
+                json!({"in":21,"str":{"pre":0,"str":"deltaLiteral"}}),
+                definition(21, 43, literal_one),
+            ],
+        );
+        compare(&stream, category, lean_exit);
+    }
 }

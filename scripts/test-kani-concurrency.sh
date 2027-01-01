@@ -56,6 +56,7 @@ for pid in "${pids[@]:2}"; do
                    export::inductive::formation::singleton_elimination \
                    field_parameters telescope_arguments export::projection::{parameter_selection_and_lift,two_field_projection} \
                    export::inductive::schema::proofs::{prefix_application,structure_formation,structure_rule} \
+                   kernel::delta::checked_delta_step \
                    enumeration_telescope enumeration_elimination \
                    export::inductive::{motive_universes,schema::binder_relocation,formation::elimination_permissions} \
                    kernel::enumeration::{enumeration_application,enumeration_forwarding} \

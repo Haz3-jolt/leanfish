@@ -1,6 +1,6 @@
 # Checked definition heads (LEAN-26)
 
-**Prerequisite only.** Base `33c54438ad98` already checks the isolated
+**Prerequisite only.** Base `980cb04a4576` already checks the isolated
 sort alias pair through [product conversion](products.md). Its `whnf` in
 `src/kernel/product/conversion.rs` handles aliases and checked definition
 bodies independently of `Prefix::unfold`. The delta module is compiled for
@@ -93,23 +93,43 @@ archive=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
 
 Test: `python3 scripts/check-delta.py "$head" "$archive"`
 
-On reviewed revision `998496f9606d`, the pinned replay recorded four Lean
-accepts, the three named type mismatches and seven leanfish declines
-(LEAN-26 P-5134). Factory C-20 changed from pending to passing at event
-15819 on that revision (P-5141). The hosted `check` job runs the full
-`scripts/check-proof.sh` suite via `scripts/test-kani-setup.sh`, including
-`checked_delta_step`. The seven-input Lean replay is separate from CI;
-repeat both checks after a refresh.
+The regression `delta_checks_natural_literal_against_type_alias` extends the
+checked `naturals.ndjson` export. Both checkers accept the literal `1` at an
+alias of `Nat`. Changing only the alias body to `Nat → Nat` produces a type
+mismatch at `deltaLiteral`. This exercises the existing production conversion
+path, not the test-only `Prefix::unfold`.
 
-AC-3: The local locked release pair versus `33c54438ad98` is unchanged on all 493
-downloadable cases: 166/258 valid accepted, 144/235 invalid rejected (including
-29 malformed), 183 declines, zero gains, losses, wrong decisions or errors.
+```sh
+LEANFISH_TEST_BIN="$head" LEANFISH_TEST_LEANCHECKER="$(command -v leanchecker-paranoid)" \
+    cargo test --locked --test cli delta:: -- --nocapture
+bash scripts/check-naturals.sh
+```
+
+AC-3: Provider merge `627191624764` combines `dc5af9c3e04b` with main
+`980cb04a4576`, including natural literals (`61faa1a53880`). Local locked
+release replay against `980cb04a4576` (P-9815) matches all 493
+downloadable cases, including decline reasons: 172/258 valid accepted,
+157/235 invalid rejected (128 invalid, 29 malformed), 164 declines, zero
+gains, losses, wrong decisions or errors. Compared with `dc5af9c3e04b`,
+the refresh restores the six acceptances and thirteen rejections lost in
+P-9587 and P-9689. These are not new decisions from delta.
 `args-before-unfold` stops at `unsupported: scoped product limit`; both
 `loop-unfolded-once` and both `unfold-before-literal` inputs stop at
-`unsupported: expression`.
-This does not measure the nine omitted large cases or Mathlib.
-Require independent replay on the integrated revision,
-including full Mathlib, CI and review. With `base` and `head` the paired
+`unsupported: positive natural recursor`.
+
+On this refresh `bash scripts/check-proof.sh` passed all 63 harnesses and
+176/176 covers in a single retry after an `application_and_substitution`
+timeout (F-1222). This includes `prefix_application`, the four natural
+literal harnesses and `checked_delta_step` (309 checks, five covers).
+No proof bounds or timeouts changed.
+
+Local replay excludes nine large cases and full Mathlib. Keep AC-3 open
+until independent replay (including full Mathlib), hosted CI and review
+pass on the published revision. Repeat the pinned Lean checks after each
+refresh. Hosted `check` requires `scripts/check-proof.sh` via
+`scripts/test-kani-setup.sh`. `bash scripts/test-kani-concurrency.sh` checks
+that both runs invoke `checked_delta_step` and the natural literal harnesses;
+it checks registration, not proof success. With `base` and `head` the paired
 release binaries and `mathlib` the operator's full export, require no wrong
 decisions, lost decisions or errors. A decline is not a gain.
 
