@@ -53,7 +53,7 @@ fn mutate(key: &str, id: usize, path: &str, replacement: Value) -> leanfish::Che
 }
 
 #[test]
-fn independent_families_and_folds_are_prerequisites_only() {
+fn independent_families_and_folds_reach_the_kernel() {
     assert_eq!(validate(EXPORT), Ok((3, 2)));
     let renamed = EXPORT.replace("Tally", "Height").replace("Strand", "Spine");
     assert_eq!(validate(&renamed), Ok((3, 2)));
@@ -61,10 +61,19 @@ fn independent_families_and_folds_are_prerequisites_only() {
     assert_eq!(validate(first), Ok((1, 0)));
     let repeated = format!("{EXPORT}{}\n", EXPORT.lines().last().unwrap());
     assert_eq!(validate(&repeated), Err(Invalid("repeated group name")));
-    assert!(matches!(
-        leanfish::check_export(EXPORT.as_bytes()),
-        Err(Unsupported(_))
-    ));
+    for valid in [EXPORT, &renamed] {
+        leanfish::check_export(valid.as_bytes()).unwrap();
+    }
+    for (from, to) in [
+        (r#""arg":48,"fn":46"#, r#""arg":5,"fn":46"#),
+        (r#""arg":8,"fn":43"#, r#""arg":12,"fn":43"#),
+    ] {
+        let forged = EXPORT.replace(from, to);
+        assert!(matches!(
+            leanfish::check_export(forged.as_bytes()),
+            Err(Invalid(_))
+        ));
+    }
 }
 
 #[test]
