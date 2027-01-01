@@ -747,9 +747,9 @@ impl<'a> Checker<'a> {
                     levels,
                     instance,
                 )?;
-                let mut lower = |scope: &mut Scope| {
+                let mut lower = |scope: &mut Scope, params: &[NameId], levels: &[LevelId]| {
                     scope.charge_arguments(levels)?;
-                    scope.with_arguments(&decl.params, levels, |scope| {
+                    scope.with_arguments(params, levels, |scope| {
                         self.store
                             .lower(self.arena, self.declarations, scope, decl.ty, DEPTH)
                     })
@@ -771,10 +771,17 @@ impl<'a> Checker<'a> {
                         .collect::<Checked<Vec<_>>>()?;
                     match cache.types.entry(arguments) {
                         Entry::Occupied(entry) => *entry.get(),
-                        Entry::Vacant(entry) => *entry.insert(lower(&mut self.scope)?),
+                        Entry::Vacant(entry) => {
+                            let (params, arguments): (Vec<_>, Vec<_>) = cache
+                                .slots
+                                .iter()
+                                .map(|&slot| (decl.params[slot], levels[slot]))
+                                .unzip();
+                            *entry.insert(lower(&mut self.scope, &params, &arguments)?)
+                        }
                     }
                 } else {
-                    lower(&mut self.scope)?
+                    lower(&mut self.scope, &decl.params, levels)?
                 };
                 let judgment = (self.store.intern(node), ty);
                 entry.insert(judgment);
