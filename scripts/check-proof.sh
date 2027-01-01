@@ -24,6 +24,7 @@ for harness in export::projection::parameter_selection_and_lift export::projecti
                export::recursive::direct_call_operand \
                export::inductive::motive_universes \
                export::structure::proofs::{structure_formation,structure_rule} \
+               export::structure::natural::natural_identity natural::decimal_and_typing \
                indexed::schema::proof::indexed_{constructor,elimination,computation} \
                export::structure::singleton::singleton_elimination \
                kernel::eta::proofs::fresh_index kernel::eta::proofs::typed_expansion \

@@ -1,6 +1,7 @@
 use crate::CheckError;
 use crate::level::{LevelId, Levels};
 
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct NameId(pub u32);
 
@@ -26,6 +27,7 @@ pub(crate) fn model_index(id: ExprId) -> usize {
 #[cfg_attr(test, derive(Clone))]
 #[derive(Debug, Eq, PartialEq)]
 pub enum Expr {
+    Nat(crate::natural::Natural),
     Sort(LevelId),
     BVar(usize),
     Const {
@@ -88,6 +90,7 @@ pub struct EnumerationRecursor {
 #[derive(Default)]
 pub struct Arena {
     expressions: Vec<Expr>,
+    pub nat: Option<crate::export::CheckedNat>,
     pub levels: Levels,
 }
 
@@ -96,7 +99,7 @@ impl Arena {
     pub(crate) fn model(expressions: Vec<Expr>) -> Self {
         Self {
             expressions,
-            levels: Levels::default(),
+            ..Self::default()
         }
     }
 

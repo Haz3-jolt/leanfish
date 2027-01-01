@@ -21,7 +21,9 @@ to the unary structure, enumeration and reflexivity fragments.
 For [closed zero-field singletons](docs/singletons.md) and a bounded fragment
 of [directly recursive families](docs/recursive.md),
 it checks recursor signatures and computation rules without executing them.
-The scoped product fallback still declines constant references. Other indexed families,
+The scoped product fallback supports [arbitrary-precision Nat literals](docs/naturals.md)
+in 3.2.0 and the authenticated Nat family and constructors, but declines
+other constant references. Other indexed families,
 nested and mutual groups, general unfolding and Mathlib remain unsupported.
 
 From the repository root on x86-64 Linux, use Rust 1.100.0 with Cargo,

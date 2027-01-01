@@ -1,7 +1,7 @@
 use super::{Declarations, with_constant};
 use crate::CheckError::{self, Invalid, Unsupported};
 use crate::level::Scope;
-use crate::term::{Arena, Expr, ExprId, Theorem};
+use crate::term::{Arena, Expr, ExprId, NameId, Theorem};
 use std::collections::HashMap;
 
 #[cfg(kani)]
@@ -10,6 +10,7 @@ mod proofs;
 mod tests;
 
 pub(super) const DOMAIN: CheckError = Unsupported("product as a binder domain");
+pub(super) const NAT: CheckError = Unsupported("natural in simple judgment");
 const LIMIT: CheckError = Unsupported("scoped product limit");
 const CONVERSION: CheckError = Unsupported("product requires conversion");
 const DEPTH: usize = 128;
@@ -20,6 +21,8 @@ type Checked<T> = Result<T, CheckError>;
 #[cfg_attr(kani, derive(kani::Arbitrary))]
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 enum Node {
+    Nat(crate::natural::Natural),
+    Const(NameId),
     Sort(usize),
     Var(usize),
     Pi(Id, Id),
@@ -69,7 +72,7 @@ impl Node {
             Self::App(function, argument) => {
                 Self::App(visit(function, depth)?, visit(argument, depth)?)
             }
-            Self::Sort(_) | Self::Var(_) => self,
+            Self::Sort(_) | Self::Var(_) | Self::Nat(_) | Self::Const(_) => self,
         })
     }
 }
@@ -132,7 +135,7 @@ impl Checker<'_> {
     fn rewrite(&mut self, id: Id, edit: Edit, depth: usize, fuel: usize) -> Checked<Id> {
         let fuel = self.step(fuel)?;
         let node = match self.nodes[id] {
-            Node::Sort(_) => return Ok(id),
+            Node::Sort(_) | Node::Const(_) | Node::Nat(_) => return Ok(id),
             Node::Var(index) => edit.variable(index, depth, |argument, shift| {
                 let lifted = self.rewrite(argument, Edit::Lift(shift), 0, fuel)?;
                 Ok(self.nodes[lifted])
@@ -144,9 +147,29 @@ impl Checker<'_> {
         Ok(self.intern(node))
     }
 
+    fn is_numeral(&self, id: Id) -> bool {
+        match self.nodes[id] {
+            Node::Nat(_) => true,
+            Node::Const(name) => self
+                .arena
+                .nat
+                .as_ref()
+                .is_some_and(|nat| nat.constants()[1] == name),
+            _ => false,
+        }
+    }
+
     fn mismatch(&self, mut actual: Id, mut expected: Id) -> CheckError {
         loop {
             match (self.nodes[actual], self.nodes[expected]) {
+                (Node::App(left, arg), Node::App(right, other))
+                    if left == right
+                        && matches!(self.nodes[left], Node::Var(_))
+                        && self.is_numeral(arg)
+                        && self.is_numeral(other) =>
+                {
+                    return Invalid("unequal natural indices");
+                }
                 (Node::App(..), _) | (_, Node::App(..)) => return CONVERSION,
                 (Node::Pi(left, body), Node::Pi(right, other)) => {
                     (actual, expected) = if left != right {
@@ -163,6 +186,7 @@ impl Checker<'_> {
     fn infer(&mut self, expr: ExprId, fuel: usize) -> Checked<(Id, Id)> {
         let fuel = self.step(fuel)?;
         let (term, ty) = match *self.arena.get(expr) {
+            Expr::Nat(value) => (Node::Nat(value), self.intern(Node::Const(value.family))),
             Expr::Sort(level) => {
                 let sort = self.scope.sort(level)?;
                 let successor = self.scope.sort_type(level)?;
@@ -176,9 +200,19 @@ impl Checker<'_> {
                 )
             }
             Expr::Const { name, ref levels } => {
-                return with_constant(self.declarations, name, levels, &mut self.scope, |_, _| {
-                    Err(Unsupported("constant in scoped product"))
-                });
+                let ty =
+                    with_constant(self.declarations, name, levels, &mut self.scope, |ty, _| {
+                        Ok(ty)
+                    })?;
+                if !self
+                    .arena
+                    .nat
+                    .as_ref()
+                    .is_some_and(|nat| nat.constants().contains(&name))
+                {
+                    return Err(Unsupported("constant in scoped product"));
+                }
+                (Node::Const(name), self.infer(ty, fuel)?.0)
             }
             ref binder @ (Expr::Pi { domain, body } | Expr::Lam { domain, body }) => {
                 let (domain, ty) = self.infer(domain, fuel)?;

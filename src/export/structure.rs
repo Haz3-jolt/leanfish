@@ -7,6 +7,8 @@ use std::io::BufRead;
 use std::iter::once;
 
 mod formation;
+mod natural;
+pub(crate) use natural::CheckedNat;
 #[cfg(kani)]
 mod proofs;
 mod schema;
@@ -22,6 +24,7 @@ fn project(arena: &Arena, params: &[NameId], id: ExprId) -> Result<Node<NameId, 
         _ => Err(Mismatch::Conversion),
     };
     Ok(match *arena.get(id) {
+        Expr::Nat(_) => return Err(Mismatch::Conversion),
         Expr::Sort(level) => Node::Sort(param(level)?),
         Expr::Const { name, ref levels } => schema::constant(name, params, levels, param)?,
         Expr::BVar(index) => Node::Var(index),

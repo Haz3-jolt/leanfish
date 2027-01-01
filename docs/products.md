@@ -1,7 +1,7 @@
 # Scoped product domains (LEAN-22)
 
 When the [format profile](export31.md) permits it, `check_declaration` restarts
-both walks on `product::DOMAIN` or a later `Unsupported` after a product binder.
+both walks on `product::DOMAIN`, `product::NAT` or a later `Unsupported` after a product binder.
 `arrow_binder_then_quantified_argument` exercises a `P → P` binder followed
 by an ignored quantified argument: the argument still has to be a proposition,
 not a product ending in a proof. The retry in `src/kernel/product.rs` starts
@@ -12,7 +12,8 @@ names, binder info and level normalization. They **never** cache typing:
 infer both uses of an open expression in their own contexts.
 The fallback shares only the earlier verified declarations with the simple
 walk. On a constant, `with_constant` checks lookup, arity and caller scope;
-even a valid reference then declines because `Node` cannot represent it.
+only the [authenticated Nat family and constructors](naturals.md) can then
+use their closed verified signatures in this walk.
 `product_fallback_checks_constant_arguments` exercises this boundary.
 
 * Infer `Sort u : Sort (succ u)`. Look up `#i` in the prefix before its
@@ -31,7 +32,8 @@ even a valid reference then declines because `Node` cannot represent it.
 * Require the declared type to inhabit a sort, specifically `Prop` for a
   theorem. For both theorems and safe definitions, compare its whole syntax
   with the inferred type of the value. A mismatch at an
-  application may require conversion, so decline it. There is no rule for
+  application may require conversion, so decline it unless the same local
+  family is applied to distinct literal indices. There is no rule for
   proof irrelevance, eta, beta reduction or constant unfolding here. Exceeding
   128 recursive steps per descent or 100,000 combined inference and rewrite
   visits per declaration also declines. The level budget applies separately.
