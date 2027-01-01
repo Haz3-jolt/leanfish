@@ -39,11 +39,17 @@ shape before enforcing the ordinary recursor correspondence.
 
 1. Check each family type with `kernel::product::Checker` against prior
    declarations only. Require a common parameter telescope and result sort.
-   Each family has its own index telescope. A temporary table contains only
-   these family signatures, not constructors, recursors or bodies.
+   Each family has its own index telescope. `Terms::telescope` charges the
+   linear binder walk to the inductive work limit. `Checker::push_telescope`
+   checks the domains in order, then `Scope::product_sort` folds their
+   universes over the checked result sort without rebuilding the product.
+   A temporary table contains only these family signatures, not constructors,
+   recursors or bodies.
 2. Split each constructor at the uniform prefix. Before exposing the family
-   signatures, `Checker::push_parameter` checks both parameter domains as
-   types under earlier parameters and compares their scoped terms. This
+   signatures, `Checker::push_telescope` checks both parameter domains as
+   types under earlier parameters and compares their scoped terms. Only
+   literal sort domains share judgments by normalized universe within the
+   walk; dependent domains are checked afresh at each binding depth. This
    admits normalized levels and checked sort aliases, but declines unresolved
    conversion. The same comparison applies to differing mutual prefixes.
    Check each field type under all earlier binders with `push_type`.
@@ -126,8 +132,10 @@ minor with the wrong constructor. `large_enumeration_rollback` checks that
 none of these forged groups publishes any declaration. `Certificate`
 exercises a checked constant alias for Prop. The pinned differential checks
 a forged last rule argument at 15,000 parameters and at 800 fields of a
-128-universe alias. Additional release-only cases
-extend the telescope to 50,000 parameters with shared and fresh sort records.
+128-universe alias. Release-only cases extend the telescope to 50,000 and
+100,000 parameters with shared sort records. `Fresh50000` encodes family
+and constructor sorts independently and also changes the last constructor
+domain in a separate negative control.
 `Repeated` shares level IDs; `FreshLevels` encodes `max(0, 0)` separately
 for each field; `DistinctLevels` varies unused arguments. Both 800-instance
 cases also change the relevant universe argument of field 800. `DistinctLevels`

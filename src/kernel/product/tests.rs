@@ -23,6 +23,14 @@ fn equivalent_sorts_share_only_the_domain_visit() {
     checker.store.remaining = 4;
     checker.ensure_sort(body).unwrap();
     assert_eq!(checker.store.remaining, 0);
+
+    checker.store.remaining = 1;
+    let levels = checker
+        .push_telescope(&[prop, other], &[other, prop])
+        .unwrap();
+    assert_eq!(levels[0], levels[1]);
+    assert_eq!(checker.context.len(), 2);
+    assert_eq!(checker.push_type(prop), Err(LIMIT));
 }
 
 #[test]
@@ -40,6 +48,11 @@ fn repeated_domains_still_check_each_binder_in_context() {
     let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
     assert_eq!(checker.ensure_sort(body), Err(Invalid("expected a type")));
     assert!(checker.context.is_empty());
+    let domains = [prop, prop, variable, variable];
+    assert_eq!(
+        checker.push_telescope(&domains, &domains),
+        Err(Invalid("expected a type"))
+    );
 }
 
 #[test]

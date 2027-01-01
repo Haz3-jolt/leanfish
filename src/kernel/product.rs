@@ -360,34 +360,63 @@ impl<'a> Checker<'a> {
         })
     }
 
-    fn infer_type(&mut self, domain: ExprId) -> Checked<(Id, usize)> {
-        let (term, ty) = self.infer(domain, DEPTH)?;
+    fn infer_type(&mut self, domain: ExprId, fuel: usize) -> Checked<(Id, usize)> {
+        let (term, ty) = self.infer(domain, fuel)?;
         Ok((term, self.store.nodes[ty].universe()?))
     }
 
-    pub(crate) fn push_parameter(&mut self, expected: ExprId, actual: ExprId) -> Checked<()> {
-        let (term, _) = self.infer_type(expected)?;
-        if expected != actual {
-            let (other, _) = self.infer_type(actual)?;
-            if other != term {
-                return Err(match self.store.mismatch(other, term) {
-                    CONVERSION => Unsupported("parameter requires conversion"),
-                    error => error,
-                });
-            }
+    fn domain(
+        &mut self,
+        expr: ExprId,
+        fuel: usize,
+        sorts: &mut HashMap<usize, (Id, usize)>,
+    ) -> Checked<(Id, usize)> {
+        let Expr::Sort(level) = *self.arena.get(expr) else {
+            return self.infer_type(expr, fuel);
+        };
+        Ok(match sorts.entry(self.scope.sort(level)?) {
+            Entry::Occupied(entry) => *entry.get(),
+            Entry::Vacant(entry) => *entry.insert(self.infer_type(expr, fuel)?),
+        })
+    }
+
+    pub(crate) fn push_telescope(
+        &mut self,
+        domains: &[ExprId],
+        parameters: &[ExprId],
+    ) -> Checked<Vec<usize>> {
+        if domains.len() < parameters.len() {
+            return Err(Invalid("missing inductive parameters"));
         }
-        self.context.push(term);
-        Ok(())
+        let mut sorts = HashMap::new();
+        let mut levels = Vec::with_capacity(domains.len());
+        for (slot, &actual) in domains.iter().enumerate() {
+            let (term, level) = self.domain(actual, DEPTH, &mut sorts)?;
+            if let Some(&expected) = parameters.get(slot)
+                && expected != actual
+            {
+                let (other, _) = self.domain(expected, DEPTH, &mut sorts)?;
+                if other != term {
+                    return Err(match self.store.mismatch(term, other) {
+                        CONVERSION => Unsupported("parameter requires conversion"),
+                        error => error,
+                    });
+                }
+            }
+            self.context.push(term);
+            levels.push(level);
+        }
+        Ok(levels)
     }
 
     pub(crate) fn push_type(&mut self, domain: ExprId) -> Checked<usize> {
-        let (term, sort) = self.infer_type(domain)?;
+        let (term, sort) = self.infer_type(domain, DEPTH)?;
         self.context.push(term);
         Ok(sort)
     }
 
     pub(crate) fn ensure_sort(&mut self, expr: ExprId) -> Checked<usize> {
-        Ok(self.infer_type(expr)?.1)
+        Ok(self.infer_type(expr, DEPTH)?.1)
     }
 
     fn apply_type(&mut self, function_ty: Id, argument: Id, ty: Id) -> Checked<Id> {
@@ -438,14 +467,7 @@ impl<'a> Checker<'a> {
             if !binders.is_empty() {
                 self.store.visit()?;
             }
-            let (domain, ty) = match *self.arena.get(domain) {
-                Expr::Sort(level) => match sorts.entry(self.scope.sort(level)?) {
-                    Entry::Occupied(entry) => *entry.get(),
-                    Entry::Vacant(entry) => *entry.insert(self.infer(domain, fuel)?),
-                },
-                _ => self.infer(domain, fuel)?,
-            };
-            let level = self.store.nodes[ty].universe()?;
+            let (domain, level) = self.domain(domain, fuel, &mut sorts)?;
             self.context.push(domain);
             binders.push((domain, level));
             expr = body;

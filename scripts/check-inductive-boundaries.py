@@ -33,8 +33,9 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, verif
 
     def add(**node):
         index = len(expressions)
+        node["ie"] = index
         expressions.append(node)
-        records.append(dict(ie=index, **node))
+        records.append(node)
         return index
 
     def apply(head, count, shift=0):
@@ -50,6 +51,7 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, verif
     type_sort, family_head, motive_sort, constructor_head = 0, 3, 9, 11
     variables = [add(bvar=index) for index in range(parameters + fields + 2)]
     params = [add(sort=1) if fresh else type_sort for _ in range(parameters)]
+    ctor_params = [add(sort=1) for _ in params] if fresh else params
     if not parameters:
         levels = list(range(11, 139))
         for index in [10, *levels]:
@@ -77,7 +79,7 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, verif
     family, constructor, recursor = [group[key][0] for key in ("types", "ctors", "recs")]
     family.update(numParams=parameters, type=bind(params, type_sort))
     result = apply(family_head, parameters, fields)
-    constructor.update(numParams=parameters, numFields=fields, type=bind(params + domains(0), result))
+    constructor.update(numParams=parameters, numFields=fields, type=bind(ctor_params + domains(0), result))
     motive = bind([apply(family_head, parameters)], motive_sort)
     constructed = apply(apply(constructor_head, parameters, fields + 1), fields)
     minor = bind(domains(1), add(app=dict(fn=variables[fields], arg=constructed)))
@@ -99,8 +101,11 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, verif
     verify(write("valid"))
     expressions[body]["app"]["arg"] = variables[1]
     verify(write("forged"), False)
+    expressions[body]["app"]["arg"] = variables[0]
+    if parameters and fresh:
+        expressions[ctor_params[-1]]["sort"] = 0
+        verify(write("domain"), False, rust_error=b"product type mismatch")
     if not parameters:
-        expressions[body]["app"]["arg"] = variables[0]
         arguments = expressions[aliases[-1]]["const"]["us"]
         arguments[-1] = 1
         error = f"universe level of type_of(arg #{len(aliases)})".encode()
@@ -116,6 +121,7 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, verif
 large_structure("Wide15000", 15000, 1)
 large_structure("Wide50000", 50000, 1, verify=check_release)
 large_structure("Fresh50000", 50000, 1, fresh=True, verify=check_release)
+large_structure("Wide100000", 100000, 1, verify=check_release)
 large_structure("Repeated", 0, 800)
 large_structure("FreshLevels", 0, 800, fresh=True)
 large_structure("DistinctLevels", 0, 800, distinct=True)

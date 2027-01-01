@@ -58,18 +58,6 @@ pub(super) struct Group {
     pub families: Vec<Family>,
 }
 
-impl Group {
-    fn push_parameters(&self, checker: &mut Checker, domains: &[ExprId]) -> Check<()> {
-        let prefix = domains
-            .get(..self.parameters.len())
-            .ok_or(Invalid("missing inductive parameters"))?;
-        for (&expected, &actual) in self.parameters.iter().zip(prefix) {
-            checker.push_parameter(expected, actual)?;
-        }
-        Ok(())
-    }
-}
-
 struct Formation<'a> {
     terms: Terms<'a>,
     declarations: &'a Declarations,
@@ -234,8 +222,12 @@ impl Formation<'_> {
         let arena = self.terms.arena;
         let (mut domains, output) = self.terms.telescope(signature.ty, false)?;
         let mut checker = Checker::new(arena, self.declarations, &self.group.levels)?;
-        self.group.push_parameters(&mut checker, &domains)?;
-        let fields = domains.split_off(self.group.parameters.len());
+        let parameters = &self.group.parameters;
+        let prefix = domains
+            .get(..parameters.len())
+            .ok_or(Invalid("missing inductive parameters"))?;
+        checker.push_telescope(prefix, parameters)?;
+        let fields = domains.split_off(parameters.len());
         checker.families = Some(&self.overlay);
         let universe = checker.scope.sort(self.result)?;
         let mut recursive = Vec::new();
@@ -384,10 +376,9 @@ impl Inductive {
                     _ => error,
                 })?;
             let mut checker = Checker::new(arena, declarations, &group.levels)?;
-            checker.ensure_sort(signature.ty)?;
-            if !domains.starts_with(&group.parameters) {
-                group.push_parameters(&mut checker, &domains)?;
-            }
+            let levels = checker.push_telescope(&domains, &group.parameters)?;
+            let body = checker.ensure_sort(end)?;
+            checker.scope.product_sort(&levels, body)?;
             let indices = domains.split_off(group.parameters.len());
             let rec_sig = rec.decl.signature(decoder, arena)?;
             group.target =
