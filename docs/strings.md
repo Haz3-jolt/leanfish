@@ -43,8 +43,17 @@ inspection of the `UInt8` field and final string constructor. The dependencies a
 5. A distinct `String : Type` with exactly `String.ofByteArray :
    ∀ (b : ByteArray), ByteArray.IsValidUTF8 b → String`.
 
-This is a **typing-only** interface. It does not establish the `BitVec`
-width, the semantics of the character encoder or the relationship between
+For `UInt8`, require earlier publication of `Nat` with `zero` and `succ`,
+`Fin : Nat → Type` with `Fin.mk` and its `LT.lt` bound, and
+`BitVec : Nat → Type` with `BitVec.ofFin : ∀ w, Fin (Nat.pow 2 w) → BitVec w`.
+Only `UInt8.ofBitVec : BitVec 8 → UInt8` qualifies. The observer currently
+recognizes 2 and 8 only as exact closed constructor chains over the checked
+`Nat`. It never infers a width from a head name, an instance name or an
+unreduced application. In particular the pinned `HPow.hPow` and `OfNat.ofNat`
+forms still need checked normalization; the observer declines them as-is.
+
+This is a **typing-only** interface. It does not establish arithmetic or
+ordering semantics, the semantics of the character encoder or the relationship between
 that implementation and Rust UTF-8. Those are not premises for treating a
 literal as opaque data of an inhabited type: `List.nil` at `Char`, its
 checked encoding and reflexivity supply a witness via the two constructors.
@@ -64,6 +73,10 @@ the exact selected identity, assuming distinct identities. This does not
 prove JSON or UTF-8 decoding, arbitrary-length sequences, witness provenance,
 conversion or kernel soundness.
 
+`export::string::prelude::byte_domain` checks the production width predicate
+on chains of length 0–9 with arbitrary monomorphic heads, base, expected
+identities and `BitVec` availability. It requires exactly eight applications
+of the right successor to the right zero under the registered family.
 `export::string::prelude::string_constructor` checks the production final
 constructor gate on a two-product model with arbitrary domain, predicate,
 result and expected identities, binder index and validity availability.
@@ -72,15 +85,22 @@ identities and a registered predicate. This assumes monomorphic heads in the
 model and does not prove the preceding group checks or the full checker.
 
 Run `bash scripts/check-proof.sh` independently of the Lean toolchain.
-`authenticated_utf8_inference` and `checked_publication_is_atomic_and_environment_local`
-exercise the release code on modeled checked signatures for the last groups,
-assuming the earlier dependencies. They are not real-prelude replay. The CLI
+`byte_registration_requires_checked_bitvec_eight` checks registration for
+eight and refuses sixteen, an open width, a wrong successor, a missing family
+and a wrong bound. The fixture checks a renamed recursive `Nat` group through
+the decoder but models subsequent checked signatures. Like
+`authenticated_utf8_inference` and `checked_publication_is_atomic_and_environment_local`,
+it does not demonstrate release reachability. The CLI
 tests also check aliases, unsafe declarations and checked impostor groups.
 
 `bash scripts/check-strings.sh --typing` requires both the pinned Lean checker
 and the release binary to accept `sampleText : String` in its exported
-prelude and neither to accept a byte-array replacement. Unlike the parser
-regressions, this is an explicit, currently blocked end-to-end check.
+prelude and neither to accept a byte-array replacement. It also requires
+the release checker to decline the wrong width at literal authentication.
+The opt-in `checked_string_export` test calls `check_export` on that export,
+Unicode variants, a malformed surrogate, byte confusion and renamed dependencies,
+without constructing groups or witnesses. To run it separately after export:
+`cargo test --release --locked --lib checked_string_export -- --ignored --nocapture < target/string-typing.ndjson`.
 
 Run `bash scripts/check-strings.sh` with `lean`, `leanexport` and
 `leanchecker-paranoid` from the
@@ -92,7 +112,8 @@ reindexed to 7 after `identity.ndjson`, not a single stream. The script
 compares them to the actual exported payloads. `BadStrings.lean` must fail
 on Latin-1, composed versus decomposed text and a byte array used as text.
 
-In the prior LEAN-25 differential, Lean 4.38.0-rc1 accepts `ForgedStrings.lean` in a `prelude` module: unsafe
+The current parser differential passes with Lean 4.38.0-rc1 (`4b0b4e9`).
+Lean accepts `ForgedStrings.lean` in a `prelude` module: unsafe
 aliases of `False` under the two literal type names allow literal proofs of
 `False`. `--export-unsafe` and explicit roots retain the aliases. This is
 why source acceptance is not authorization. `leanchecker-paranoid --from-export`
@@ -133,9 +154,20 @@ With each literal isolated after identity:
 | `169_byteArrayNotString` | `[171]` | Malformed array instead of hex string |
 | `unsafe-string-false` | `x` | Declines without checked prelude |
 
-The release regression on the staged Mathlib prefix first declines at
-record **197** (`proj`), before the prelude. The pinned Lean differential
-for this revision and checked real-prelude release acceptance remain blocked.
+In the pinned `--typing` replay, Lean accepts `sampleText : String := "aé"`
+and rejects its equal-byte replacement with a `ByteArray`/`String` type
+mismatch. Lean also accepts the export after changing the sole `natVal` 8
+(the `UInt8` width) to 16. That acceptance cannot establish byte provenance.
+The release binary first declines the valid stream at **184** (`proj`),
+before `strVal` at 10292. Both `--typing` and the direct `check_export`
+positive therefore remain failing gates, not evidence of release typing.
+
+The staged Mathlib prefix first declines at **197** (`proj`), before 11210.
+Beyond projections and numeric normalization, the release kernel still lacks
+the applied `List Char` definition domain, dependent fields over earlier
+values, and the small impredicative `IsValidUTF8` eliminator with no rules.
+The observer cannot authorize those unchecked declarations. The following
+diagnostic predates the stricter width gate and is not a result for it.
 
 **Diagnostic only:** the operator's `trial332` (`ce6c864f`) stops at theorem
 11086 (work budget) on the unchanged prefix, with or without this gate.

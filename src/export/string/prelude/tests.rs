@@ -1,8 +1,36 @@
 use super::*;
-use crate::export::{Record, Version};
+use crate::export::Record;
 use crate::kernel::{Judgment, check_declaration};
-use crate::level::{Level, LevelId};
+use crate::level::LevelId;
 use std::io::Cursor;
+
+#[test]
+#[ignore = "requires leanexport Strings -- sampleText on stdin"]
+fn checked_string_export() {
+    let input = std::io::read_to_string(std::io::stdin().lock()).unwrap();
+    let text = r#""strVal":"aé""#;
+    assert!(input.contains(text));
+    crate::check_export(input.as_bytes()).unwrap();
+    let replay = |replacement| crate::check_export(input.replace(text, replacement).as_bytes());
+    replay(r#""strVal":"Lean""#).unwrap();
+    replay(r#""strVal":"😀\u0000e\u0301""#).unwrap();
+    assert_eq!(
+        replay(r#""byteArrayVal":"61c3a9""#),
+        Err(Unsupported("byte array literal"))
+    );
+    assert!(matches!(
+        replay(r#""strVal":"\ud800""#),
+        Err(CheckError::Malformed(_))
+    ));
+    for component in ["ofBitVec", "ofByteArray", "IsValidUTF8", "utf8Encode"] {
+        let forged = input.replace(&format!(r#""str":"{component}""#), r#""str":"impostor""#);
+        assert_ne!(input, forged);
+        assert_eq!(
+            crate::check_export(forged.as_bytes()),
+            Err(Unsupported("unchecked string prelude"))
+        );
+    }
+}
 
 #[test]
 #[ignore = "requires the unmodified 11260-record Mathlib prefix on stdin"]
@@ -30,6 +58,11 @@ fn mathlib_auto_param() {
 #[derive(Clone, Copy, PartialEq)]
 enum Change {
     None,
+    MissingBitVec,
+    WrongBound,
+    WrongWidth,
+    OpenWidth,
+    WrongSuccessor,
     MissingArray,
     OtherElement,
     OtherEncoder,
@@ -50,8 +83,29 @@ struct Fixture {
 
 impl Fixture {
     fn new(change: Change) -> Self {
-        let mut decoder = Decoder::new(Cursor::new(vec![]));
-        decoder.version = Some(Version::V32);
+        let input = include_str!("../../../../tests/fixtures/recursive.ndjson")
+            .replace("Tally", "Nat")
+            .replace("start", "zero")
+            .replace("tick", "succ");
+        let mut decoder = Decoder::new(Cursor::new(input.into_bytes()));
+        let mut arena = Arena::default();
+        let mut declarations = Declarations::new();
+        let mut next = 0;
+        while let Some(record) = decoder.next_record(&mut arena, &declarations).unwrap() {
+            match record {
+                Record::Expr(id) => next = id.index() + 1,
+                Record::Structure(group) => {
+                    decoder
+                        .publish_group(group, &mut arena, &mut declarations)
+                        .unwrap();
+                    break;
+                }
+                _ => {}
+            }
+        }
+        let nat = decoder.path("Nat").unwrap();
+        let nat_zero = decoder.path("Nat.zero").unwrap();
+        let succ = decoder.path("Nat.succ").unwrap();
         let mut name = |parent: NameId, part: &str| {
             let index = decoder.names.len() as u32;
             decoder
@@ -60,8 +114,20 @@ impl Fixture {
             decoder.name(index).unwrap()
         };
         let root = NameId(0);
+        let power = name(nat, "pow");
+        let lt = name(root, "LT");
+        let less = name(lt, "lt");
+        let instance = name(root, "instLTNat");
+        let fin = name(root, "Fin");
+        let fin_mk = name(fin, "mk");
+        let fin_rec = name(fin, "rec");
+        let bits = name(root, "BitVec");
+        let of_fin = name(bits, "ofFin");
+        let bits_rec = name(bits, "rec");
         let array = name(root, "Array");
         let byte = name(root, "UInt8");
+        let of_bits = name(byte, "ofBitVec");
+        let byte_rec = name(byte, "rec");
         let list = name(root, "List");
         let character = name(root, "Char");
         let equality = name(root, "Eq");
@@ -82,19 +148,16 @@ impl Fixture {
             },
         );
         let string_rec = name(string, "rec");
-        let mut arena = Arena::default();
         arena.strings = Prelude {
             equality: Some(equality),
             list: Some(list),
             character: Some(character),
             array: (change != Change::MissingArray).then_some(array),
-            byte: Some(byte),
             encode: Some(encode),
-            ..Default::default()
+            ..arena.strings
         };
         let zero = LevelId::ZERO;
-        let one = arena.levels.push(1, Level::Succ(zero)).unwrap();
-        let mut next = 0;
+        let one = arena.levels.resolve(1).unwrap();
         let mut add = |expr| {
             let id = arena.push(next, expr).unwrap();
             next += 1;
@@ -111,6 +174,55 @@ impl Fixture {
         let first = add(Expr::BVar(0));
         let second = add(Expr::BVar(1));
         let third = add(Expr::BVar(2));
+        let nat_ty = add(head(nat, &[]));
+        let indexed = add(pi(nat_ty, universe));
+        let less = add(head(less, &[zero]));
+        let less = add(app(less, nat_ty));
+        let instance = add(head(instance, &[]));
+        let less = add(app(less, instance));
+        let less = add(app(less, first));
+        let bound = add(app(less, second));
+        let fin_ty = add(head(fin, &[]));
+        let fin_result = add(app(fin_ty, third));
+        let fin_intro = add(pi(bound, fin_result));
+        let fin_intro = add(pi(nat_ty, fin_intro));
+        let fin_intro = add(pi(nat_ty, fin_intro));
+        let start = add(head(nat_zero, &[]));
+        let step = add(head(succ, &[]));
+        let one_nat = add(app(step, start));
+        let two = add(app(step, one_nat));
+        let pow = add(head(power, &[]));
+        let pow = add(app(
+            pow,
+            if change == Change::WrongBound {
+                one_nat
+            } else {
+                two
+            },
+        ));
+        let size = add(app(pow, first));
+        let field = add(app(fin_ty, size));
+        let bits_ty = add(head(bits, &[]));
+        let bits_result = add(app(bits_ty, second));
+        let bits_intro = add(pi(field, bits_result));
+        let bits_intro = add(pi(nat_ty, bits_intro));
+        let width = if change == Change::WrongWidth { 16 } else { 8 };
+        let mut index = if change == Change::OpenWidth {
+            first
+        } else {
+            start
+        };
+        for depth in 0..width {
+            let function = if change == Change::WrongSuccessor && depth == 4 {
+                pow
+            } else {
+                step
+            };
+            index = add(app(function, index));
+        }
+        let byte_domain = add(app(bits_ty, index));
+        let byte_ty = add(head(byte, &[]));
+        let byte_intro = add(pi(byte_domain, byte_ty));
         let array_ty = add(head(array, &[zero]));
         let element = add(head(
             if change == Change::OtherElement {
@@ -170,12 +282,17 @@ impl Fixture {
             identity_domain: None,
             recursor: None,
         };
-        let mut declarations = Declarations::new();
         for (family, family_ty, ctor, domain, rec) in [
+            (fin, indexed, fin_mk, fin_intro, fin_rec),
+            (bits, indexed, of_fin, bits_intro, bits_rec),
+            (byte, universe, of_bits, byte_intro, byte_rec),
             (bytes, universe, mk, mk_ty, bytes_rec),
             (valid, valid_ty, intro, intro_ty, valid_rec),
             (string, universe, of_bytes, ctor_ty, string_rec),
         ] {
+            if change == Change::MissingBitVec && family == bits {
+                continue;
+            }
             let duplicate = change == Change::Duplicate && family == string;
             if duplicate {
                 declarations.insert(rec, signature(rec, prop));
@@ -230,6 +347,30 @@ impl Fixture {
             Judgment::Definition,
             true,
         )
+    }
+}
+
+#[test]
+fn byte_registration_requires_checked_bitvec_eight() {
+    let valid = Fixture::new(Change::None);
+    assert_eq!(
+        valid.arena.strings.byte,
+        Some(valid.decoder.path("UInt8").unwrap())
+    );
+    for change in [
+        Change::WrongWidth,
+        Change::OpenWidth,
+        Change::WrongSuccessor,
+        Change::MissingBitVec,
+        Change::WrongBound,
+    ] {
+        let mut other = Fixture::new(change);
+        assert_eq!(other.arena.strings.byte, None);
+        assert_eq!(other.arena.strings.bytes, None);
+        assert_eq!(
+            other.literal(r#""strVal":"Lean""#),
+            Err(Unsupported("unchecked string prelude"))
+        );
     }
 }
 

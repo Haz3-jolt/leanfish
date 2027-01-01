@@ -17,6 +17,9 @@ pub(crate) struct Prelude {
     equality: Option<NameId>,
     list: Option<NameId>,
     array: Option<NameId>,
+    nat: Option<[NameId; 3]>,
+    fin: Option<NameId>,
+    bit_vec: Option<NameId>,
     byte: Option<NameId>,
     character: Option<NameId>,
     bytes: Option<NameId>,
@@ -30,6 +33,30 @@ fn constant(name: NameId) -> Term {
 }
 
 impl Prelude {
+    fn byte_domain(&self, arena: &Arena, domain: ExprId) -> bool {
+        let (Some(bits), Some([_, zero, succ])) = (self.bit_vec, self.nat) else {
+            return false;
+        };
+        let head = |id, expected| matches!(arena.get(id), Expr::Const { name, levels } if *name == expected && levels.is_empty());
+        let Expr::App { function, argument } = *arena.get(domain) else {
+            return false;
+        };
+        if !head(function, bits) {
+            return false;
+        }
+        let mut width = argument;
+        for _ in 0..8 {
+            let Expr::App { function, argument } = *arena.get(width) else {
+                return false;
+            };
+            if !head(function, succ) {
+                return false;
+            }
+            width = argument;
+        }
+        head(width, zero)
+    }
+
     fn authenticate(
         &self,
         arena: &Arena,
@@ -148,20 +175,55 @@ impl<R: BufRead> Decoder<R> {
             }
             return Some(());
         }
-        if !rest.is_empty() || !family.params.is_empty() {
+        if !family.params.is_empty() {
             return None;
         }
         let ty = Sort(Type(None));
         let result = constant(name);
-        if matches("UInt8", "UInt8.ofBitVec") {
+        if matches("Nat", "Nat.zero") {
+            let [succ] = rest else { return None };
+            if self.path("Nat.succ") == Some(succ.name)
+                && succ.params.is_empty()
+                && shape(ty, result.clone())
+                && result.clone().pi(&[result]).matches(arena, succ.ty, 0)
+            {
+                next.nat = Some([name, constructor.name, succ.name]);
+            }
+            return Some(());
+        }
+        if !rest.is_empty() {
+            return None;
+        }
+        if matches("Fin", "Fin.mk") {
+            let nat = constant(next.nat?[0]);
+            let bound = Const(self.path("LT.lt")?, vec![Prop])
+                .app(nat.clone())
+                .app(constant(self.path("instLTNat")?))
+                .app(Var(1))
+                .app(Var(0));
+            if shape(
+                ty.pi(std::slice::from_ref(&nat)),
+                result.app(Var(0)).pi(&[nat.clone(), nat, bound]),
+            ) {
+                next.fin = Some(name);
+            }
+        } else if matches("BitVec", "BitVec.ofFin") {
+            let [nat, zero, succ] = next.nat?;
+            let two = constant(succ).app(constant(succ).app(constant(zero)));
+            let bound = constant(self.path("Nat.pow")?).app(two).app(Var(0));
+            let field = constant(next.fin?).app(bound);
+            if shape(
+                ty.pi(&[constant(nat)]),
+                result.app(Var(0)).pi(&[constant(nat), field]),
+            ) {
+                next.bit_vec = Some(name);
+            }
+        } else if matches("UInt8", "UInt8.ofBitVec") {
             let Expr::Pi { domain, body } = *arena.get(constructor.ty) else {
                 return None;
             };
-            let Expr::App { function, .. } = *arena.get(domain) else {
-                return None;
-            };
             if ty.matches(arena, family.ty, 0)
-                && constant(self.path("BitVec")?).matches(arena, function, 0)
+                && next.byte_domain(arena, domain)
                 && result.matches(arena, body, 1)
             {
                 next.byte = Some(name);
@@ -232,6 +294,55 @@ impl<R: BufRead> Decoder<R> {
         }
         Some(())
     }
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(24)]
+fn byte_domain() {
+    use crate::term::model_expr_id as id;
+    let name = || NameId(kani::any());
+    let head = |name| Expr::Const {
+        name,
+        levels: Box::new([]),
+    };
+    let zero = name();
+    let succ = name();
+    let bits = name();
+    let base = name();
+    let family = name();
+    let available: bool = kani::any();
+    let prelude = Prelude {
+        nat: Some([name(), zero, succ]),
+        bit_vec: available.then_some(bits),
+        ..Default::default()
+    };
+    let mut nodes = Vec::with_capacity(21);
+    nodes.push(head(base));
+    let mut exact = base == zero && bits == family && available;
+    for index in 0..9 {
+        let function = name();
+        if index < 8 {
+            exact &= function == succ;
+        }
+        nodes.push(head(function));
+        nodes.push(Expr::App {
+            function: id(2 * index + 1),
+            argument: id(2 * index),
+        });
+    }
+    let width: u32 = kani::any();
+    kani::assume(width <= 9);
+    nodes.push(head(family));
+    nodes.push(Expr::App {
+        function: id(19),
+        argument: id(2 * width),
+    });
+    let accepted = prelude.byte_domain(&Arena::model(nodes), id(20));
+    assert_eq!(accepted, exact && width == 8);
+    kani::cover!(accepted);
+    kani::cover!(exact && width == 9);
+    kani::cover!(exact && width == 7);
 }
 
 #[cfg(kani)]
