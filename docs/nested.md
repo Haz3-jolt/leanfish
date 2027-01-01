@@ -140,6 +140,17 @@ python3 scripts/check-arena.py "$ARCHIVE" "$BASE_BIN" "$HEAD_BIN" --counts >>tar
 tail -9 target/nested-pair.log
 diff -u <(awk -F '\t' '$2=="base" {print $1,$3,$4}' target/nested-pair.log) \
         <(awk -F '\t' '$2=="head" {print $1,$3,$4}' target/nested-pair.log)
+python3 - "$ARCHIVE" "$BASE_BIN" "$HEAD_BIN" <<'PY'
+import subprocess, sys, tarfile
+
+with tarfile.open(sys.argv[1], 'r|gz') as cases:
+    for case in cases:
+        data = cases.extractfile(case).read()
+        runs = [subprocess.run([binary], input=data, capture_output=True, timeout=30, env={})
+                for binary in sys.argv[2:]]
+        if len({(run.returncode, run.stdout, run.stderr) for run in runs}) != 1:
+            sys.exit(f'{case.name}: exit status or diagnostic changed')
+PY
 ```
 
 Continue in the same shell for the required proofs and differential controls:
@@ -147,10 +158,10 @@ Continue in the same shell for the required proofs and differential controls:
 ```bash
 bash scripts/test-kani-setup.sh 2>&1 | tee target/nested-kani.log
 for harness in export::projection::parameter_selection_and_lift export::projection::two_field_projection \
-               export::inductive::motive_universes export::structure::singleton::singleton_elimination \
-               export::structure::proofs::{structure_formation,structure_rule} \
+               export::inductive::motive_universes export::inductive::formation::singleton_elimination \
+               export::inductive::schema::proofs::{prefix_application,structure_formation,structure_rule} \
                indexed::schema::proof::indexed_{constructor,elimination,computation} \
-               lifted_field field_parameters telescope_arguments \
+               lifted_field structure_rule field_parameters telescope_arguments \
                eligible_positions nested_spines; do
     grep -Fx "Checking harness $harness..." target/nested-kani.log
 done
@@ -179,33 +190,45 @@ for name in good/perf/level-max-imax good/tutorial/029_defEqLambda \
         status=0; "$binary" <"$file" || status=$?; test "$status" = "$expected"
     done
 done
-for name in bugs/nested-in-nonuniform bugs/nested-negative \
-            bugs/nested-in-prop-container other/nested-container-universe; do
-    file="target/${name#*/}.ndjson"
+check_count() {
+    local side
+    for side in base head; do
+        grep -Fx "bad/$1.ndjson"$'\t'"$side"$'\t'"$2"$'\t'"$3" target/nested-pair.log
+    done
+}
+check_count bugs/pi-closure-context 'unsupported: 3.1.0 constant' 1
+check_count bugs/closure-level-subst 'unsupported: 3.1.0 constant' 1
+check_nested() {
+    local name=$1 expected=$2 reason=$3 checked=$4 probe_status=$5 probe_reason=$6
+    local file="$base/${name#*/}.ndjson" verdict="$reason" binary status
     tar -xOf "$ARCHIVE" "bad/$name.ndjson" >"$file"
     echo "$name"
     status=0; leanchecker --from-export "$file" || status=$?; test "$status" = 1
     for binary in "$BASE_BIN" "$HEAD_BIN"; do
-        status=0; "$binary" <"$file" 2>"$base/reason" || status=$?; test "$status" = 2
-        cat "$base/reason"
+        status=0; "$binary" <"$file" 2>"$base/reason" || status=$?
+        test "$status" = "$expected"
+        grep -Fx "$reason" "$base/reason"
     done
-    status=0; "$release/examples/nested" <"$file" || status=$?; echo "probe: $status"
-done
-check_decline() {
-    for side in base head; do
-        grep -Fx "bad/$1.ndjson"$'\t'"$side"$'\t'"unsupported: $2"$'\t'"$3" target/nested-pair.log
-    done
+    if [[ $expected == 1 ]]; then verdict=invalid; fi
+    check_count "$name" "$verdict" "$checked"
+    status=0; "$release/examples/nested" <"$file" 2>"$base/probe" || status=$?
+    test "$status" = "$probe_status"
+    grep -Fx "$probe_reason" "$base/probe"
 }
-check_decline bugs/pi-closure-context '3.1.0 constant' 1
-check_decline bugs/closure-level-subst '3.1.0 constant' 1
-check_decline bugs/nested-in-nonuniform 'structure elimination mode' 0
-check_decline bugs/nested-negative 'nested inductive recursors' 5
-check_decline bugs/nested-in-prop-container 'structure shape' 0
-check_decline other/nested-container-universe 'nested inductive recursors' 3
+check_nested bugs/nested-in-nonuniform 1 'invalid: inductive eliminator or rule' 0 \
+    1 'invalid: nonuniform container parameter'
+check_nested bugs/nested-negative 2 'unsupported: nested inductive recursors' 5 \
+    2 'unsupported: constructor bound'
+check_nested bugs/nested-in-prop-container 2 'unsupported: nested inductive recursors' 8 \
+    2 'unsupported: unresolved sort'
+check_nested other/nested-container-universe 2 'unsupported: nested inductive recursors' 3 \
+    1 'invalid: container universe'
 ```
 
 `--counts` adds tab-separated input, side, whole-stream outcome and number
-of checked declarations. It replays the original bytes through each `def`,
+of checked declarations. It records rejections by category (`invalid` or
+`malformed`), so the stdin checks also assert the full diagnostic. It
+replays the original bytes through each `def`,
 `thm` or `inductive` until the first unsuccessful prefix. A successful group
 counts its types, constructors and recursors together. Only a successful
 **whole** stream contributes to `completed` and `declarations`. These counts
@@ -214,17 +237,63 @@ the runner can use `checked_declarations(binary, lines)` from the same
 script with a binary line iterator, alongside its independent whole-input
 run. The public archive does not include Mathlib.
 
-All four raw files: Lean rejects (1); both production binaries return
-`unsupported` (2) **before** nested validation. `nested-negative` checks
-`False` and `Fn` (five declarations); `nested-container-universe` checks
-`Lift` (three). Neither prefix establishes eligibility for nesting.
+Lean rejects all four raw files (1). Both production binaries reject `Box`
+at the eliminator check (1), **not** through the probe's uniformity rule.
+They decline the other three at nested recursors (2). None of the checked
+prefixes establishes eligibility for nesting.
 
-| Case | Lean kernel reason | Production first blocker | Isolated probe only |
-| --- | --- | --- | --- |
-| `nested-in-nonuniform` | `Box` parameters/levels | `Box`: structure elimination mode | nonuniform container parameter |
-| `nested-negative` | negative domain in auxiliary `Fn` | `Bad`: nested inductive recursors | declines earlier empty group |
-| `nested-in-prop-container` | mutual universe mismatch | `Nonempty`: structure shape | declines `Sort u` parameter |
-| `nested-container-universe` | mutual universe mismatch | `T`: nested inductive recursors | container universe mismatch |
+| Case | Lean kernel reason | Production first blocker | Checked prefix | Isolated probe only |
+| --- | --- | --- | --- | --- |
+| `nested-in-nonuniform` | `Box` parameters/levels | `Box`: `invalid: inductive eliminator or rule` | 0 | nonuniform container parameter |
+| `nested-negative` | negative domain in auxiliary `Fn` | `Bad`: `unsupported: nested inductive recursors` | 5 (`False`, `Fn`) | declines earlier empty group |
+| `nested-in-prop-container` | mutual universe mismatch | `T`: `unsupported: nested inductive recursors` | 8 (`Nonempty`, `False`, `True`) | declines `Sort u` parameter |
+| `nested-container-universe` | mutual universe mismatch | `T`: `unsupported: nested inductive recursors` | 3 (`Lift`) | container universe mismatch |
+
+## Integrated replay (R-1420)
+
+Base `61faa1a5388083e8221919538f86070d2e0d1b76`, published C-39 head
+`e2cd2b392c41af750ff6e0db5aedb5e8d71e022a`. Independent report P-9523
+and the local locked release replay agree on the 493 public cb9adefe
+inputs. The declaration counts below are **local**: preflight passed and
+all 493 inputs matched by exit status, stdout, stderr and count.
+
+| Measure | Base | Head | Source |
+| --- | ---: | ---: | --- |
+| Completed valid inputs (of 258) | 172 | 172 | P-9523 and local |
+| Invalid inputs rejected (of 235) | 157 | 157 | P-9523 and local |
+| Declines | 164 | 164 | P-9523 and local |
+| Checked declarations in completed inputs | 1,063 | 1,063 | Local |
+| Checked declarations in declined prefixes | 10,221 | 10,221 | Local |
+| Checked declarations in rejected prefixes | 760 | 760 | Local |
+
+No new or lost correct decisions, false accepts, false rejects or execution
+errors. **Zero completed-input gains and zero fully checked declaration
+gains.** The 196 losses on the earlier `264023d28e0f` comparison do not
+apply to this pair (P-9524). P-9523 separately ran full Mathlib: both
+declined (`unsupported`); no prefix counts reported. Nine other large valid
+inputs were omitted. Neither partial prefixes nor classifier evidence count
+as completed inputs.
+
+The two local combined proof attempts reached the 120-second limit at
+`two_field_projection` and `kernel::recursor_key`, respectively. Across
+split runs at unchanged limits, successful harness names matched all 62
+registrations (171/171 covers, including 7/7 nested). With those successful
+log entries, the 16 exact-name checks reached and passed the Lean and frozen
+controls under `set -e`. Removing any one required entry failed the check,
+as did changing a frozen exit, diagnostic, prefix count or probe reason.
+This tests the replay, **not** an uninterrupted proof-gate pass.
+
+Main moved to `980cb04a4576aa904062e6c39812ba81452cebc6` during this run.
+P-9687 compared that base to the same `e2cd2b39` head: 329 correct decisions,
+164 declines and no losses, wrong decisions or errors on either side. Both
+declined full Mathlib; nine large valid inputs and declaration counts were
+unmeasured. This comparison does not establish integration with the new base.
+
+Per P-9614 and P-9692, refresh through the provider. After publication the
+existing independent runner must repeat preflight, `--counts` and full
+Mathlib on the exact pair. Attach both SHAs, per-input outcome, diagnostic
+and count differences, totals, omissions and Mathlib outcome on the item
+board. Keep the gate pending that evidence, CI and independent review.
 
 ## Provider refresh (R-1102, local only)
 
@@ -282,8 +351,8 @@ old tip from the merge.
 All 493 per-input outcomes, decline reasons and counts matched, including
 41 invalid and 28 malformed rejections. No wrong or lost decisions or
 execution errors. **Zero completed-input or fully checked declaration gains.**
-Lean rejected the four frozen nested controls; production still declined at
-the earlier blockers in the table.
+Lean rejected the four frozen nested controls; production declined all
+four on that historical pair.
 
 As a separate diagnostic, replaying the reviewed tip against the merge
 restored 11 valid acceptances and one invalid rejection, all previously
