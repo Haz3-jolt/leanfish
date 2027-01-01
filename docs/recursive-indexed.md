@@ -56,7 +56,7 @@ with one altered application or change `Carry α β y` to `Carry α α y` for
 `y : β`, preserving backward edges, arity and the original recursor. Each
 case goes unchanged to `leanchecker --from-export /dev/stdin`,
 the isolated probe and release `leanfish`. The `recursion-flag` control changes
-only `Shift`'s `isRec` to false. With `33c54438ad98` integrated:
+only `Shift`'s `isRec` to false. With `61faa1a53880` integrated:
 
 | Input | Lean kernel | Constructor probe | Locked release |
 | --- | --- | --- | --- |
@@ -112,34 +112,36 @@ bounded proofs do not establish those production checks.
 
 ### Paired replay
 
-P-7493 reported parity at 133 correct decisions against `eef75463ee49`.
-P-9186 compared the same published C-37 head `0d500c3594c9` with a newer
-base and found 177 lost decisions. R-1384 merged the pinned base
-`33c54438ad98691354c79accf37a49d319593d74` into that head. The separately
+P-9299 compared the stale C-37 head `0d500c3594c9` with the pinned base
+`61faa1a5388083e8221919538f86070d2e0d1b76` and found 196 lost decisions.
+R-1399 merged that base into `9da280a5c4e9`. The separately
 built locked release binaries for the base and local merge were byte-identical.
 All 493 local cb9adefe transitions were unchanged:
 
 | Verdict or first blocker on both sides | Good | Bad |
 | --- | ---: | ---: |
-| Accepted | 166 | 0 |
-| Invalid | 0 | 115 |
+| Accepted | 172 | 0 |
+| Invalid | 0 | 128 |
 | Malformed | 0 | 29 |
-| Unsupported: expression | 61 | 58 |
-| Unsupported: nested inductive recursors | 9 | 10 |
-| Unsupported: declaration | 8 | 10 |
-| Unsupported: scoped product limit | 11 | 1 |
+| Unsupported: positive natural recursor | 45 | 34 |
+| Unsupported: nested inductive recursors | 10 | 10 |
+| Unsupported: scoped product limit | 18 | 2 |
+| Unsupported: declaration | 9 | 10 |
+| Unsupported: unchecked natural type | 0 | 7 |
+| Unsupported: axiom | 1 | 4 |
 | Unsupported: definition safety | 0 | 4 |
 | Unsupported: nested recursive occurrence | 3 | 0 |
-| Unsupported: axiom | 0 | 3 |
+| Unsupported: expression | 0 | 2 |
 | Unsupported: 3.1.0 constant | 0 | 2 |
 | Unsupported: mixed mutual universes | 0 | 1 |
 | Unsupported: inductive result requires reduction | 0 | 1 |
 | Unsupported: product requires conversion | 0 | 1 |
 
 **Zero fully checked gains**, losses, wrong answers or execution errors
-against the pinned base: 310 correct decisions and 183 declines. The largest
-first blocker is `expression` (119 declines). The constructor probe's results
-are not production decisions.
+against the pinned base: 329 correct decisions and 164 declines. The largest
+first blocker is `positive natural recursor` (79 declines): conversion stops
+on a `Node::Nat` major premise in `src/kernel/product/conversion.rs`.
+The constructor probe's results are not production decisions.
 
 For independent replay, obtain `BASE_SHA` and `HEAD_SHA` from current main and
 the published C-37 snapshot **outside the checkout**. A stale `origin/main`
@@ -171,7 +173,7 @@ verify_pair
 
 `test-kani-setup.sh` checks concurrent setup and proof runs with simulated
 tools, then runs the real combined proof suite. Each simulated run must
-include at least 58 distinct invocations, including `uniform_prefix_at_depth`
+include at least 62 distinct invocations, including `uniform_prefix_at_depth`
 and `no_family_in_indices` alongside the existing gates in
 `scripts/test-kani-concurrency.sh`. `OLD_BIN` and `NEW_BIN`
 are the Lean 4.37.1 and 4.38.0-rc1 bin directories.
