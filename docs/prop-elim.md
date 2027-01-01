@@ -50,14 +50,15 @@ constructor telescopes, recursive occurrence facts and checked result
 applications (including the head, universes and index typing). Leave facts
 absent when unresolved. Neither these inputs nor formation, positivity,
 other flags, full recursor typing or computation rules follow from this check.
-LEAN-15 provides `CheckedGroup` and atomic publication, but its one-field
-structure validator requires a `Type` family, not `Prop`. The separate
-[closed singleton rule](singletons.md) checks fieldless families, including
-the generated motive level name. Freshness here does not replace that check.
+LEAN-15 provides `CheckedGroup` and atomic publication. LEAN-55's
+[structure validator](structures.md) supports multiple fields but requires a
+definitely positive family universe. It and the separate
+[closed singleton rule](singletons.md) use the shared `motive_target` check
+for the generated motive level name. Freshness here does not replace that check.
 General integration still needs checked family facts and validation of the
 rest of the recursor before publication. LEAN-59 owns that boundary.
 
-## Differential (R-1003)
+## Differential (R-1063)
 
 Use Rust 1.100.0, Python 3 and the bundled `lean`, `leanexport` and `leanchecker`
 from Lean 4.38.0-rc1 (`4b0b4e960f459d46bcc702df65fcda065cba602f`) on PATH:
@@ -85,9 +86,9 @@ elimination. Lean rejects it for impredicativity, not a parser error.
 | Stream | Lean exit | Release exit / first blocker | Isolated motive check |
 |---|---:|---|---|
 | Genuine `SealedProof`, `fromProof` | 0 | 2 / structure formation or field | pass / not scored |
-| Genuine `Secret`, `fromSecret` | 0 | 2 / structure elimination mode | pass / not scored |
+| Genuine `Secret`, `fromSecret` | 0 | 2 / structure shape | pass / not scored |
 | Genuine controls | 0 | 2 / inductive semantics | not scored |
-| Synthetic `smaller` | 0 | 2 / structure elimination mode | pass |
+| Synthetic `smaller` | 0 | 2 / structure shape | pass |
 | Synthetic `forged` | 1 | 2 / structure elimination mode | invalid |
 | good/tutorial/072_boolPropRec | 0 | 0 / accepted | pass |
 | good/tutorial/074_existsRec | 0 | 2 / structure shape, line 54 | pass |
@@ -95,13 +96,16 @@ elimination. Lean rejects it for impredicativity, not a parser error.
 | bad/bugs/large-elim-index-occurs | 1 | 2 / application in a type, line 208 | invalid |
 | bad/bugs/large-elim-param | 1 | 2 / not a closed empty type or enumeration, line 86 | invalid |
 
-`074` stops at `Exists` and `076` at `SortElimProp`. Both attacks now pass
+The ruleless recursors in `Secret` and `smaller` stop before the elimination
+mode check, whereas `forged` supplies a rule and reaches that check.
+`074` stops at `Exists` and `076` at `SortElimProp`. Both attacks pass
 `True`. The first stops at theorem `tf`, before `P`; the second reaches
 `MyBool` but lacks a supported enumeration schema. The differential requires
 acceptance of `072` and checks the exact `unsupported:` reason for declines.
 
 The last column is **not** an export verdict. In `elim/tests.rs` the script's
-additional tests decode the original non-group records including constants,
+additional tests decode the original non-group records including constants
+with an empty declaration map,
 check the final group's structure and supply independently specified
 family facts. The production adapter checks the actual motive, prefix and
 flag against those assumptions. The two frozen attacks pass structure but
@@ -130,9 +134,9 @@ including unwinding assertions:
 These are bounded implementation checks, not proofs of the adapter, decoder,
 universe normalization, unknown-input handling, arbitrary sizes or consistency.
 
-## Paired replay (R-1003)
+## Paired replay (R-1063)
 
-The pinned second parent is `b24bf52a696dbd86dfe3b38478e1cf341b96f68b`.
+The pinned second parent is `8de7d1f07ad463ab84623f0becc4e5fd3559a87f`.
 The local locked release comparison
 (`python3 -B scripts/check-arena.py "$ARCHIVE" "$BASE_BIN" "$HEAD_BIN"`)
 used that base and the merged tree. All 493 public cb9adefe outcomes and
@@ -140,24 +144,25 @@ first blockers were unchanged:
 
 | Inputs | Decisions on both | Declines on both |
 |---|---|---|
-| 258 good | 53 accepted | 205 |
-| 235 bad | 40 invalid, 28 malformed | 167 |
+| 258 good | 64 accepted | 194 |
+| 235 bad | 41 invalid, 28 malformed | 166 |
 
 Zero wrong or lost decisions, crashes, timeouts or other execution errors.
 The separate `structures::frozen_progress` diagnostic on both trees counted
-39,594 parsed records, 1,995 verified declarations and 558 published groups.
-Of 372 declines, 250 first stopped on `inductive`, including 144 on
-`structure shape`. The four declining targets above had 0, 4, 12 and 5
+43,948 parsed records, 2,631 verified declarations and 757 published groups.
+Of 360 declines, 159 first stopped on `inductive`, including 60 on
+`structure formation or field` and 41 on `structure shape`.
+The four declining targets above had 0, 4, 12 and 5
 verified declarations respectively. **Zero new fully checked declarations
 or complete decisions relative to the pinned base.** Full Mathlib was not mounted.
 
-P-6386 confirmed parity for the previous pair only. Compared with the stale
-first parent `c0d2ee1c2502ef9e1389cb89ea58199e41d446b4`, the merge restores
-all 21 decisions in P-6523: 10 accepts and 11 invalids previously declined at
+P-6814 confirmed parity for the previous pair only. Compared with the stale
+first parent `85115f7af1fb1b3ec63b632a62cdf49bf73ba325`, the merge restores
+all 12 decisions in P-6974: 11 accepts and one invalid previously declined at
 `structure shape`. These are inherited from the pinned base, not new gains.
 
-**AC-14 verification protocol.** Per P-6529, pin the published C-41 `head_sha`
-after T-377 and the integrated base above, not a floating main. On another
+**AC-14 verification protocol.** Per P-6980, pin the published C-41 `head_sha`
+after T-405 and the integrated base above, not a floating main. On another
 refresh, recompute the merge base and repeat.
 Record both full revisions, transitions, first blockers and execution errors
 for independent cb9adefe and full Mathlib runs on the item board. Require

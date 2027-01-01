@@ -244,7 +244,12 @@ fn projected_check(records: &str, family: &CheckedFamily<'_>) -> Result<(), Chec
     }
     let mut decoder = Decoder::new(prefix.as_bytes());
     let mut arena = Arena::default();
-    while decoder.next_record(&mut arena).unwrap().is_some() {}
+    let declarations = crate::Declarations::new();
+    while decoder
+        .next_record(&mut arena, &declarations)
+        .unwrap()
+        .is_some()
+    {}
     let group = group.unwrap();
     group.check_structure(&decoder, &arena).unwrap();
     let Object(owner) = &group.types[0];

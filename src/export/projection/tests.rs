@@ -33,7 +33,12 @@ fn decode(records: &[Value]) -> (Arena, Decoder<Cursor<Vec<u8>>>) {
     }
     let mut arena = Arena::default();
     let mut decoder = Decoder::new(Cursor::new(stream));
-    while decoder.next_record(&mut arena).unwrap().is_some() {}
+    let declarations = crate::Declarations::new();
+    while decoder
+        .next_record(&mut arena, &declarations)
+        .unwrap()
+        .is_some()
+    {}
     (arena, decoder)
 }
 

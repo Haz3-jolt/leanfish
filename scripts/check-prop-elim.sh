@@ -52,9 +52,9 @@ def replay(label, data, expected, blocker):
 
 
 formation = 'structure formation or field'
-mode = 'structure elimination mode'
-for name, blocker in [('SealedProof', formation), ('Secret', mode), ('fromProof', formation),
-                      ('fromSecret', mode), ('controls', 'inductive semantics')]:
+shape = 'structure shape'
+for name, blocker in [('SealedProof', formation), ('Secret', shape), ('fromProof', formation),
+                      ('fromSecret', shape), ('controls', 'inductive semantics')]:
     replay(name, (work / (name + '.ndjson')).read_bytes(), 0, blocker)
 
 expected = {
@@ -100,13 +100,13 @@ for index, domain in enumerate([12, 16, 24, 0], 28):
     forged.append({'ie': index, 'lam': dict(name=0, binderInfo='default', type=domain, body=index-1)})
 forged.append({'inductive': group})
 save('forged', forged)
-for name, status in [('smaller', 0), ('forged', 1)]:
-    replay('synthetic ' + name, (work / (name + '.ndjson')).read_bytes(), status, mode)
+for name, status, blocker in [('smaller', 0, shape), ('forged', 1, 'structure elimination mode')]:
+    replay('synthetic ' + name, (work / (name + '.ndjson')).read_bytes(), status, blocker)
 
 with tarfile.open(archive) as frozen:
     for case, blocker in [('good/tutorial/072_boolPropRec', None),
-                          ('good/tutorial/074_existsRec', 'structure shape'),
-                          ('good/tutorial/076_sortElimPropRec', 'structure shape'),
+                          ('good/tutorial/074_existsRec', shape),
+                          ('good/tutorial/076_sortElimPropRec', shape),
                           ('bad/bugs/large-elim-index-occurs', 'application in a type'),
                           ('bad/bugs/large-elim-param', 'not a closed empty type or enumeration')]:
         data = frozen.extractfile(case + '.ndjson').read()
