@@ -25,6 +25,30 @@ fn rollback(input: &str, changes: &[(&str, &str)]) {
     }
 }
 
+fn reject_forged_indices(input: &str, recursors: &[u32]) {
+    let (prefix, _) = input.rsplit_once(r#"{"inductive""#).unwrap();
+    let (result, prior) = check(prefix);
+    result.unwrap();
+    for name in recursors {
+        let source = format!(r#""name":{name},"numIndices":0"#);
+        let target = format!(r#""name":{name},"numIndices":1"#);
+        assert_eq!(input.matches(&source).count(), 1, "{source}");
+        let (result, retained) = check(&input.replace(&source, &target));
+        assert_eq!(result, Err(Invalid("nested inductive recursor")), "{name}");
+        assert_eq!(retained, prior, "published part of {target}");
+    }
+}
+
+#[test]
+fn recursor_indices_are_checked_before_arity_reduction() {
+    reject_forged_indices(TREE, &[25, 29]);
+    let shortened = TREE.replace(r#""type":153"#, r#""type":152"#);
+    assert_eq!(
+        check(&shortened).0,
+        Err(Unsupported("inductive arity requires reduction"))
+    );
+}
+
 #[test]
 fn auxiliary_name_collision_preserves_prior_signatures() {
     let (prefix, group) = TREE.rsplit_once(r#"{"inductive""#).unwrap();
@@ -67,7 +91,6 @@ fn nested_registration_is_atomic() {
                 r#""app":{"arg":62,"fn":59},"ie":63"#,
                 r#""forallE":{"type":62,"body":62,"name":0,"binderInfo":"default"},"ie":63"#,
             ),
-            (r#""name":29,"numIndices":0"#, r#""name":29,"numIndices":1"#),
             (
                 r#""numMotives":2,"numParams":2,"rules":[{"ctor":4"#,
                 r#""numMotives":1,"numParams":2,"rules":[{"ctor":4"#,
@@ -104,6 +127,7 @@ fn syntax_registration_is_atomic() {
     for name in [1658, 1669, 1670] {
         assert!(declarations.contains_key(&NameId(name)));
     }
+    reject_forged_indices(&input, &[1658, 1669, 1670]);
     rollback(
         &input,
         &[
@@ -111,10 +135,6 @@ fn syntax_registration_is_atomic() {
             (r#""rhs":7755"#, r#""rhs":7869"#),
             (r#""rhs":7804"#, r#""rhs":7834"#),
             (r#""arg":2,"fn":7856"#, r#""arg":4,"fn":7856"#),
-            (
-                r#""name":1658,"numIndices":0"#,
-                r#""name":1658,"numIndices":1"#,
-            ),
         ],
     );
 }

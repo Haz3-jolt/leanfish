@@ -55,6 +55,20 @@ diff --git a/src/term.rs b/src/term.rs
 -        }
          if !recs.is_empty() {
              return Err(Malformed("unlisted recursor"));
+@@ -254,5 +251,12 @@
+             )?;
+         }
++        if nested {
++            return Ok(());
++        }
++        self.check_recursor_arities(arena)
++    }
++
++    fn check_recursor_arities(&self, arena: &Arena) -> Result<(), CheckError> {
+         for Object(rec) in &self.recs {
+-            let major = u64::from(params)
++            let major = u64::from(rec.num_params)
+                 + u64::from(rec.num_indices)
 --- a/src/export/inductive/formation.rs
 +++ b/src/export/inductive/formation.rs
 @@ -15,4 +15,6 @@
@@ -96,7 +110,7 @@ diff --git a/src/term.rs b/src/term.rs
 +                    if self.overlay.contains_key(name) || self.group.restored.iter().any(|(key, _)| key == name))
                  {
                      return Err(Unsupported("nested recursive occurrence"));
-@@ -311,6 +325,22 @@
+@@ -311,6 +325,23 @@
          self,
          decoder: &Decoder<impl BufRead>,
 +        arena: &mut Arena,
@@ -105,6 +119,7 @@ diff --git a/src/term.rs b/src/term.rs
 +        if self.types.iter().any(|Object(ty)| ty.num_nested != 0) {
 +            return arena.scratch(|arena| {
 +                let plan = nested::prepare(&self, decoder, arena, declarations)?;
++                self.check_recursor_arities(arena)?;
 +                self.check_group(decoder, arena, declarations, Some(plan))
 +            });
 +        }
@@ -337,7 +352,8 @@ diff --git a/src/term.rs b/src/term.rs
  conversion, projection execution and full Mathlib checking remain unsupported.
 --- a/.github/workflows/ci.yml
 +++ b/.github/workflows/ci.yml
-@@ -31,2 +31,3 @@
-           export PATH="$(lean --print-prefix)/bin:$PATH"
-+          bash scripts/check-nested-production.sh
+@@ -48,3 +48,4 @@
            bash scripts/check-enumerations.sh
++          bash scripts/check-nested-production.sh
+       - run: bash scripts/check-release.sh target/release/leanfish
+       - run: bash scripts/test-release-paths.sh

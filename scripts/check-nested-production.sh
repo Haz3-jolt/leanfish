@@ -13,16 +13,29 @@ accept() {
     "$checker" <"$1"
 }
 
-reject_call() {
+check_failure() {
+    local status=0
+    "$checker" <"$work/forged.ndjson" 2>"$work/checker.log" || status=$?
+    test "$status" = "$1"
+    grep -Fx "$2" "$work/checker.log"
+}
+
+reject() {
     local status=0
     sed "$2" "$1" >"$work/forged.ndjson"
     leanchecker --from-export "$work/forged.ndjson" >"$work/lean.log" 2>&1 || status=$?
     test "$status" = 1
     grep -F "Invalid recursor $3" "$work/lean.log"
-    status=0
-    "$checker" <"$work/forged.ndjson" 2>"$work/checker.log" || status=$?
-    test "$status" = 1
-    grep -Fx 'invalid: inductive eliminator or rule' "$work/checker.log"
+    check_failure 1 "invalid: $4"
+}
+
+reject_indices() {
+    local input=$1 family=$2 name
+    shift 2
+    for name in "$@"; do
+        reject "$input" "s/\"name\":$name,\"numIndices\":0/\"name\":$name,\"numIndices\":1/" \
+            "$family.rec" 'nested inductive recursor'
+    done
 }
 
 for module in Nested NestedAux NestedProduction; do
@@ -34,13 +47,17 @@ for pair in Nested:Tree Nested:Grove NestedAux:Rose NestedProduction:Diagram Nes
     accept "$work/$name.ndjson"
 done
 cmp tests/fixtures/nested.ndjson "$work/Tree.ndjson"
-reject_call "$work/Tree.ndjson" 's/"arg":6,"fn":168/"arg":3,"fn":168/' Tree.rec_1
+reject_indices "$work/Tree.ndjson" Tree 25 29
+sed 's/"type":153/"type":152/' "$work/Tree.ndjson" >"$work/forged.ndjson"
+check_failure 2 'unsupported: inductive arity requires reduction'
+reject "$work/Tree.ndjson" 's/"arg":6,"fn":168/"arg":3,"fn":168/' Tree.rec_1 'inductive eliminator or rule'
 cargo test --locked --lib export::inductive::formation::nested::tests
 
 if [[ $# == 1 ]]; then
     export MATHLIB_PREFIX=$1
     test "$(wc -l <"$1")" = 9824
     accept "$1"
-    reject_call "$1" 's/"arg":2,"fn":7856/"arg":4,"fn":7856/' Lean.Syntax.rec_1
+    reject_indices "$1" Lean.Syntax 1658 1669 1670
+    reject "$1" 's/"arg":2,"fn":7856/"arg":4,"fn":7856/' Lean.Syntax.rec_1 'inductive eliminator or rule'
     cargo test --locked --lib syntax_registration_is_atomic -- --ignored
 fi

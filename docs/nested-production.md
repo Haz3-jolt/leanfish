@@ -8,10 +8,18 @@ a runtime patch loader. Apply it in the integrated tree, not on the old
 base. Keep #53 → #54 → #55 order; merge neither a duplicate validator nor
 a second copy of the probes. Recheck conflicts and gates on the actual pair.
 
-The coherent test stack used #53 `284ae183`, #39 `59979581` (including the
-visibility change in `examples/recursive/main.rs`) and #34 `ddfeda5f`,
-retaining both sets of probe tests and proof registrations. From a stack
-containing those prerequisites and these new files:
+The complete patch applies to both tested prerequisite stacks:
+
+| Stack | #53 | #39 | #34 | Workspace tests passed |
+| --- | --- | --- | --- | ---: |
+| Original | `284ae183` | `59979581` | `ddfeda5f` | 187 |
+| Pinned Init-only workflow | `e148c69a` | `264023d2` | `27b7b63d` | 188 |
+
+Both passed formatting and strict Clippy. Include the #39 visibility change
+in `examples/recursive/main.rs`, both sets of probes and all proof registrations.
+The new differential runs after enumerations with the full pinned prefix;
+the indexed gate still starts in its isolated prefix. From a stack containing
+the prerequisites and these new files:
 
 ```bash
 git apply --check scripts/nested-production.patch
@@ -35,6 +43,8 @@ the following reproduces the source-only build in an ignored directory:
 ```bash
 set -euo pipefail
 inputs=$PWD/target/operator-inputs
+git rev-parse HEAD
+sha256sum scripts/nested-production.patch
 trial=$(mktemp -d target/nested-trial.XXXXXXXX)
 cp -R "$inputs"/trial-326/{Cargo.toml,Cargo.lock,src} "$trial/"
 cp -R "$inputs"/prerequisites/examples "$trial/"
@@ -42,6 +52,7 @@ cp -R src/export/inductive/formation "$trial/src/export/inductive/"
 git apply --directory="$trial" --include='*/src/*' scripts/nested-production.patch
 export CARGO_TARGET_DIR=$PWD/$trial/target
 cargo build --locked --release --manifest-path "$trial/Cargo.toml"
+sha256sum "$CARGO_TARGET_DIR/release/leanfish"
 cp -R "$inputs"/trial-326/tests "$trial/"
 cp -R "$inputs"/prerequisites/tests "$trial/"
 cp tests/fixtures/NestedProduction.lean "$trial/tests/fixtures/"
@@ -72,8 +83,12 @@ index substitutions are not admitted. Limits include eight containers,
 eight constructors and fields per container, 64 origin constructors,
 and the existing specialization, traversal and product budgets.
 
-Reserve private identities and specialize the whole closure before
-checking any recursor. Restore each residual constructor telescope and
+After discovering this unindexed closure, check recursor counts against it
+before checking telescope length. An extra index contradicts the derived
+family even when the telescope ends in an application. With consistent
+counts, a short telescope that may require reduction still declines.
+Reserve private identities and specialize the whole closure before checking
+recursor types and rules. Restore each residual constructor telescope and
 require a forward round trip. Recheck these constructors with the same
 formation, positivity and universe checks as the origin. The schema strips
 only checked field variables from constructed majors, then compares the
@@ -96,8 +111,10 @@ declarations, not general nested computation or all of Lean's kernel.
   complete rules and rollback including a collision at the last auxiliary.
   Test: `cargo test --locked --lib export::inductive::formation::nested::tests`
 - AC-2: Compare Tree, Grove, Rose, Diagram and Canopy with Lean 4.38.0-rc1
-  `4b0b4e96`; both checkers reject altered calls. The external prefix also
-  checks Syntax and failed-group rollback without committing the input.
+  `4b0b4e96`; both checkers reject altered calls. For each Tree and Syntax
+  recursor, require `Invalid`, release exit 1 and unchanged declarations on
+  forged `numIndices`. The shortened Tree telescope must instead exit 2.
+  Syntax uses the external prefix without committing the input.
   Test: `bash scripts/check-nested-production.sh "$MATHLIB_PREFIX"`
 - AC-3: Replay both release binaries, failing on lost decisions, wrong
   verdicts or errors. Require the paired VM coverage, full Mathlib and
@@ -110,7 +127,22 @@ with two temporary nodes on either return path. They complement the existing
 classifier, private identity, lifting, inverse and schema harnesses, not an
 unbounded proof of traversal, publication, typing or soundness.
 
-## Measured results
+## Replay status
+
+**R-1155: operator replay required.** The revised wiring patch SHA-256 is
+`4294c1158365ee192e6862a414439a2a2dc42f236846f79a7ebfc1a9e973476b`.
+For the current #53/#39/#34 stack, a clean source-only build and the full
+checkout produced byte-identical locked release binaries (`cmp`). This
+stack lacks the later projection prerequisites; it is **not** trial-326.
+The author VM lacks that baseline and the private prefix, and denies
+`perf stat -e instructions:u` (P-7761, P-7763).
+
+On the operator VM, record the published commit and release digest from
+the recipe above. Compare that same release against `319c88f9` for the 493
+inputs, full Mathlib, and paired retired instructions and peak RSS on both
+workloads. Do not transfer measurements across builds based on verdicts.
+
+## Earlier VM results
 
 The trial release accepted through Mathlib record 9823 and declined record
 9824 at nested recursors. With the delta, `Lean.Syntax` checks with two
@@ -127,12 +159,13 @@ correct, 167 → 161 declines, no wrong verdicts, errors or losses. Gains:
 `nested-rec-hijack` and `103_NBEta`. On #53 alone the pair was 200 → 204,
 also without losses or wrong verdicts. Do not attribute the integration
 stack's other gains to this change. The lab checkout's intermediate tests
-have the same 16 failures and existing lint issues on both arms; the
-coherent #53 stack passes formatting, strict Clippy and 186 workspace tests.
+had the same 16 failures and existing lint issues on both arms of that trial.
 
-Operator P-7575, isolated VM trial `319c88f9` → `48907c81`, six controls,
-12 alternating observations per arm. These are integration measurements,
-not an exact final merge-head gate or a claim of a speedup.
+P-7666 replayed published `669451bf11a8` on `319c88f9` as `ce6c864f` and
+confirmed all 493 decisions and the same Mathlib stop. It did not establish
+binary identity with `48907c81` or supply paired performance for `ce6c864f`.
+The table is **only** P-7575's isolated VM trial `319c88f9` → `48907c81`,
+six controls, 12 alternating observations per arm, not a gate for R-1155.
 
 | Workload | Retired instructions | Peak KiB | Milliseconds |
 | --- | ---: | ---: | ---: |
