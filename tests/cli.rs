@@ -18,6 +18,8 @@ mod naturals;
 mod products;
 #[path = "cli/projections.rs"]
 mod projections;
+#[path = "cli/prop_elim.rs"]
+mod prop_elim;
 #[path = "cli/quotient.rs"]
 mod quotient;
 #[path = "cli/recursive.rs"]
