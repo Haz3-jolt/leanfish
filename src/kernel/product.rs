@@ -17,6 +17,7 @@ pub(crate) const DEPTH: usize = 128;
 
 pub(crate) type Id = usize;
 pub(crate) type Checked<T> = Result<T, CheckError>;
+type Instance = Option<(NameId, usize)>;
 
 #[cfg_attr(kani, derive(kani::Arbitrary))]
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -42,10 +43,10 @@ impl Node {
 
     fn product_sort(
         self,
-        domain_level: usize,
-        imax: impl FnOnce(usize, usize) -> Checked<usize>,
+        domains: &[usize],
+        imax: impl FnOnce(&[usize], usize) -> Checked<usize>,
     ) -> Checked<Node> {
-        Ok(Self::Sort(imax(domain_level, self.universe()?)?))
+        Ok(Self::Sort(imax(domains, self.universe()?)?))
     }
 
     fn bind_domain(self, domain: Id, context: &mut Vec<Id>) -> Checked<usize> {
@@ -130,6 +131,7 @@ pub(crate) struct Checker<'a> {
     pub(crate) scope: Scope<'a>,
     levels: Vec<Vec<usize>>,
     instances: HashMap<Vec<usize>, usize>,
+    lowered: HashMap<(u32, Instance), Id>,
     projections: Vec<ExprId>,
     nodes: Vec<Node>,
     ids: HashMap<Node, Id>,
@@ -150,6 +152,7 @@ impl<'a> Checker<'a> {
             scope: Scope::new(&arena.levels, params)?,
             levels: Vec::new(),
             instances: HashMap::new(),
+            lowered: HashMap::new(),
             projections: Vec::new(),
             nodes: Vec::new(),
             ids: HashMap::new(),
@@ -173,8 +176,13 @@ impl<'a> Checker<'a> {
         })
     }
 
+    fn charge(&mut self, work: usize) -> Checked<()> {
+        self.remaining = self.remaining.checked_sub(work).ok_or(LIMIT)?;
+        Ok(())
+    }
+
     fn step(&mut self, fuel: usize) -> Checked<usize> {
-        self.remaining = self.remaining.checked_sub(1).ok_or(LIMIT)?;
+        self.charge(1)?;
         fuel.checked_sub(1).ok_or(LIMIT)
     }
 
@@ -202,7 +210,15 @@ impl<'a> Checker<'a> {
     }
 
     pub(crate) fn lower(&mut self, expr: ExprId, fuel: usize) -> Checked<Id> {
+        self.lower_in(expr, fuel, None)
+    }
+
+    fn lower_in(&mut self, expr: ExprId, fuel: usize, instance: Instance) -> Checked<Id> {
         let fuel = self.step(fuel)?;
+        let key = (expr.index(), instance);
+        if let Some(&id) = self.lowered.get(&key) {
+            return Ok(id);
+        }
         let node = match *self.arena.get(expr) {
             Expr::Sort(level) => Node::Sort(self.scope.sort(level)?),
             Expr::BVar(index) => Node::Var(index),
@@ -210,7 +226,7 @@ impl<'a> Checker<'a> {
                 if self.lookup(name)?.params.len() != levels.len() {
                     return Err(Invalid("universe arity mismatch"));
                 }
-                self.remaining = self.remaining.checked_sub(levels.len()).ok_or(LIMIT)?;
+                self.charge(levels.len())?;
                 let sorts = levels
                     .iter()
                     .map(|&level| self.scope.sort(level))
@@ -221,19 +237,35 @@ impl<'a> Checker<'a> {
                 });
                 Node::Const(name, *instance)
             }
-            Expr::Pi { domain, body } => {
-                Node::Pi(self.lower(domain, fuel)?, self.lower(body, fuel)?)
+            Expr::Pi { domain, mut body } => {
+                let domain = self.lower_in(domain, fuel, instance)?;
+                let mut tail = Vec::new();
+                while let Expr::Pi { domain, body: rest } = *self.arena.get(body)
+                    && !self.lowered.contains_key(&(body.index(), instance))
+                {
+                    self.charge(1)?;
+                    tail.push((body.index(), self.lower_in(domain, fuel, instance)?));
+                    body = rest;
+                }
+                let mut result = self.lower_in(body, fuel, instance)?;
+                for (index, domain) in tail.into_iter().rev() {
+                    result = self.intern(Node::Pi(domain, result));
+                    self.lowered.insert((index, instance), result);
+                }
+                Node::Pi(domain, result)
             }
-            Expr::Lam { domain, body } => {
-                Node::Lam(self.lower(domain, fuel)?, self.lower(body, fuel)?)
-            }
-            Expr::App { function, argument } => {
-                Node::App(self.lower(function, fuel)?, self.lower(argument, fuel)?)
-            }
+            Expr::Lam { domain, body } => Node::Lam(
+                self.lower_in(domain, fuel, instance)?,
+                self.lower_in(body, fuel, instance)?,
+            ),
+            Expr::App { function, argument } => Node::App(
+                self.lower_in(function, fuel, instance)?,
+                self.lower_in(argument, fuel, instance)?,
+            ),
             Expr::Let { ty, value, body } => Node::Let(
-                self.lower(ty, fuel)?,
-                self.lower(value, fuel)?,
-                self.lower(body, fuel)?,
+                self.lower_in(ty, fuel, instance)?,
+                self.lower_in(value, fuel, instance)?,
+                self.lower_in(body, fuel, instance)?,
             ),
             Expr::Proj {
                 owner,
@@ -241,15 +273,19 @@ impl<'a> Checker<'a> {
                 receiver,
             } => {
                 self.projections.push(expr);
-                Node::Proj(owner, index, self.lower(receiver, fuel)?)
+                Node::Proj(owner, index, self.lower_in(receiver, fuel, instance)?)
             }
         };
-        Ok(self.intern(node))
+        let id = self.intern(node);
+        self.lowered.insert(key, id);
+        Ok(id)
     }
 
-    fn instance(&mut self, expr: ExprId, params: &[NameId], levels: usize) -> Checked<Id> {
-        let caller = self.scope.enter_sorts(params, &self.levels[levels])?;
-        let result = self.lower(expr, DEPTH);
+    fn instance(&mut self, expr: ExprId, signature: &Signature, levels: usize) -> Checked<Id> {
+        let caller = self
+            .scope
+            .enter_sorts(&signature.params, &self.levels[levels])?;
+        let result = self.lower_in(expr, DEPTH, Some((signature.name, levels)));
         self.scope.restore(caller);
         result
     }
@@ -259,7 +295,7 @@ impl<'a> Checker<'a> {
             let signature = self.lookup(name)?;
             if let Some(body) = signature.body {
                 let fuel = self.step(fuel)?;
-                let reduced = self.instance(body, &signature.params, levels)?;
+                let reduced = self.instance(body, signature, levels)?;
                 return self.whnf(reduced, fuel);
             }
         }
@@ -324,15 +360,13 @@ impl<'a> Checker<'a> {
             }
             Node::Const(name, levels) => {
                 let signature = self.lookup(name)?;
-                self.instance(signature.ty, &signature.params, levels)
+                self.instance(signature.ty, signature, levels)
             }
             Node::Pi(domain, body) => {
-                let level = self.bind(domain, fuel)?;
-                let result = self.type_head(body, fuel);
-                self.context.pop();
-                let sort = result?
-                    .product_sort(level, |left, right| self.scope.product_sort(&[left], right))?;
-                Ok(self.intern(sort))
+                let start = self.context.len();
+                let result = self.infer_product(domain, body, fuel);
+                self.context.truncate(start);
+                result
             }
             Node::Lam(domain, body) => {
                 self.bind(domain, fuel)?;
@@ -358,6 +392,21 @@ impl<'a> Checker<'a> {
         }
     }
 
+    fn infer_product(&mut self, domain: Id, mut body: Id, fuel: usize) -> Checked<Id> {
+        let mut levels = vec![self.bind(domain, fuel)?];
+        while let Node::Pi(domain, rest) = self.nodes[body] {
+            self.charge(1)?;
+            levels.push(self.bind(domain, fuel)?);
+            body = rest;
+        }
+        let sort = self
+            .type_head(body, fuel)?
+            .product_sort(&levels, |domains, result| {
+                self.scope.product_sort(domains, result)
+            })?;
+        Ok(self.intern(sort))
+    }
+
     fn bind(&mut self, domain: Id, fuel: usize) -> Checked<usize> {
         self.type_head(domain, fuel)?
             .bind_domain(domain, &mut self.context)
@@ -368,6 +417,11 @@ impl<'a> Checker<'a> {
         self.convert(actual, expected, fuel)
     }
 
+    fn begin(&mut self) {
+        self.lowered.clear();
+        self.projections.clear();
+    }
+
     fn complete(&mut self) {
         for id in self.projections.drain(..) {
             self.arena.checked_projection(id);
@@ -375,7 +429,7 @@ impl<'a> Checker<'a> {
     }
 
     pub(crate) fn push_type(&mut self, domain: ExprId) -> Checked<usize> {
-        self.projections.clear();
+        self.begin();
         let domain = self.lower(domain, DEPTH)?;
         let level = self.bind(domain, DEPTH)?;
         self.complete();
@@ -389,7 +443,7 @@ impl<'a> Checker<'a> {
     }
 
     pub(crate) fn check(&mut self, value: ExprId, ty: ExprId, theorem: bool) -> Checked<()> {
-        self.projections.clear();
+        self.begin();
         let expected = self.lower(ty, DEPTH)?;
         let level = self.type_head(expected, DEPTH)?.universe()?;
         if theorem && level != 0 {

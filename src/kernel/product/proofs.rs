@@ -25,8 +25,10 @@ fn formation() {
         }
     }
     let result = bound.and_then(|level| {
-        body.product_sort(level, |left, right| {
-            Ok(if right == 0 { 0 } else { left.max(right) })
+        body.product_sort(&[level], |domains, right| {
+            assert_eq!(domains.len(), 1);
+            assert_eq!(domains[0], level);
+            Ok(if right == 0 { 0 } else { domains[0].max(right) })
         })
     });
     if let (Node::Sort(left), Node::Sort(right)) = (domain, body) {

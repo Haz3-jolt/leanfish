@@ -3,6 +3,39 @@ use crate::level::LevelId;
 use crate::term::NameId;
 
 #[test]
+fn wide_product_rechecks_open_domains_and_restores_the_prefix() {
+    let mut arena = Arena::default();
+    let prop = arena.push(0, Expr::Sort(LevelId::ZERO)).unwrap();
+    let recent = arena.push(1, Expr::BVar(0)).unwrap();
+    let previous = arena.push(2, Expr::BVar(1)).unwrap();
+    let mut next = 3;
+    let mut product = |domain, body| {
+        let id = arena.push(next, Expr::Pi { domain, body }).unwrap();
+        next += 1;
+        id
+    };
+    let [valid, invalid] = [previous, recent].map(|last| {
+        let tail = product(last, prop);
+        let mut body = product(recent, tail);
+        for _ in 0..DEPTH {
+            body = product(prop, body);
+        }
+        body
+    });
+    let declarations = Declarations::new();
+    let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
+    checker.push_type(prop).unwrap();
+    let prefix = checker.context.clone();
+    assert_eq!(
+        checker.ensure_sort(invalid),
+        Err(Invalid("expected a type"))
+    );
+    assert_eq!(checker.context, prefix);
+    checker.ensure_sort(valid).unwrap();
+    assert_eq!(checker.context, prefix);
+}
+
+#[test]
 fn lowering_does_not_authorize_a_projection() {
     let mut arena = Arena::default();
     let prop = arena.push(0, Expr::Sort(LevelId::ZERO)).unwrap();

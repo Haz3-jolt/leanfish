@@ -2,21 +2,26 @@ use super::{app, append, binder, definitions::definition, json, primitives, theo
 
 #[test]
 fn shared_product_signature_is_formed_once() {
-    let mut terms = vec![binder(7, "forallE", 0, 0)];
-    for index in 8..=19 {
-        terms.push(binder(index, "forallE", index - 1, index - 1));
-    }
-    for (extra, expected) in [(17, ""), (19, "unsupported")] {
+    for (last, extra, expected) in [(19, 17, ""), (19, 19, ""), (20, 20, "unsupported")] {
+        let mut terms = vec![binder(7, "forallE", 0, 0)];
+        for index in 8..=last {
+            terms.push(binder(index, "forallE", index - 1, index - 1));
+        }
+        let domain = last + 1;
         let prefix = append(
             &append(primitives(), &terms),
             &[
-                binder(20, "forallE", 19, extra),
-                binder(21, "forallE", 20, 4),
-                binder(22, "lam", 20, 6),
+                binder(domain, "forallE", last, extra),
+                binder(domain + 1, "forallE", domain, 4),
+                binder(domain + 2, "lam", domain, 6),
             ],
         );
-        for declaration in [definition(1, 21, 22), theorem(1, 21, 22)] {
-            verdict(&append(&prefix, &[declaration]), expected);
+        for declare in [definition, theorem] {
+            let declaration = declare(1, domain + 1, domain + 2);
+            let message = verdict(&append(&prefix, &[declaration]), expected);
+            if expected == "unsupported" {
+                assert!(message.contains("scoped product limit"));
+            }
         }
     }
 }
@@ -37,6 +42,26 @@ fn polymorphic_identity() -> String {
             json!({"ie":10,"sort":2}),
         ],
     )
+}
+
+#[test]
+fn shared_signature_uses_each_universe_instance() {
+    for (level, expected) in [(2, ""), (3, "invalid")] {
+        let stream = append(
+            &polymorphic_identity(),
+            &[
+                json!({"ie":11,"const":{"name":1,"us":[3]}}),
+                app(12, 11, 10),
+                app(13, 12, 0),
+                json!({"ie":14,"const":{"name":1,"us":[level]}}),
+                app(15, 14, 0),
+                app(16, 15, 4),
+                binder(17, "forallE", 13, 16),
+                definition(3, 0, 17),
+            ],
+        );
+        verdict(&stream, expected);
+    }
 }
 
 #[test]

@@ -44,7 +44,7 @@ impl Checker<'_> {
             index,
         )?;
         let signature = self.lookup(constructor.name)?;
-        let mut telescope = self.instance(signature.ty, &signature.params, levels)?;
+        let mut telescope = self.instance(signature.ty, signature, levels)?;
         for argument in arguments.into_iter().rev() {
             let Node::Pi(_, body) = self.nodes[telescope] else {
                 return Err(MISSING);

@@ -19,12 +19,19 @@ name and check arity and caller scope. Intern the entire vector of normalized
 level IDs, not raw wire IDs. Infer by lowering the verified signature under
 that simultaneous substitution. `Scope::restore` reinstates the caller's
 bindings and level memo; all instances share the normal form interner.
+Within a check, reuse lowered syntax by arena index and substitution: the
+caller or a signature name (fixing the parameter order) paired with its
+interned level vector. Clear that cache with pending projections before the
+next check. A cache hit still costs a step and never skips inference.
 
 * Infer `Sort u : Sort (succ u)`. Look up `#i` in the prefix before its
   binder, lifting the stored type by `i + 1` when using it here.
 * For `∀ x : A, B`, require `A : Sort u` before extending by **A**, not
-  by `Sort u`. Require `B : Sort v` in that extended context. Pop the
-  binder and use `Scope::product_sort(&[u], v)` for `Sort (imax u v)`.
+  by `Sort u`. Require `B : Sort v` in that extended context. Lower and
+  form consecutive products iteratively, charging each binder but reserving
+  recursive depth for domains and the final body. `Scope::product_sort`
+  folds `imax` from the last domain back to the first. Restore the original
+  context length on both success and failure.
   For a lambda with the same domain, infer the body type in that context
   and build the corresponding product. No proposition shortcut skips a
   domain, even when `v = 0`.
@@ -90,9 +97,14 @@ Test: `cargo test --locked --workspace && bash scripts/check-release.sh target/r
 
 LEAN-60 AC-2: `paired_binders_match_separate_walks` compares the compact
 decisions with shared checking on 4,096 generated type/value pairs in each
-declaration mode. `shared_product_signature_is_formed_once` checks the same
-shared product DAG in both modes, including a larger case that must still
-hit the work limit. `dependent_projection_under_binders` uses an earlier definition,
+declaration mode. `shared_product_signature_is_formed_once` accepts both
+shared product DAGs in both modes; doubling the larger domain again exceeds
+the work limit. `shared_signature_uses_each_universe_instance` distinguishes
+two instantiations of the same signature. `wide_enumeration_telescopes`
+accepts 124, 125 and 128 constructors and rejects a forged last branch at
+each width. `wide_product_rechecks_open_domains_and_restores_the_prefix`
+checks a late ill-typed binder and context cleanup.
+`dependent_projection_under_binders` uses an earlier definition,
 a projected proposition and a let in both declaration kinds. The pinned
 release differential includes `recover`, `transportProof`, `recoverAlias`
 and five mutations. It also compares `recoverAbbrev` through its accessor
@@ -105,6 +117,14 @@ pair and forged companions (including changing just the return field type). Set
 Test: `bash scripts/check-inference.sh` and, on the integrated release, `bash scripts/check-inference.sh --combined`
 
 ### LEAN-60 AC-3: local review replay
+
+R-1159, before publication: both new CLI regressions pass with `eef75463ee49`
+and the corrected release, but `ae7a8704` declines the 125-constructor and
+larger shared-signature positives. The corrected release matches `ae7a8704`
+on all 493 `cb9adefe` cases, retaining the 14 gains listed below. In 12 paired
+rounds against `eef75463ee49`, all five local controls matched; maximum RSS
+in KiB was 8,452 → 8,472 (`projections`) and 8,648 → 8,664 (`shared`). Retired
+instruction counters were unavailable. This is not a published-head replay.
 
 Locked release, `eef75463ee49` versus the R-1104 checkout, before publication:
 `cb9adefe` valid accepts 64 → 78 of 258, invalid rejections 69 → 69 of 235
