@@ -194,7 +194,7 @@ fn alternating_enumeration_binders() {
     let switch = include_str!("../fixtures/enumeration.ndjson");
     let suffix = include_str!("../fixtures/enumeration-application.ndjson");
     let (body, declaration) = suffix.trim_end().rsplit_once('\n').unwrap();
-    for count in [60, 65, 256] {
+    for count in [60, 65, 128, 256] {
         let mut declaration: Value = serde_json::from_str(declaration).unwrap();
         let mut records = Vec::new();
         let mut value = 5;
@@ -218,6 +218,20 @@ fn alternating_enumeration_binders() {
         compare(&invalid, "invalid", 1);
         let wrong = input.replace(r#""fn":32,"arg":5"#, r#""fn":32,"arg":6"#);
         compare(&wrong, "invalid", 1);
+        let prefix = format!("{switch}{body}\n");
+        records[1]["lam"]["type"] = json!(3);
+        assert!(verdict(&append(&prefix, &records), "invalid").contains("expected a type"));
+        records[1]["lam"]["type"] = json!(40);
+        records[1]["lam"]["body"] = json!(23);
+        for levels in [json!([]), json!([1, 1])] {
+            let prefix = prefix.replace(
+                r#""name":4,"us":[1]"#,
+                &format!(r#""name":4,"us":{levels}"#),
+            );
+            assert!(
+                verdict(&append(&prefix, &records), "invalid").contains("universe arity mismatch")
+            );
+        }
     }
 }
 

@@ -36,7 +36,7 @@ pub(super) fn signature(
         declared.push(binder);
         ty = body;
     }
-    let result = check_domain(arena, &mut declared, ty, scope)?;
+    let result = check_domain(arena, &mut declared, ty, scope, simple.declarations)?;
     declared.push(result);
     Ok(declared)
 }
@@ -73,6 +73,7 @@ pub(super) fn product_sort(
     mut ty: ExprId,
     context: &mut LocalContext,
     scope: &mut Scope,
+    declarations: &super::Declarations,
 ) -> Result<usize, CheckError> {
     let prefix = context.len();
     let mut domains = Vec::new();
@@ -81,7 +82,7 @@ pub(super) fn product_sort(
             Expr::Pi { domain, body } => (domain, Some(body)),
             _ => (ty, None),
         };
-        let component = arena.get(component);
+        let component = super::type_head(arena, component, scope, declarations)?;
         let entry = check_simple_domain(context, component, |id| scope.sort(id))?;
         let universe = match *component {
             Expr::Sort(level) => scope.sort_type(level)?,

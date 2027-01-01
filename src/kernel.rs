@@ -135,7 +135,7 @@ impl<'a> Simple<'a> {
         if !self.allows_scoped_products && matches!(arena.get(domain), Expr::Pi { .. }) {
             return Err(product::DOMAIN);
         }
-        check_domain(arena, context, domain, scope)
+        check_domain(arena, context, domain, scope, self.declarations)
     }
 }
 
@@ -273,13 +273,46 @@ fn check_simple_domain(
     }
 }
 
+// A rigid non-sort cannot become a sort through conversion. A definition,
+// projection or recursor may still reduce, so leave those to shared inference.
+fn type_head<'a>(
+    arena: &'a Arena,
+    ty: ExprId,
+    scope: &mut Scope,
+    declarations: &Declarations,
+) -> Result<&'a Expr, CheckError> {
+    let expr = arena.get(ty);
+    let Expr::Const { name, levels } = expr else {
+        return Ok(expr);
+    };
+    let decl = declarations.get(name).ok_or(Invalid("unknown constant"))?;
+    scope.with_arguments(&decl.params, levels, |_| {
+        let mut head = arena.get(decl.ty);
+        while let Expr::App { function, .. } = head {
+            head = arena.get(*function);
+        }
+        match head {
+            Expr::Pi { .. } => Err(Invalid("expected a type")),
+            Expr::Const { name, .. }
+                if declarations
+                    .get(name)
+                    .is_some_and(|d| d.body.is_none() && d.recursor.is_none()) =>
+            {
+                Err(Invalid("expected a type"))
+            }
+            _ => Ok(expr),
+        }
+    })
+}
+
 fn check_domain(
     arena: &Arena,
     context: &mut LocalContext,
     expr: ExprId,
     scope: &mut Scope,
+    declarations: &Declarations,
 ) -> Result<BinderType, CheckError> {
-    let expr = arena.get(expr);
+    let expr = type_head(arena, expr, scope, declarations)?;
     let Expr::Pi { domain, body } = *expr else {
         return check_simple_domain(context, expr, |id| scope.sort(id));
     };
@@ -377,7 +410,7 @@ fn check_prop(
 ) -> Result<Vec<BinderType>, CheckError> {
     let prefix = context.len();
     loop {
-        match *arena.get(ty) {
+        match *type_head(arena, ty, scope, simple.declarations)? {
             Expr::Pi { domain, body } => {
                 let binder = simple.binder(arena, context, domain, scope)?;
                 context.push(binder);
@@ -533,9 +566,6 @@ fn compact_recursor<'a, const DEFINITION: bool>(
     levels: &[LevelId],
     frames: &[Frame],
 ) -> Result<(BinderType, Option<BinderType>), CheckError> {
-    if levels.len() != decl.params.len() {
-        return Err(Invalid("universe arity mismatch"));
-    }
     match (&decl.recursor, frames) {
         (Some(Recursor::Enumeration(rec)), _) => {
             let id = enumeration::reduce(arena, context, scope, rec, levels, frames)?;
@@ -621,6 +651,9 @@ fn infer<'a, const DEFINITION: bool>(
                     .declarations
                     .get(&name)
                     .ok_or(Invalid("unknown constant"))?;
+                if levels.len() != decl.params.len() {
+                    return Err(Invalid("universe arity mismatch"));
+                }
                 match (&decl.recursor, &decl.inductive) {
                     (Some(_), Some(info)) if simple.allows_scoped_products => {
                         let (start, application) =
@@ -684,14 +717,20 @@ fn infer<'a, const DEFINITION: bool>(
                 }
             }
             Expr::Pi { .. } if DEFINITION => {
-                let sort = definition::product_sort(arena, value, &mut context, scope)?;
+                let sort = definition::product_sort(
+                    arena,
+                    value,
+                    &mut context,
+                    scope,
+                    simple.declarations,
+                )?;
                 vec![BinderType::Sort(sort)]
             }
             Expr::Pi { .. } => {
                 if !simple.allows_scoped_products {
                     return Err(Unsupported("product as a term"));
                 }
-                let arrow = check_domain(arena, &mut context, value, scope);
+                let arrow = check_domain(arena, &mut context, value, scope, simple.declarations);
                 replacement = Some(match arrow {
                     Err(product::DOMAIN) => return Err(Unsupported("product as a term")),
                     result => result?,
