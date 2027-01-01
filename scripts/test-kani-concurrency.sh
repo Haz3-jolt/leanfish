@@ -2,7 +2,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-ln -s "$PWD/scripts" "$work/scripts"
+cp -R scripts "$work/"
 cd "$work"
 mkdir -p target/kani/bin
 ln -s "$BASH" target/kani/bin/kani
@@ -34,6 +34,10 @@ timeout() {
     mkdir target/proving
     sleep 0.01
     echo "$*" >> "target/harnesses-$$"
+    if [[ -f target/edited && $* == *'--harness application_and_substitution --exact'* ]]; then
+        cat target/edited > scripts/check-proof.sh
+        rm target/edited
+    fi
     rmdir target/proving
 }
 export -f cargo rustc rustup kani timeout
@@ -49,7 +53,7 @@ for pid in "${pids[@]}"; do
 done
 [[ $status == 0 && ! -e target/kani/kani-release.tar.gz ]]
 for pid in "${pids[@]:2}"; do
-    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 60 ]]
+    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 62 ]]
     for harness in kernel::recursor_key kernel::saturated_spine kernel::structure::structure_application lifted_field structure_rule \
                    kernel::product::conversion::proofs::{natural_successor,beta_zeta,projection_and_iota,structure_eta_guard,proof_irrelevance} \
                    kernel::product::proofs::{aligned_binders,variable_lift,variable_edits,spine_edits,let_and_projection_cutoffs,projection_selection} \
@@ -59,8 +63,24 @@ for pid in "${pids[@]:2}"; do
                    enumeration_telescope enumeration_elimination \
                    export::inductive::{motive_universes,schema::binder_relocation,formation::elimination_permissions} \
                    kernel::enumeration::{enumeration_application,enumeration_forwarding} \
+                   export::inductive::elim::proof::{prop_elimination_scope,prop_motive_matches_scope} \
                    export::structure::natural::natural_identity natural::{decimal_and_typing,decimal_overflow} \
                    indexed::schema::proof::indexed_{constructor,elimination,computation} export::recursive::direct_call_operand; do
         grep -Fq -- "--harness $harness --exact" "target/harnesses-$pid"
     done
 done
+
+original="target/harnesses-${pids[2]}"
+[[ -z $(sort "$original" | uniq -d) ]]
+sed 's/ application_and_substitution/& snapshot_probe/' scripts/check-proof.sh > target/edited
+bash scripts/check-proof.sh &
+active=$!
+wait "$active"
+diff -u "$original" "target/harnesses-$active"
+
+bash scripts/check-proof.sh &
+fresh=$!
+wait "$fresh"
+grep -Fq -- '--harness snapshot_probe --exact' "target/harnesses-$fresh"
+sed '/--harness application_and_substitution --exact/{p;s/application_and_substitution/snapshot_probe/;}' "$original" > target/expected
+diff -u target/expected "target/harnesses-$fresh"
