@@ -31,11 +31,11 @@ safe** `String` and `ByteArray` identities in the current declaration prefix,
 with the distinguished prelude definitions, not just well-formed references
 or declarations with those names. Before using the UTF-8 payload as a
 projection result, also check the projection's identity, type and semantics
-against that same prelude. Base `b24bf52a696d` checks prior references,
-one-field structures, closed singletons, enumerations, indexed equality and
-direct recursion but does not establish these identities. The CLI tests
-check that defining either name as `Prop : Type`, a fieldless singleton or
-a two-constructor enumeration succeeds and the literal still declines.
+against that same prelude. Base `8de7d1f07ad4` checks general structure
+declarations but does not establish these identities. The CLI tests check
+that defining either name as `Prop : Type`, a fieldless singleton, a
+two-constructor enumeration or a structure with a function field succeeds
+and the literal still declines.
 
 ## Evidence and limits
 
@@ -48,7 +48,8 @@ the exact selected identity, assuming distinct identities. This does not
 prove JSON or UTF-8 decoding, arbitrary-length sequences, witness provenance,
 conversion or kernel soundness.
 
-Run `bash scripts/check-strings.sh` with `lean` and `leanexport` from the
+Run `bash scripts/check-strings.sh` with `lean`, `leanexport` and
+`leanchecker-paranoid` from the
 [pinned toolchain](../tests/fixtures/README.md) on `PATH`. It checks the
 Lean scanner, builds the locked release and compares exports over stdin.
 `Strings.lean` proves three byte equalities by `rfl`. The six records in
@@ -62,18 +63,19 @@ aliases of `False` under the two literal type names allow literal proofs of
 `False`. `--export-unsafe` and explicit roots retain the aliases. This is
 why source acceptance is not authorization. `leanchecker-paranoid --from-export`
 accepts the valid stream but rejects the forged proof of `impossible` with
-unknown constant `String`. The checker declines the valid stream at `Array`
-(record 149) and the forged stream at the unsafe definition (record 19),
+unknown constant `String`. The checker passes `Array` (record 149) but
+declines the valid stream at the `LT.lt` projection (record 221) and
+the forged stream at the unsafe definition (record 19),
 after checking `False` at record 17. Both stop before the literal. The
 isolated tests exercise the gate directly.
 
 ## Frozen comparison
 
-Local locked release stdin replay against `b24bf52a696d` on the `cb9adefe`
-public archive: identical verdicts, 53/258 valid accepted, 68/235 invalid
-rejected (40 invalid, 28 malformed), 372 declines, no wrong answers, losses
-or errors. Relative to `a9775703f2c0`, singleton checking restores ten valid
-acceptances and eleven invalid rejections. **No fully checked string gain.**
+Local locked release stdin replay against `8de7d1f07ad4` on the `cb9adefe`
+public archive: identical verdicts, 64/258 valid accepted, 69/235 invalid
+rejected (41 invalid, 28 malformed), 360 declines, no wrong answers, losses
+or errors. Relative to `568600ef2841`, general structure checking restores
+eleven valid acceptances and one invalid rejection. **No fully checked string gain.**
 
 One decline diagnostic changes. In `bad-prelude/str-wrong-ctor-lit`, both
 the base and the merge check the fieldless `String` with constructor
@@ -82,9 +84,10 @@ the base and the merge check the fieldless `String` with constructor
 kernel accepts this export on replay. That does not establish the prelude
 identity needed to type literals or reduce them to bytes.
 
-The three renovation streams pass `Eq`
-at record 60 but decline at `Array` (structure formation or field) at record
-149 for 161 and 162, and 187 for 169. `bad-prelude/unsafe-string-false`
+The three renovation streams pass `Array` at record 149 for 161 and 162,
+and 187 for 169. All pass `LT` at 216 but decline at the first
+[projection](projections.md) in `LT.lt` at 221, before reaching a literal.
+`bad-prelude/unsafe-string-false`
 passes `False` at record 19 and stops at record 20 (definition safety).
 Pinned `leanchecker-paranoid --from-export`
 accepts 161 and rejects 162, 169 and the unsafe export.

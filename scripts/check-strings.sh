@@ -12,6 +12,11 @@ LEAN_PATH=target leanexport --export-unsafe ForgedStrings -- String impossible B
 test "$(grep -c '"safety":"unsafe"' target/forged-strings.ndjson)" = 2
 grep -q '"strVal":"x"' target/forged-strings.ndjson
 grep -q '"byteArrayVal":"ff"' target/forged-strings.ndjson
+leanchecker-paranoid --from-export target/strings.ndjson
+status=0
+leanchecker-paranoid --from-export target/forged-strings.ndjson > target/forged-strings.log 2>&1 || status=$?
+test "$status" = 1
+grep -F "(kernel) unknown constant 'String'" target/forged-strings.log
 if lean tests/fixtures/BadStrings.lean > target/bad-strings.log 2>&1; then exit 1; fi
 test "$(grep -c 'error: Type mismatch' target/bad-strings.log)" = 3
 
@@ -24,5 +29,8 @@ check_decline() {
     test "$status" = 2
     grep -Fx "unsupported: $2" target/string-decline.log
 }
-check_decline target/strings.ndjson 'structure formation or field'
+frontier=$(bash scripts/check-structures.sh --frontier target/strings.ndjson "$binary")
+grep -F 'accepted_inductive_prefix=149' <<< "$frontier"
+grep -F 'first_unsupported=221 variant=proj reason=expression' <<< "$frontier"
+check_decline target/strings.ndjson 'expression'
 check_decline target/forged-strings.ndjson 'definition safety'
