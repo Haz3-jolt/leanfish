@@ -57,7 +57,7 @@ Freshness here does not replace `motive_target`'s generated-name check.
 Do not substitute this single-family view for those checks: it has neither
 the group's validated flags nor a representation for all normalized levels.
 
-## Differential (R-1390)
+## Differential (R-1398)
 
 Use Rust 1.100.0, Python 3 and the bundled `lean`, `leanexport` and `leanchecker`
 from Lean 4.38.0-rc1 (`4b0b4e960f459d46bcc702df65fcda065cba602f`) on PATH:
@@ -133,10 +133,10 @@ including unwinding assertions:
 These are bounded implementation checks, not proofs of the adapter, decoder,
 universe normalization, unknown-input handling, arbitrary sizes or consistency.
 
-## Local paired replay (R-1390)
+## Local paired replay (R-1398)
 
-T-547 merges `33c54438ad98691354c79accf37a49d319593d74` into C-41 head
-`5eb7a1963a255054cec81fc2eef03371728e9bfa`. This is **not** the independent
+T-552 merges `61faa1a5388083e8221919538f86070d2e0d1b76` into C-41 head
+`7d4cc5265065f5238e5124570d8f80fc57363171`. This is **not** the independent
 post-publication replay.
 
 With separate locked release builds of that base and local merge,
@@ -145,21 +145,22 @@ reported all 493 public cb9adefe outcomes and first blockers unchanged:
 
 | Inputs | Decisions on both | Declines on both |
 |---|---|---|
-| 258 good | 166 accepted | 92 |
-| 235 bad | 115 invalid, 29 malformed | 91 |
+| 258 good | 172 accepted | 86 |
+| 235 bad | 128 invalid, 29 malformed | 78 |
 
 Zero wrong or lost decisions, crashes, timeouts or other execution errors.
 The separate `structures::frozen_progress` diagnostic on both trees counted
-162,218 parsed records, 6,960 verified declarations and 1,509 published groups.
-Of 183 declines, 119 first stopped on expressions (`natVal` 117, `strVal` 2).
-The 177 losses in P-9181 against the stale head do not recur.
+392,959 parsed records, 12,044 verified declarations and 2,146 published groups.
+Of 164 declines, 79 first stopped on positive natural recursors (56 definitions,
+23 theorems), 20 on nested inductive recursors and 20 on scoped product limits.
+The 196 losses in P-9290 against the stale head do not recur locally.
 **Zero new fully checked declarations
 or complete decisions relative to the pinned base.** Full Mathlib was not mounted.
 
 ## Independent replay (AC-14, HOLD)
 
-P-9290 measured the old head against a newer base (`61faa1a5`), not this
-merge. Neither that report nor the local comparison closes AC-14.
+P-9290 measured `5eb7a196` against `61faa1a5`, not this merge. Neither
+that report nor the local comparison closes AC-14.
 
 After Factory refreshes and publishes C-41, pin the full SHAs once. With
 up-to-date remote refs, run `verify_pair` before building and again after
