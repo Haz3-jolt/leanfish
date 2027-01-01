@@ -78,8 +78,8 @@ slots to preserve arena indices; it reads the head and projections separately.
 Renaming `Prod` in that comparison is synthetic. Neither that test nor the
 constructor-spine tests count as validated declarations.
 
-With `lean`, `leanexport` and `leanchecker` from the [pinned Lean
-toolchain](../tests/fixtures/README.md) on `PATH`, run:
+With Python 3.10 or newer and `lean`, `leanexport` and `leanchecker` from
+the [pinned Lean toolchain](../tests/fixtures/README.md) on `PATH`, run:
 
 ```bash
 bash scripts/check-projections.sh
@@ -99,8 +99,9 @@ three separate mutations of `reduceRight`: field 2, a `CargoPair` receiver,
 and a forged `CargoPair` owner on a `RenamedPair`. The script also checks the
 three kernel errors in `BadProjections.lean` (including a `Nat` receiver).
 `Packed.value` is valid in Lean but its earlier-field dependency remains outside
-the isolated model. No Lean result is used for authorization. The prefix probe
-stops at the first unconsumed `proj` with `unsupported: unchecked projection` (exit 2).
+the isolated model. No Lean result is used for authorization. The [prefix
+probe](structures.md#independent-operator-replay) stops at the first unconsumed
+`proj` with `unsupported: unchecked projection` (exit 2).
 The release checker handles the complete exported pairs and the frozen `Prod`
 accessors. The CLI regression also mutates the second accessor's field index
 and disables projection permission.

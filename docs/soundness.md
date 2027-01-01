@@ -315,13 +315,16 @@ a read-only default rustup home.
 
 `scripts/check-proof.sh` checks the Kani version and runs harnesses sequentially with
 `kani` on inductive arity, enumeration rules, context, level atoms, universe
-bindings, the standalone structure model and recursive fields, and with
-`cargo kani` on the library including indexed checks, two-field structures
-and shared recursor universe selection (4 GiB virtual memory per
-process, GNU `timeout` at 120 s per harness).
+bindings, the standalone structure model and [recursive fields](recursive.md),
+and with `cargo kani` on the library including [indexed](indexed.md) checks,
+two-field structures, enumeration use and shared recursor universe selection
+(4 GiB virtual memory per process, GNU `timeout` at 120 s per harness).
+
 The original [function eta](eta.md) and [projection](projections.md) harnesses
-exercise test/Kani-only modules. The recursive
-field checks (`only_uniform_direct_fields`, `recursive_calls_in_field_order`)
+exercise test/Kani-only modules. The [Prop elimination](prop-elim.md) harnesses
+check an isolated rule, not the release decision to allow large elimination.
+The recursive field checks
+(`only_uniform_direct_fields`, `recursive_calls_in_field_order`)
 exercise `src/export/recursive/field.rs`; `direct_call_operand` exercises
 the production matcher for a recursive argument.
 
@@ -339,9 +342,9 @@ recursor keys and the argument stack for a fully applied recursor.
 The four [conversion harnesses](conversion.md) have twelve covers.
 The seven [structure harnesses](structures.md) have seventeen covers.
 The four [enumeration harnesses](enumerations.md) have eleven covers.
-The two eta harnesses have seven covers, the two projection harnesses six,
-and the two direct recursive-field harnesses three. The operand harness
-has three more. The [standalone occurrence proofs](recursive.md#implementation-proof-boundary)
+The eta and Prop elimination pairs have seven covers each. The two projection
+harnesses have six and the two direct recursive-field harnesses three. The
+operand harness has three more. The [standalone occurrence proofs](recursive.md#implementation-proof-boundary)
 have five covers between them.
 The two [export profile harnesses](export31.md) have five.
 The three [indexed harnesses](indexed.md) have eight covers.

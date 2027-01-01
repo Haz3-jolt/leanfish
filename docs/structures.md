@@ -117,7 +117,7 @@ For richer applications, including [recursive](recursive.md) and
 
 Run `bash scripts/check-structures.sh` with the [pinned Lean distribution](../tests/fixtures/README.md)
 on `PATH` (Lean v4.38.0-rc1, lean4export 3.2.0).
-The CI `check` job installs this toolchain with elan
+The [CI `tests` job](../.github/workflows/ci.yml) installs this toolchain with elan
 and runs the no-argument script in addition to the optimized fixture tests.
 The script checks the full Lean commit, uses `leanexport` from the same
 installation as `lean` on `PATH`, compiles
@@ -196,8 +196,8 @@ and intermediate comparisons are archived at
 
 ## Independent operator replay
 
-Record both published SHAs. Use their separate locked release binaries as
-`base` and `head`, the frozen archive as `archive` and the full Mathlib
+Use Python 3.10 or newer and record both published SHAs. Use their separate
+locked release binaries as `base` and `head`, the frozen archive as `archive` and the full Mathlib
 NDJSON as `mathlib`. Use absolute paths for the archive, binaries and
 Mathlib stream. Run the counter diagnostics in **each** corresponding
 checkout (`base_tree`, `head_tree`), not twice in the head checkout.
@@ -223,7 +223,9 @@ done
 `--frontier` runs only the supplied executable on successive physical prefixes.
 It continues past silent success and the EOF-only `malformed: no checked
 declaration` response. It reports accepted inductive prefixes and the first
-unsupported record (one-based), variant and reason. Rejections, unexpected
+declined prefix (one-based last record, variant and reason). A prefix can end
+with a pending let or projection that a later declaration checks. In that case
+the probe stops even if the complete stream passes. Rejections, unexpected
 exits and timeouts fail the probe. Use this for early stops, not timing.
 The CLI does not expose counters, so the probe prints `parsed=unavailable
 verified=unavailable`. Never substitute prefix lengths or estimated group
