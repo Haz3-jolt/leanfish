@@ -5,7 +5,7 @@ permissions:
   contents: read
 
 jobs:
-  check:
+  tests:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -48,4 +48,29 @@ jobs:
           bash scripts/check-enumerations.sh
       - run: bash scripts/check-release.sh target/release/leanfish
       - run: bash scripts/test-release-paths.sh
-      - run: bash scripts/test-kani-setup.sh
+
+  proofs:
+    name: Kani proofs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.0 --profile minimal
+      - run: rustup override set 1.100.0
+      - name: Verify the Rust implementation with Kani
+        run: bash scripts/test-kani-setup.sh
+
+  # A skipped dependency must not turn the required check into a skipped job.
+  check:
+    needs: [tests, proofs]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require passing tests and machine-checked proofs
+        env:
+          TESTS: ${{ needs.tests.result }}
+          PROOFS: ${{ needs.proofs.result }}
+        run: |
+          echo "Tests $TESTS, Kani proofs $PROOFS"
+          [[ "$TESTS" == success && "$PROOFS" == success ]]
