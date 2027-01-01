@@ -50,7 +50,7 @@ fn renamed_recursor_universe_cannot_publish() {
         let mut declarations = Declarations::new();
         assert_eq!(
             publish(&input, &mut declarations),
-            Err(Invalid("incorrect enumeration recursor universe"))
+            Err(Invalid("recursor universe"))
         );
         assert!(declarations.is_empty());
     }
@@ -66,7 +66,7 @@ fn constants_follow_the_export_decoder() {
     });
     for (input, expected) in [
         (legacy, Unsupported("3.1.0 constant")),
-        (anonymous, Invalid("incorrect enumeration motive or minor")),
+        (anonymous, Invalid("inductive eliminator or rule")),
     ] {
         let outcome = crate::check_export(input.as_bytes());
         assert_eq!(outcome, Err(expected));
@@ -99,7 +99,7 @@ fn handoff_only_after_the_final_rule() {
     let forged = change("/recs/0/rules/1/rhs", json!(18));
     assert_eq!(
         publish(&forged, &mut declarations),
-        Err(Invalid("incorrect enumeration branch"))
+        Err(Invalid("inductive eliminator or rule"))
     );
     assert!(declarations.is_empty());
     let reversed = edit(|record| {
@@ -210,14 +210,22 @@ fn short_product_ending_in_application_still_needs_reduction() {
 }
 
 #[test]
-fn match_by_canonical_tag_not_storage_order() {
+fn constructor_storage_is_unordered_but_rules_follow_tags() {
     let reordered = edit(|record| {
         if let Some(group) = record.get_mut("inductive") {
             group["ctors"].as_array_mut().unwrap().reverse();
-            group["recs"][0]["rules"].as_array_mut().unwrap().reverse();
         }
     });
     assert_eq!(check_export(reordered.as_bytes()), Ok(()));
+    let reversed = edit(|record| {
+        if let Some(group) = record.get_mut("inductive") {
+            group["recs"][0]["rules"].as_array_mut().unwrap().reverse();
+        }
+    });
+    assert_eq!(
+        check_export(reversed.as_bytes()),
+        Err(Invalid("recursor rule order"))
+    );
     let swapped = edit(|record| {
         if let Some(group) = record.get_mut("inductive") {
             group["types"][0]["ctors"] = json!([3, 2]);
@@ -268,11 +276,11 @@ fn small_elimination_requires_prop_motive_and_no_rules_even_for_data() {
     assert_eq!(check_export(small(true, false).as_bytes()), Ok(()));
     assert_eq!(
         check_export(small(false, false).as_bytes()),
-        Err(Invalid("incorrect enumeration motive or minor"))
+        Err(Invalid("inductive eliminator or rule"))
     );
     assert_eq!(
         check_export(small(true, true).as_bytes()),
-        Err(Invalid("incorrect enumeration elimination"))
+        Err(Invalid("incorrect computation rule count"))
     );
 }
 
@@ -281,11 +289,6 @@ fn unsupported_flags_never_grant_elimination() {
     for path in [
         "/types/0/isUnsafe",
         "/types/0/isRec",
-        "/types/0/isK",
-        "/types/0/hasEta",
-        "/types/0/hasProjections",
-        "/types/0/isImpredicative",
-        "/recs/0/k",
         "/recs/0/isUnsafe",
         "/ctors/1/isUnsafe",
     ] {
@@ -293,6 +296,21 @@ fn unsupported_flags_never_grant_elimination() {
             matches!(
                 check_export(change(path, json!(true)).as_bytes()),
                 Err(Unsupported(_))
+            ),
+            "{path}"
+        );
+    }
+    for path in [
+        "/types/0/isK",
+        "/types/0/hasEta",
+        "/types/0/hasProjections",
+        "/types/0/isImpredicative",
+        "/recs/0/k",
+    ] {
+        assert!(
+            matches!(
+                check_export(change(path, json!(true)).as_bytes()),
+                Err(Invalid(_))
             ),
             "{path}"
         );

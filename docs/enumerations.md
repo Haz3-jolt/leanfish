@@ -1,8 +1,8 @@
 # Empty types and enumerations in 3.2.0
 
-After structural
-validation, `src/export/inductive/enumeration.rs` derives signatures from the
-shared decoder and arena. Only a complete validation returns a `CheckedGroup`
+The [general validator](inductives.md) now derives all signatures. This page
+describes the enumeration fragment and its retained execution adapter.
+Only a complete validation returns a `CheckedGroup`
 in family, constructor-tag, recursor order. Publication uses the same atomic
 preflight and declaration table as [structures](structures.md).
 
@@ -40,12 +40,13 @@ elimination. `hasLargeElim` can restrict that permission, never extend it:
 Check `Π (M : T → Sort u) (b₀ : M c₀) … (bₙ₋₁ : M cₙ₋₁) (t : T), M t`
 with `Sort u` replaced by `Prop` for small elimination. At minor `i`, `M` is
 bound variable `i`; at the result it is `n+1`, and `t` is `0`. For each rule
-look up the tag `i` by canonical constructor identity, not rule array order.
+require the canonical constructor at tag `i` in rule position `i`. Constructor
+record storage order is independent of this order.
 Check the *same* motive and minor domains on the RHS lambdas, followed by
 exactly bound variable `n-1-i`. A swapped branch can pass a constant-motive
 application type check but violates this equation. The walk checks generated
-syntax, not general conversion. More than one million minor visits across
-RHSs, or an arity shortfall ending in an application, declines.
+syntax, not general conversion. Exceeding the shared group traversal budget,
+or an arity shortfall ending in an application, declines.
 
 ## Downstream use
 

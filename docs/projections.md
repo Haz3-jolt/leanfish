@@ -4,7 +4,8 @@
 `struct` as unsigned 32-bit indices, resolving the name and the earlier
 expression. Bad payloads are malformed. The retained LEAN-57 pending set
 keeps a projection unsupported at EOF until a successful typing walk uses
-it. This is not a cache of receiver types: every use is checked again.
+it or the [inductive validator](inductives.md) verifies a relocated copy
+of an already checked expression. This is not a cache of receiver types.
 
 After the [structure schema](structures.md) verifies the family, constructor
 and rule, record the constructor and the parameter and field counts from
@@ -17,8 +18,8 @@ An unapplied alias unfolds only from a checked body at the receiver's level
 instance. A different verified structure head is a mismatch. Without such
 evidence a different head (for example a stuck applied definition) declines.
 Substitute each actual parameter, then projections of earlier fields, into
-the telescope. Select the next domain. Multiple fields are supported, but
-formation still excludes dependencies on earlier fields.
+the telescope. Select the next domain. This supports multiple fields,
+including dependencies on earlier fields within the formation fragment.
 This path infers a type; it does not execute a projection reduction.
 
 **AC-1.** Check the instantiated receiver, select an existing field, substitute

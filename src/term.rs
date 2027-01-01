@@ -21,11 +21,6 @@ pub(crate) fn model_expr_id(index: u32) -> ExprId {
     ExprId(index)
 }
 
-#[cfg(kani)]
-pub(crate) fn model_index(id: ExprId) -> usize {
-    id.0 as usize
-}
-
 #[cfg_attr(test, derive(Clone))]
 #[derive(Debug, Eq, PartialEq)]
 pub enum Expr {
@@ -72,37 +67,9 @@ pub struct Signature {
     pub name: NameId,
     pub params: Vec<NameId>,
     pub ty: ExprId,
-    pub body: Option<ExprId>,
     pub inductive: Option<Box<InductiveInfo>>,
+    pub body: Option<ExprId>,
     pub recursor: Option<Recursor>,
-}
-
-impl Signature {
-    pub fn identity_domain(&self, arena: &Arena) -> Option<LevelId> {
-        if let Expr::Lam { domain, body } = *arena.get(self.body?)
-            && let Expr::Sort(level) = *arena.get(domain)
-            && arena.get(body) == &Expr::BVar(0)
-        {
-            Some(level)
-        } else {
-            None
-        }
-    }
-}
-
-#[derive(Debug, Eq, PartialEq)]
-pub struct InductiveInfo {
-    pub family: NameId,
-    pub num_params: usize,
-    pub num_indices: usize,
-    pub has_projections: bool,
-    pub constructors: Vec<ConstructorInfo>,
-}
-
-#[derive(Debug, Eq, PartialEq)]
-pub struct ConstructorInfo {
-    pub name: NameId,
-    pub num_fields: usize,
 }
 
 pub(crate) fn projection_field(
@@ -126,10 +93,42 @@ pub(crate) fn projection_field(
     Ok(())
 }
 
+impl Signature {
+    pub fn sort_identity_domain(&self, arena: &Arena) -> Option<LevelId> {
+        if let Expr::Lam { domain, body } = *arena.get(self.body?)
+            && let Expr::Sort(level) = *arena.get(domain)
+            && arena.get(body) == &Expr::BVar(0)
+        {
+            Some(level)
+        } else {
+            None
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InductiveInfo {
+    pub family: NameId,
+    pub num_params: usize,
+    pub num_indices: usize,
+    pub num_motives: usize,
+    pub num_minors: usize,
+    pub has_projections: bool,
+    pub has_eta: bool,
+    pub k: bool,
+    pub constructors: Vec<ConstructorInfo>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ConstructorInfo {
+    pub name: NameId,
+    pub num_fields: usize,
+    pub rhs: Option<ExprId>,
+}
+
 #[derive(Debug, Eq, PartialEq)]
 pub enum Recursor {
     Structure(StructureRecursor),
-    GeneralStructure,
     Direct,
     Indexed(crate::indexed::Eliminator),
     Enumeration(Box<EnumerationRecursor>),

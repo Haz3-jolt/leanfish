@@ -17,7 +17,7 @@ compare() {
     if [[ $2 == 0 ]]; then
         [[ ! -s $work/verdict ]]
     else
-        grep -q '(kernel)' "$work/lean"
+        grep -Fq "${3:-(kernel)}" "$work/lean"
         grep -q '^invalid:' "$work/verdict"
     fi
 }
@@ -28,7 +28,7 @@ forge() {
         echo "Mutation $2 did not change the export" >&2
         exit 1
     fi
-    compare "$2" "${4:-1}"
+    compare "$2" "${4:-1}" "${5:-(kernel)}"
 }
 
 lean -R tests/fixtures -o "$work/Inference.olean" tests/fixtures/Inference.lean
@@ -44,6 +44,13 @@ leanexport Inference -- recoverAbbrev > "$work/abbrev.ndjson"
 compare abbrev 0
 forge abbrev direct 's/"body":41,"name":15/"body":34,"name":15/' 0
 forge direct badProjection 's/"idx":0/"idx":1/'
+
+leanexport Inference -- Sealed > "$work/sealed.ndjson"
+compare sealed 0
+forge sealed projected 's/{"app":{"arg":\([0-9]*\),"fn":46},"ie":\([0-9]*\)}/{"ie":\2,"proj":{"idx":0,"struct":\1,"typeName":1}}/' 0
+forge projected badConstructor '/"ie":47,/s/"idx":0/"idx":1/'
+forge projected badMinor '/"ie":55,/s/"struct":4/"struct":2/' 1 'Invalid recursor Sealed.rec'
+forge projected badRule '/"ie":67,/s/"idx":0/"idx":1/' 1 'Invalid recursor Sealed.rec'
 
 if [[ $# == 0 ]]; then exit 0; fi
 [[ $1 == --structures || $1 == --combined ]]

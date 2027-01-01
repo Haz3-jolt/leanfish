@@ -210,8 +210,8 @@ impl DeclRefs {
                 .map(|&id| decoder.name(id))
                 .collect::<Result<_, _>>()?,
             ty: arena.resolve(self.r#type)?,
-            body: None,
             inductive: None,
+            body: None,
             recursor: None,
         })
     }
@@ -418,9 +418,12 @@ impl Line {
     fn canonical_binder(mut input: &str) -> Option<Self> {
         fn field<'a>(input: &mut &'a str, separator: char) -> Option<&'a str> {
             let rest = input.strip_prefix(separator)?;
-            let (key, value) = rest.strip_prefix(' ').unwrap_or(rest).split_once(':')?;
+            let rest = rest.strip_prefix(' ').unwrap_or(rest).strip_prefix('"')?;
+            let end = rest.bytes().position(|byte| byte == b'"')?;
+            let (key, suffix) = rest.split_at(end);
+            let value = suffix.strip_prefix("\":")?;
             *input = value.strip_prefix(' ').unwrap_or(value);
-            key.strip_prefix('"')?.strip_suffix('"')
+            Some(key)
         }
 
         fn index(input: &mut &str) -> Option<u32> {
@@ -963,6 +966,26 @@ mod binder_tests {
             &format!("{LAM}\n{{"),
             Err(Malformed("invalid export record")),
         );
+    }
+
+    #[test]
+    fn noncanonical_keys_use_typed_decoder() {
+        for line in BINDERS {
+            for key in ["ie", "binderInfo", "body", "name", "type", "lam", "forallE"] {
+                if !line.contains(key) {
+                    continue;
+                }
+                let escaped = format!("\\u{:04x}{}", key.as_bytes()[0], &key[1..]);
+                let input = line.replace(key, &escaped);
+                assert!(Line::canonical_binder(&input).is_none());
+                compare_suffix(&input, Ok(()));
+                for extra in ["λ", ":", r#"\""#] {
+                    let input = line.replace(key, &format!("{key}{extra}"));
+                    assert!(Line::canonical_binder(&input).is_none());
+                    compare_suffix(&input, Err(Malformed("invalid export record")));
+                }
+            }
+        }
     }
 
     #[test]

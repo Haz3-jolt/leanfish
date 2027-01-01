@@ -24,7 +24,7 @@ fn renamed_groups_and_computations() {
         &format!("{group}{}", group.lines().last().unwrap()),
         "invalid",
     );
-    verdict(EXPORT, "unsupported");
+    verdict(EXPORT, "");
 }
 
 #[test]
