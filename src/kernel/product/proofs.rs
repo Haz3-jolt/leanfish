@@ -189,6 +189,9 @@ fn binder_cutoffs() {
     assert_eq!(lambda, Node::Lam(first, second));
     assert_eq!(application, Node::App(first, second));
     let leaf = |node: Node| assert_eq!(node.map_children(depth, |_, _| Err(LIMIT)), Ok(node));
+    let literal = Node::Nat(kani::any());
+    leaf(literal);
+    assert_eq!(literal.loose(|_| unreachable!()), 0);
     leaf(Node::Sort(left));
     leaf(Node::Var(left));
     leaf(Node::Const(kani::any(), right));

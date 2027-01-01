@@ -37,6 +37,9 @@ level normalization, erasure of binder names and info, and checked
 simplifications such as sort identity application. Infer each use of an open
 expression in its own context. Within a product telescope, reuse successful
 domain judgments only when the checked term needs no enclosing binders.
+A [positive natural literal](naturals.md) is a closed leaf. Its type is the
+checked family constant with no universe arguments. Moving the literal under
+a binder preserves its value and type.
 Disable general domain reuse inside lets, where lookup can replace an open
 variable by a closed value.
 Key an application by both immediate operands. For a domain or operand,

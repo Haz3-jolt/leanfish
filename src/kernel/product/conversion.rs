@@ -1,11 +1,19 @@
 use super::{CONVERSION, Checked, Checker, Edit, Id, Node};
 use crate::CheckError::Unsupported;
+use crate::natural::{Magnitude, Natural};
 use crate::term::{ConstructorInfo, InductiveInfo, NameId};
 
 #[cfg(kani)]
 mod proofs;
 #[cfg(test)]
 mod tests;
+
+fn peel_successor(value: Magnitude) -> Checked<Option<Magnitude>> {
+    match value {
+        Magnitude::Small(n) => Ok(n.checked_sub(1).map(Magnitude::Small)),
+        Magnitude::Interned(_) => Err(Unsupported("large natural successor comparison")),
+    }
+}
 
 fn eta_constructor(info: &InductiveInfo) -> Option<&ConstructorInfo> {
     eta_candidate(
@@ -193,6 +201,9 @@ impl Checker<'_> {
         } else {
             self.whnf(argument, fuel)?
         };
+        if matches!(self.store.nodes[value], Node::Nat(_)) {
+            return Err(Unsupported("positive natural recursor"));
+        }
         let (mut head, mut actuals) = self.spine(value)?;
         let needs_eta = eta_constructor(info).is_some_and(
             |ctor| !matches!(self.store.nodes[head], Node::Const(name, _) if name == ctor.name),
@@ -489,6 +500,41 @@ impl Checker<'_> {
         result
     }
 
+    // Traverse only successors already present in the other term. A literal
+    // with a million digits must never allocate a million constructor nodes.
+    fn literal_eq(&mut self, literal: Natural, mut other: Id, fuel: usize) -> Checked<bool> {
+        let [family, zero, succ] = self.store.arena.nat.as_ref().ok_or(CONVERSION)?.constants();
+        if family != literal.family {
+            return Err(CONVERSION);
+        }
+        let mut remaining = literal.value;
+        loop {
+            self.store.visit()?;
+            match self.store.nodes[other] {
+                Node::Nat(n) => return Ok(n.family == family && remaining == n.value),
+                Node::Const(name, levels) => {
+                    return Ok(name == zero
+                        && self.store.levels[levels].is_empty()
+                        && remaining == Magnitude::Small(0));
+                }
+                Node::App(function, argument) => {
+                    let head = self.reduce(function, fuel)?;
+                    if !matches!(self.store.nodes[head], Node::Const(name, levels)
+                        if name == succ && self.store.levels[levels].is_empty())
+                    {
+                        return Err(CONVERSION);
+                    }
+                    let Some(previous) = peel_successor(remaining)? else {
+                        return Ok(false);
+                    };
+                    remaining = previous;
+                    other = self.reduce(argument, fuel)?;
+                }
+                _ => return Err(CONVERSION),
+            }
+        }
+    }
+
     fn compare_heads(&mut self, mut left: Id, mut right: Id, fuel: usize) -> Checked<bool> {
         loop {
             if left == right {
@@ -514,6 +560,8 @@ impl Checker<'_> {
             }
         }
         match (self.store.nodes[left], self.store.nodes[right]) {
+            (Node::Nat(value), _) => return self.literal_eq(value, right, fuel),
+            (_, Node::Nat(value)) => return self.literal_eq(value, left, fuel),
             (Node::Pi(..) | Node::Sort(_), _) | (_, Node::Pi(..) | Node::Sort(_)) => {
                 return Ok(false);
             }
