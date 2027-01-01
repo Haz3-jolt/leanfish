@@ -2,12 +2,18 @@ use serde_json::{Value, json};
 use std::io::Write;
 use std::process::{Command, Stdio};
 
+#[path = "cli/conversion.rs"]
+mod conversion;
 #[path = "cli/definitions.rs"]
 mod definitions;
 #[path = "cli/indexed.rs"]
 mod indexed;
 #[path = "cli/inductives.rs"]
 mod inductives;
+#[path = "cli/lets.rs"]
+mod lets;
+#[path = "cli/naturals.rs"]
+mod naturals;
 #[path = "cli/products.rs"]
 mod products;
 #[path = "cli/projections.rs"]
@@ -55,6 +61,25 @@ fn verdict(input: &str, category: &str) -> String {
         assert!(stderr.starts_with(&format!("{category}:")), "{stderr}");
     }
     stderr
+}
+
+fn compare(input: &str, category: &str, lean_exit: i32) {
+    verdict(input, category);
+    let Some(lean) = std::env::var_os("LEANFISH_TEST_LEANCHECKER") else {
+        return;
+    };
+    let mut child = Command::new(lean)
+        .args(["--from-export", "/dev/stdin"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    assert_eq!(child.wait().unwrap().code(), Some(lean_exit));
 }
 
 fn primitives() -> &'static str {
@@ -114,7 +139,7 @@ fn record_keys_and_order() {
         verdict(&format!("{stream}{suffix}"), "");
     }
     for suffix in [
-        r#"{"natVal":0,"ie":7}"#,
+        r#"{"natVal":"0","ie":7}"#,
         r#"{"ie":7,"strVal":"text"}"#,
         r#"{"byteArrayVal":[],"ie":7}"#,
     ] {
@@ -149,6 +174,7 @@ fn exactly_one_payload_and_matching_index() {
 #[test]
 fn malformed_values_in_unsupported_records() {
     for suffix in [
+        r#"{"natVal":0,"ie":7}"#,
         r#"{"ie":7,"natVal":1e500}"#,
         r#"{"ie":7,"const":{"name":1,"us":[],"extra":1e500}}"#,
         r#"{"ie":7,"mdata":{"expr":3,"data":"\ud800"}}"#,
@@ -249,8 +275,8 @@ fn application_operands() {
         (7, 2, "invalid"),
         (7, 6, "invalid"),
         (7, 10, "invalid"),
-        (6, 10, "unsupported"),
-        (6, 4, "unsupported"),
+        (6, 10, "invalid"),
+        (6, 4, "invalid"),
     ] {
         let stream = append(
             &prefix,
@@ -518,7 +544,7 @@ fn universe_application() {
         (1, 10, ""),
         (2, 10, "invalid"),
         (2, 0, "invalid"),
-        (3, 0, "unsupported"),
+        (3, 0, "invalid"),
     ] {
         verdict(
             &append(
@@ -756,10 +782,29 @@ fn proposition_arrow_lifts_both_endpoints() {
 }
 
 #[test]
+fn singleton_group_uses_canonical_names() {
+    let prefix = append(
+        primitives(),
+        &[json!({"in":4,"str":{"pre":0,"str":"propId"}})],
+    );
+    for (members, expected) in [
+        (json!([4]), ""),
+        (json!([1, 4]), "malformed"),
+        (json!([2]), "malformed"),
+        (json!([5]), "malformed"),
+        (json!([2, 4]), "unsupported"),
+    ] {
+        let mut decl = theorem(1, 4, 6);
+        decl["thm"]["all"] = members;
+        verdict(&append(&prefix, &[decl]), expected);
+    }
+}
+
+#[test]
 fn unsupported_rules() {
     verdict(&mutated("\"all\":[1]", "\"all\":[1,2]"), "unsupported");
     let product_argument = append(primitives(), &[app(7, 6, 4), theorem(1, 4, 7)]);
-    assert!(verdict(&product_argument, "unsupported").contains("product as a term"));
+    verdict(&product_argument, "invalid");
 }
 
 #[test]
