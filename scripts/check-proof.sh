@@ -18,6 +18,7 @@ done
 timeout -k 10s 120s kani src/level/atom.rs --target-dir target/proof --harness wide_parameter_rules --exact --output-format terse
 timeout -k 10s 120s kani src/level/atom.rs --target-dir target/proof --harness guarded_level_rules --exact --output-format terse
 timeout -k 10s 120s kani src/level/substitution.rs --target-dir target/proof --harness exact_simultaneous_bindings --exact --output-format terse
+timeout -k 10s 120s kani src/kernel/product/native/ble.rs --target-dir target/proof --harness decimal_comparison --exact --output-format terse
 for harness in export::projection::parameter_selection_and_lift export::projection::two_field_projection \
                kernel::prefix_reuse_matches_validation kernel::borrowed_tail_checks_both_variables \
                export::v31::proofs::exact_version export::v31::proofs::polymorphic_values \
