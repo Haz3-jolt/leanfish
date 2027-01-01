@@ -37,6 +37,8 @@ progress() {
     bash scripts/check-structures.sh --fixtures
     bash scripts/check-release.sh target/release/leanfish
     bash scripts/test-kani-concurrency.sh
+    bash scripts/setup-kani.sh
+    bash scripts/check-proof.sh
     if [[ $# == 0 ]]; then
         progress '352 natVal: expression'
     fi

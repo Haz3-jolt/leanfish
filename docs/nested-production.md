@@ -16,9 +16,12 @@ bash scripts/replay-nested.sh
 The first line identifies the scratch directory. `--integrated-only` needs
 just `integrated/` and the probe commits below. It assembles the production
 tree, checks formatting, strict Clippy, workspace tests, enumeration and
-structure fixtures, the release CLI and proof harness registration. The full
-command also requires `trial332/`, `mathlib-11086.ndjson` and the historical
-wiring at `669451bf`. It fails if the expected stops or the real group test
+structure fixtures and the release CLI. Both modes run the concurrency and
+registration test separately, then install Kani 0.69.0 in the scratch tree
+and require `bash scripts/check-proof.sh` to pass there. Allow network access
+for toolchain setup. The full command also requires `trial332/`,
+`mathlib-11086.ndjson` and the historical wiring at `669451bf`.
+It fails if the expected stops or the real group test
 are absent. `structures::frozen_progress` alone only reports the stop.
 
 | Staged tree | First unsupported record | Verified declarations | Published groups |
@@ -36,11 +39,17 @@ adapter nor other trial changes belong in production. The full prefix is
 not accepted. The diagnostic comparison does not show that `a990e938` can
 pass record 352, or replace published-head Arena, Mathlib or performance gates.
 
-R-1283 ran 164 checkout and 235 integrated workspace tests successfully.
-The trial release binary accepted the 9824 prefix, rejected three separate
-index mutations and a changed recursive operand (exit 1), and declined the
-full diagnostic input (exit 2). Lean and Kani were unavailable here; the
-concurrency check tests registration and locking, not the proofs themselves.
+R-1296 passed 164 checkout and 235 integrated workspace tests and reproduced
+the paired stops and `syntax_registration_is_atomic`. On the assembled
+`a990e938` tree, Kani 0.69.0 (CBMC 6.11.0) verified all 60 harnesses with
+164/164 cover properties satisfied: 52 existing harnesses, six probe harnesses
+and `temporary_rollback` and `restored_constructor` (two covers each). These
+bounded checks apply to the production overlay, not the experimental trial.
+
+In R-1283 the trial release binary accepted the 9824 prefix, rejected three
+separate index mutations and a changed recursive operand (exit 1), and
+declined the full diagnostic input (exit 2). The pinned Lean differential
+remains a separate integration gate.
 
 ## Direct integration
 
