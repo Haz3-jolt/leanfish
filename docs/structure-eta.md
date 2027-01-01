@@ -1,11 +1,11 @@
 # Constructor eta: isolated conversion step
 
 `src/kernel/structure_eta.rs` is compiled only for tests and Kani. Base
-`8de7d1f07ad4` checks [parameterized, multi-field structures](structures.md) and
-[singletons](singletons.md) and validates projection payloads, but
-`term::Expr` cannot represent projections. The
-projection routine in `src/export/projection.rs` is also test/Kani-only.
-Neither decoder dispatch nor release acceptance changes here.
+`980cb04a4576` already implements [release conversion](conversion.md) in
+`src/kernel/product/conversion.rs` (LEAN-61). Its `typed_equality` compares
+inferred types and its `structure_eta` uses checked inductive metadata and
+interned `Node::Proj` terms. This change neither replaces that rule nor adds
+a second release acceptance path.
 
 ## Rule and handoff
 
@@ -19,7 +19,9 @@ corresponding projection. No syntactic projection match is required. Only
 `Ok(true)` establishes this rule; `Ok(false)` leaves other rules available.
 
 The `StructureConversion` contract is an assumption, not a way to derive
-metadata from input flags. Before activation:
+metadata from input flags. Reusing this step in release would require an
+adapter from the scoped checker's local `Id` terms to the following operations
+on `ExprId`, including generated terms not present in the input arena:
 
 - Use LEAN-12's shared checked declaration prefix and canonical names.
   Both sides' level keys must come from the same universe normalization scope.
@@ -39,8 +41,9 @@ metadata from input flags. Before activation:
   Repeated pairs in either order and exhausted fuel also decline. A bare
   constructor at a function alias is not a record; function eta is LEAN-28.
 
-The adapter handoff is recorded on LEAN-30 (P-914, P-1123, P-7072). Neither
-the test model nor the proof model implements those callbacks for release.
+The adapter handoff is recorded on LEAN-30 (P-914, P-1123, P-7072). The
+release checker does not implement these callbacks. Its separate
+`structure_eta_guard` harness is not a proof of this step or vice versa.
 
 ## Evidence and limits
 
@@ -58,8 +61,8 @@ conversion soundness, unbounded termination or the release checker.
 With the [pinned Lean distribution](../tests/fixtures/README.md) on `PATH`,
 run `bash scripts/check-structure-eta.sh [archive]`. It generates `rebuild`,
 checks the negative source diagnostics and runs the isolated Rust tests.
-For each export below it checks the accepted inductive prefixes and the
-first unsupported record's position, variant and reason.
+For each export below it checks the complete verdict, including the mismatch
+diagnostic for negative cases. A decline fails this regression check.
 Lean and the Rust step agree on `Parcel.mk x.value = x` (yes), a different
 field (no), and `IndexedParcel.mk (unpack x) = x` (no). The alias comparison
 also terminates without eta success. These are corresponding typed examples,
@@ -68,30 +71,28 @@ not end-to-end checking of Lean exports by the isolated step.
 `structure_eta_release_boundary` uses the checked `Token.rec` type from
 `singletons.ndjson`. Given `motive : Token → Sort u`, `minor : motive Token.mint`
 and `t : Token`, the result must have type `motive t`. Pinned Lean accepts
-returning `minor` by singleton eta and rejects returning `t`. Both exports
-decline in release at `constant in scoped product`, before conversion.
+returning `minor` by singleton eta and rejects returning `t`. The script runs
+the same exports through both `leanchecker` and the locked release binary;
+both agree.
 
 Local results from `leanchecker --from-export` (4.38.0-rc1) and locked release
-stdin, with a 30-second timeout per run. Every decline is exit 2 before
-eta comparison. Record numbers are one-based, from
-`bash scripts/check-structures.sh --frontier "$export" "$binary"`.
+stdin, with a 30-second timeout per run. Both release builds (pinned base and
+merge) give the same decisions. Exit 1 here is `invalid: product type mismatch`.
 
-| Export | Lean | First release blocker |
+| Export | Lean | Release |
 | --- | --- | --- |
-| Generated `rebuild` | accept | `proj` (96), expression after `Parcel` (43) and `Eq` (91) |
-| `good/tutorial/111_structEta.ndjson` | accept | `And` (104), structure formation or field after `Prod` (64) |
-| `bad/tutorial/112_indexedStructEta.ndjson` | type mismatch | `IndexedSingleton` (83), structure shape after `Bool` (35) and `True` (52) |
-| `bad/bugs/eta-ctor-alias.ndjson` | type mismatch | `BoxFn` (59), constant in a type after `Bool` (35) and `Box` (57) |
-| `good/renovation/136_etaCtor.ndjson` | accept | `proj` (131), expression after `True` (24), `Bool` (52), `CtorEtaT` (78) and `Eq` (127) |
+| Generated `rebuild` | accept | accept (0) |
+| `good/tutorial/111_structEta.ndjson` | accept | accept (0) |
+| `bad/tutorial/112_indexedStructEta.ndjson` | type mismatch | invalid (1) |
+| `bad/bugs/eta-ctor-alias.ndjson` | type mismatch | invalid (1) |
+| `good/renovation/136_etaCtor.ndjson` | accept | accept (0) |
 
 Local `python3 scripts/check-arena.py "$archive" "$base" "$head"` against
-`8de7d1f07ad4` preserved all 493 public outcomes: 64 accepted, 69 rejected,
-360 unsupported. `structures::frozen_progress` matched on both builds:
-43,948 records parsed, 2,631 declarations verified and 757 groups published
-across the streams. No wrong or lost decisions, errors, new fully checked
-exports or new checked declarations. The additional prefixes through `Prod`,
-`Box` and `CtorEtaT` relative to `b24bf52a696d` are already checked by
-LEAN-55, not gains from eta.
+`980cb04a4576` preserved all 493 public outcomes: 172 accepted, 128 invalid,
+29 malformed, 164 unsupported. `structures::frozen_progress` matched on both
+builds: 392,959 records parsed, 12,044 declarations verified and 2,146 groups
+published across the streams. No wrong or lost decisions or execution errors.
+The isolated step adds **zero** fully checked exports or checked declarations.
 
 This is **not** an independent integrated replay. Require fresh paired public
 and full Mathlib results against the current base on the published head, CI

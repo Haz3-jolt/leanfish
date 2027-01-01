@@ -18,14 +18,13 @@ enum Symbol {
 }
 
 fn id(symbol: Symbol) -> ExprId {
-    static TERMS: LazyLock<Arena> = LazyLock::new(|| {
+    static IDS: LazyLock<Vec<ExprId>> = LazyLock::new(|| {
         let mut arena = Arena::default();
-        for slot in 0..=Other as u32 {
-            arena.push(slot, Expr::BVar(slot as usize)).unwrap();
-        }
-        arena
+        (0..=Other as u32)
+            .map(|slot| arena.push(slot, Expr::BVar(slot as usize)).unwrap())
+            .collect()
     });
-    TERMS.resolve(symbol as u32).unwrap()
+    IDS[symbol as usize]
 }
 
 #[derive(PartialEq)]

@@ -26,11 +26,11 @@ done
 grep -Fxq 'eta: rebuilt=true unequal=false indexed=false' "$work/result"
 cargo build --release --locked
 binary=${CARGO_TARGET_DIR:-target}/release/leanfish
-LEANFISH_TEST_BIN="$binary" cargo test --locked --test cli structure_eta_release_boundary
+LEANFISH_TEST_BIN="$binary" LEANFISH_TEST_LEANCHECKER=$(command -v leanchecker) \
+    timeout 30s cargo test --locked --test cli structure_eta_release_boundary
 
 compare() {
-    local file=$1 expected=$2 blocker=$3 position=$4 variant=$5 status=0 prefix
-    shift 5
+    local file=$1 expected=$2 status=0
     echo "$file"
     timeout 30s leanchecker --from-export "$work/$file" > "$work/lean" 2>&1 || status=$?
     cat "$work/lean"
@@ -41,19 +41,19 @@ compare() {
     status=0
     timeout 30s "$binary" < "$work/$file" > "$work/fish" 2>&1 || status=$?
     cat "$work/fish"
-    [[ $status == 2 && $(cat "$work/fish") == "unsupported: $blocker" ]]
-    bash scripts/check-structures.sh --frontier "$work/$file" "$binary" > "$work/frontier"
-    for prefix in "$@"; do
-        grep " accepted_inductive_prefix=$prefix$" "$work/frontier"
-    done
-    grep -F "first_unsupported=$position variant=$variant reason=$blocker" "$work/frontier"
+    [[ $status == "$expected" ]]
+    if [[ $expected == 1 ]]; then
+        [[ $(cat "$work/fish") == 'invalid: product type mismatch' ]]
+    else
+        [[ ! -s $work/fish ]]
+    fi
 }
 
-compare rebuild.ndjson 0 'expression' 96 proj 43 91
+compare rebuild.ndjson 0
 cases=(good/tutorial/111_structEta.ndjson bad/tutorial/112_indexedStructEta.ndjson
        bad/bugs/eta-ctor-alias.ndjson good/renovation/136_etaCtor.ndjson)
 tar -xzf "$archive" -C "$work" "${cases[@]}"
-compare "${cases[0]}" 0 'structure formation or field' 104 inductive 64
-compare "${cases[1]}" 1 'structure shape' 83 inductive 35 52
-compare "${cases[2]}" 1 'constant in a type' 59 def 35 57
-compare "${cases[3]}" 0 'expression' 131 proj 24 52 78 127
+compare "${cases[0]}" 0
+compare "${cases[1]}" 1
+compare "${cases[2]}" 1
+compare "${cases[3]}" 0

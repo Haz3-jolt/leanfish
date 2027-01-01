@@ -1,4 +1,4 @@
-use super::{append, verdict};
+use super::{append, compare, verdict};
 use serde_json::json;
 
 #[test]
@@ -8,7 +8,7 @@ fn structure_eta_release_boundary() {
     let token_rec_type = 11;
     let minor = 44;
     let receiver = 4;
-    for body in [minor, receiver] {
+    for (body, category, lean_exit) in [(minor, "", 0), (receiver, "invalid", 1)] {
         let export = append(
             singletons,
             &[
@@ -21,9 +21,6 @@ fn structure_eta_release_boundary() {
                     "value":47,"safety":"safe","hints":"abbrev"}}),
             ],
         );
-        assert_eq!(
-            verdict(&export, "unsupported"),
-            "unsupported: constant in scoped product\n"
-        );
+        compare(&export, category, lean_exit);
     }
 }
