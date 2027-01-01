@@ -49,8 +49,9 @@ for pid in "${pids[@]}"; do
 done
 [[ $status == 0 && ! -e target/kani/kani-release.tar.gz ]]
 for pid in "${pids[@]:2}"; do
-    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 41 ]]
+    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 42 ]]
     for harness in kernel::structure::structure_application lifted_field export::inductive::motive_universes \
+                   kernel::product::proofs::unaffected_edits \
                    export::structure::proofs::{structure_formation,structure_rule} \
                    export::structure::singleton::singleton_elimination \
                    enumeration_telescope enumeration_elimination \

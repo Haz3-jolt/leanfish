@@ -95,6 +95,51 @@ fn binder_cutoffs() {
 }
 
 #[kani::proof]
+fn unaffected_edits() {
+    let node: Node = kani::any();
+    let depth: usize = kani::any();
+    kani::assume(depth < usize::from(u8::MAX));
+    let payload: usize = kani::any();
+    let edit = if kani::any() {
+        Edit::Lift(payload)
+    } else {
+        Edit::Substitute(payload)
+    };
+    let selected: Id = kani::any();
+    let [first, other]: [u8; 2] = kani::any();
+    let bound = |child| if child == selected { first } else { other };
+    let loose = node.loose_bound(bound);
+    let skip = edit.unaffected(loose, depth);
+    if let Node::Var(index) = node {
+        assert_eq!(loose == u8::MAX, index >= 254);
+        assert_eq!(skip, edit == Edit::Lift(0) || index < depth);
+        if skip {
+            assert_eq!(edit.variable(index, depth, |_, _| unreachable!()), Ok(node));
+        }
+        kani::cover!(index == usize::MAX && !skip);
+        return;
+    }
+    let mut below = true;
+    let mapped = node.map_children(depth, |child, cutoff| {
+        if bound(child) == u8::MAX {
+            assert_eq!(loose, u8::MAX);
+        }
+        below &= bound(child) != u8::MAX && usize::from(bound(child)) <= cutoff;
+        Ok(child)
+    });
+    assert_eq!(skip, edit == Edit::Lift(0) || below);
+    assert_eq!(mapped, Ok(node));
+    kani::cover!(skip && !below);
+    kani::cover!(
+        matches!(node, Node::Pi(_, body) if usize::from(bound(body)) == depth + 1) && below
+    );
+    kani::cover!(
+        matches!(node, Node::Lam(domain, _) if usize::from(bound(domain)) == depth + 1) && !skip
+    );
+    kani::cover!(matches!(node, Node::App(_, arg) if usize::from(bound(arg)) > depth) && !skip);
+}
+
+#[kani::proof]
 fn variable_edits() {
     let index: usize = kani::any();
     let depth: usize = kani::any();

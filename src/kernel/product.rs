@@ -28,6 +28,21 @@ enum Node {
 }
 
 impl Node {
+    fn loose_bound(self, bound: impl Fn(Id) -> u8) -> u8 {
+        match self {
+            Self::Sort(_) => 0,
+            Self::Var(index) => u8::try_from(index.saturating_add(1)).unwrap_or(u8::MAX),
+            Self::Pi(domain, body) | Self::Lam(domain, body) => {
+                let body = match bound(body) {
+                    u8::MAX => u8::MAX,
+                    loose => loose.saturating_sub(1),
+                };
+                bound(domain).max(body)
+            }
+            Self::App(function, argument) => bound(function).max(bound(argument)),
+        }
+    }
+
     fn universe(self) -> Checked<usize> {
         match self {
             Self::Sort(level) => Ok(level),
@@ -88,6 +103,10 @@ enum Edit {
 }
 
 impl Edit {
+    fn unaffected(self, bound: u8, depth: usize) -> bool {
+        self == Self::Lift(0) || (bound != u8::MAX && usize::from(bound) <= depth)
+    }
+
     fn variable(
         self,
         index: usize,
@@ -110,6 +129,7 @@ struct Checker<'a> {
     declarations: &'a Declarations,
     scope: Scope<'a>,
     nodes: Vec<Node>,
+    loose: Vec<u8>,
     ids: HashMap<Node, Id>,
     context: Vec<Id>,
     remaining: usize,
@@ -119,6 +139,7 @@ impl Checker<'_> {
     fn intern(&mut self, node: Node) -> Id {
         *self.ids.entry(node).or_insert_with(|| {
             let id = self.nodes.len();
+            self.loose.push(node.loose_bound(|child| self.loose[child]));
             self.nodes.push(node);
             id
         })
@@ -131,8 +152,10 @@ impl Checker<'_> {
 
     fn rewrite(&mut self, id: Id, edit: Edit, depth: usize, fuel: usize) -> Checked<Id> {
         let fuel = self.step(fuel)?;
+        if edit.unaffected(self.loose[id], depth) {
+            return Ok(id);
+        }
         let node = match self.nodes[id] {
-            Node::Sort(_) => return Ok(id),
             Node::Var(index) => edit.variable(index, depth, |argument, shift| {
                 let lifted = self.rewrite(argument, Edit::Lift(shift), 0, fuel)?;
                 Ok(self.nodes[lifted])
@@ -221,6 +244,7 @@ pub(super) fn check(
         declarations,
         scope: Scope::new(&arena.levels, &declaration.params)?,
         nodes: Vec::new(),
+        loose: Vec::new(),
         ids: HashMap::new(),
         context: Vec::new(),
         remaining: 100_000,

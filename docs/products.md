@@ -36,6 +36,15 @@ even a valid reference then declines because `Node` cannot represent it.
   128 recursive steps per descent or 100,000 combined inference and rewrite
   visits per declaration also declines. The level budget applies separately.
 
+Each interned node stores one byte for the largest loose de Bruijn index
+plus one (zero for a closed term). An application takes the maximum of its
+children. A product or lambda removes one binder from the body's bound,
+with a floor of zero, before taking the maximum with the domain. A bound
+of 255 means unknown and stays unknown under binders, even for a machine-size
+index that would overflow on increment. After charging the rewrite visit,
+return the original ID for a zero lift or a known bound at most the cutoff.
+This skips only syntax edits, never inference or argument checking.
+
 ## Proof boundary
 
 `scripts/check-proof.sh` runs these Kani harnesses on the production steps:
@@ -54,6 +63,11 @@ even a valid reference then declines because `Node` cannot represent it.
   for arbitrary children and all reachable cutoffs. `variable_edits` checks
   the index laws, overflow and replacement callback arguments for arbitrary
   machine indices.
+* `unaffected_edits` checks the skip decision against `map_children` at
+  cutoffs 0 through 254, including all reachable cutoffs, with arbitrary
+  child bounds and possible sharing. A skipped variable edit preserves the
+  index without invoking replacement. A saturated child cannot become a
+  finite bound. This assumes the bound table and node IDs stay aligned.
 
 These are local implications, not an induction over the recursive walks.
 They assume correct subjudgments, interning, scoped sort IDs, callback
@@ -88,3 +102,29 @@ AC-3: Require independent
 paired cb9adefe and full Mathlib replay on the integrated revision, no wrong
 or lost decisions or errors, CI and review before claiming gains. The local
 493-case script does not include Mathlib. Test: `python3 scripts/check-arena.py "$archive" "$base" "$head"` and Factory paired Mathlib replay
+
+## Edit optimization gates (LEAN-63)
+
+This base has no dependent let, projection or constant-instance node in the
+product checker, and no iterative WHNF loop. The following integration
+requirements remain open; the local edit proof does not cover those paths.
+
+AC-1: Preserve open terms, argument mismatches and scope errors. On the
+shared checker also require per-node let and projection proofs and separate
+tests for success-only, projection-free instance reuse keyed by expression,
+ordered parameters and canonical sorts within one stable checker.
+Test: `cargo test --locked --test cli products::`, `bash scripts/check-proof.sh`;
+on integration require `dependent_let_bounds_and_projection` and `instance_keys_and_obligations`.
+
+AC-2: Keep depth and work limits unchanged. Check zero lifts, exhausted
+budgets and saturated bounds. On integration additionally require a long
+iterative reduction to succeed while recursive descent and cyclic reduction
+remain bounded. Test: `unaffected_rewrites_charge_only_the_entry` and
+`product_limits_decline`; on integration require `iterative_whnf_consumes_work_not_stack`
+and `opacity_and_resource_failure_are_not_conversion`.
+
+AC-3: Require pinned Lean and forged inputs, then compare each change
+separately against the same pinned integration on the VM. Require no lost
+decisions, errors or wrong verdicts on the 493 cases and full Mathlib, plus
+paired genuine and synthetic retired instructions and peak RSS. Neither a
+prefix nor a combined trial establishes an individual win. Test: `bash scripts/check-products.sh`, `python3 scripts/check-arena.py "$archive" "$base" "$head"`, Factory full Mathlib replay and the [matched-head guard](performance.md#ac-3-matched-head-instruction-guard)

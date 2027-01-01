@@ -336,7 +336,7 @@ failed checks and four satisfied covers for lookup and each prefix harness,
 five for application, three each for `guarded_level_rules`,
 `exact_simultaneous_bindings` and `complete_signature`, and two each
 for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
-The five [scoped product harnesses](products.md) have fifteen covers in total.
+The six [scoped product harnesses](products.md) have twenty covers in total.
 The six [structure harnesses](structures.md) have fifteen covers;
 the shared `motive_universes` harness has three more.
 The four [enumeration harnesses](enumerations.md) have eleven covers.
