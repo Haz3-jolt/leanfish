@@ -16,3 +16,9 @@ inductive Forks (α β : Type u) where
 inductive Canopy (α : Type u) where
   | leaf : Canopy α
   | branch : Forks (Canopy α) α → Canopy α
+
+inductive Outline where
+  | blank
+  | title
+  | section : Array Outline → Outline
+  | pair : Outline → Outline → Outline

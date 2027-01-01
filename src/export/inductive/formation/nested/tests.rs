@@ -25,7 +25,7 @@ fn rollback(input: &str, changes: &[(&str, &str)]) {
     }
 }
 
-fn reject_forged_indices(input: &str, recursors: &[u32]) {
+fn reject_forged_indices(input: &str, recursors: &[u32]) -> Declarations {
     let (prefix, _) = input.rsplit_once(r#"{"inductive""#).unwrap();
     let (result, prior) = check(prefix);
     result.unwrap();
@@ -36,6 +36,33 @@ fn reject_forged_indices(input: &str, recursors: &[u32]) {
         let (result, retained) = check(&input.replace(&source, &target));
         assert_eq!(result, Err(Invalid("nested inductive recursor")), "{name}");
         assert_eq!(retained, prior, "published part of {target}");
+    }
+    prior
+}
+
+#[test]
+fn constructor_parameters_are_checked_in_family_scope() {
+    let (prefix, group) = TREE.rsplit_once(r#"{"inductive""#).unwrap();
+    let constructor = |domain| {
+        let group = group.replace(r#""type":69"#, r#""type":184"#);
+        format!(
+            r#"{prefix}{{"ie":181,"sort":4}}
+{{"ie":182,"app":{{"fn":59,"arg":3}}}}
+{{"ie":183,"forallE":{{"binderInfo":"implicit","body":67,"name":23,"type":{domain}}}}}
+{{"ie":184,"forallE":{{"binderInfo":"implicit","body":183,"name":3,"type":181}}}}
+{{"inductive"{group}"#
+        )
+    };
+    check(&constructor(181)).0.unwrap();
+    let (result, prior) = check(prefix);
+    result.unwrap();
+    for (domain, error) in [
+        (3, Invalid("product type mismatch")),
+        (182, Unsupported("parameter requires conversion")),
+    ] {
+        let (result, retained) = check(&constructor(domain));
+        assert_eq!(result, Err(error));
+        assert_eq!(retained, prior);
     }
 }
 
@@ -116,25 +143,57 @@ fn nested_registration_is_atomic() {
     );
 }
 
+fn check_two_auxiliaries(input: &str, family: u32, recursors: [u32; 3], call: (&str, &str)) {
+    let record: HashMap<String, Inductive> =
+        serde_json::from_str(input.lines().next_back().unwrap()).unwrap();
+    let group = &record["inductive"];
+    assert_eq!(group.types[0].0.num_nested, 2);
+    assert_eq!(group.recs.len(), 3);
+    for Object(rec) in &group.recs {
+        assert_eq!((rec.num_motives, rec.num_minors), (3, 7));
+    }
+    let (result, declarations) = check(input);
+    result.unwrap();
+    let info = declarations[&NameId(family)].inductive.as_ref().unwrap();
+    assert_eq!((info.num_motives, info.num_minors), (3, 7));
+    for name in recursors {
+        assert!(declarations.contains_key(&NameId(name)));
+    }
+    let prior = reject_forged_indices(input, &recursors);
+    assert_eq!(input.matches(call.0).count(), 1);
+    let (result, retained) = check(&input.replace(call.0, call.1));
+    assert_eq!(result, Err(Invalid("inductive eliminator or rule")));
+    assert_eq!(retained, prior);
+}
+
+#[test]
+#[ignore = "requires the pinned Outline export"]
+fn outline_registration_is_atomic() {
+    let input = std::fs::read_to_string(std::env::var_os("OUTLINE_EXPORT").unwrap()).unwrap();
+    check_two_auxiliaries(
+        &input,
+        20,
+        [30, 45, 46],
+        (r#""arg":3,"fn":291"#, r#""arg":6,"fn":291"#),
+    );
+}
+
 #[test]
 #[ignore = "requires the external Mathlib record 9824 prefix"]
 fn syntax_registration_is_atomic() {
     let input = std::fs::read_to_string(std::env::var_os("MATHLIB_PREFIX").unwrap()).unwrap();
-    let (result, declarations) = check(&input);
-    result.unwrap();
-    let info = declarations[&NameId(1640)].inductive.as_ref().unwrap();
-    assert_eq!((info.num_motives, info.num_minors), (3, 7));
-    for name in [1658, 1669, 1670] {
-        assert!(declarations.contains_key(&NameId(name)));
-    }
-    reject_forged_indices(&input, &[1658, 1669, 1670]);
+    check_two_auxiliaries(
+        &input,
+        1640,
+        [1658, 1669, 1670],
+        (r#""arg":2,"fn":7856"#, r#""arg":4,"fn":7856"#),
+    );
     rollback(
         &input,
         &[
             (r#""rhs":7869"#, r#""rhs":7755"#),
             (r#""rhs":7755"#, r#""rhs":7869"#),
             (r#""rhs":7804"#, r#""rhs":7834"#),
-            (r#""arg":2,"fn":7856"#, r#""arg":4,"fn":7856"#),
         ],
     );
 }

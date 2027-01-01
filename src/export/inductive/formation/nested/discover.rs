@@ -41,6 +41,23 @@ struct Search<'a> {
 }
 
 impl Search<'_> {
+    fn fields(
+        &self,
+        family: &Signature,
+        parameters: &[ExprId],
+        constructor: ExprId,
+    ) -> Check<(Vec<ExprId>, ExprId)> {
+        let (mut domains, result) = self.terms.telescope(constructor, false)?;
+        let prefix = domains
+            .get(..parameters.len())
+            .ok_or(Invalid("missing inductive parameters"))?;
+        let mut checker = Checker::new(self.terms.arena, self.declarations, &family.params)?;
+        for (&expected, &actual) in parameters.iter().zip(prefix) {
+            checker.push_parameter(expected, actual)?;
+        }
+        Ok((domains.split_off(parameters.len()), result))
+    }
+
     fn block(&self, signature: &Signature, base: LevelId) -> Check<Checked> {
         let name = signature.name;
         let info = signature.inductive.as_deref().ok_or(LIMIT)?;
@@ -67,8 +84,7 @@ impl Search<'_> {
         let mut mask = u8::MAX;
         for ctor in &info.constructors {
             let checked = self.declarations.get(&ctor.name).ok_or(LIMIT)?;
-            let (domains, result) = self.terms.telescope(checked.ty, false)?;
-            let fields = self.terms.uniform(&params, domains)?;
+            let (fields, result) = self.fields(signature, &params, checked.ty)?;
             if fields.len() != ctor.num_fields || fields.len() > 8 {
                 return Err(LIMIT);
             }
@@ -247,13 +263,15 @@ pub(super) fn collect(
         declarations,
     };
     let signature = family.decl.signature(decoder, arena)?;
-    let (domains, sort, base) = telescope(&search.terms, &signature)?;
+    let member = signature.name;
+    let overlay = Declarations::from([(member, signature)]);
+    let signature = &overlay[&member];
+    let (domains, sort, base) = telescope(&search.terms, signature)?;
     let origin = Origin {
-        member: signature.name.0,
+        member: member.0,
         parameters: vec![Term::Sort(1); domains.len()],
-        levels: levels(&signature),
+        levels: levels(signature),
     };
-    let overlay = Declarations::from([(signature.name, signature)]);
     let mut instance = Instance {
         origin,
         sort,
@@ -267,10 +285,7 @@ pub(super) fn collect(
             .iter()
             .find(|Object(ctor)| decoder.name(ctor.decl.name) == Ok(name))
             .ok_or(MISMATCH)?;
-        let (params, _) = search
-            .terms
-            .telescope(arena.resolve(ctor.decl.r#type)?, false)?;
-        let fields = search.terms.uniform(&domains, params)?;
+        let (fields, _) = search.fields(signature, &domains, arena.resolve(ctor.decl.r#type)?)?;
         for (prior, domain) in fields.into_iter().enumerate() {
             if search.terms.mentions(domain, &overlay)? {
                 let (arguments, body) = search.terms.telescope(domain, false)?;

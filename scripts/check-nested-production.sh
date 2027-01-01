@@ -1,4 +1,5 @@
 set -euo pipefail
+[[ $# -le 1 ]]
 cd "$(dirname "$0")/.."
 lean --version | grep -F '4b0b4e960f459d46bcc702df65fcda065cba602f'
 mkdir -p target
@@ -38,10 +39,15 @@ reject_indices() {
     done
 }
 
+check_atomic() {
+    cargo test --release --locked --lib "export::inductive::formation::nested::tests::$1" \
+        -- --ignored --exact | grep -F 'test result: ok. 1 passed;'
+}
+
 for module in Nested NestedAux NestedProduction; do
     lean -R tests/fixtures -o "$work/$module.olean" "tests/fixtures/$module.lean" >"$work/$module.log"
 done
-for pair in Nested:Tree Nested:Grove NestedAux:Rose NestedProduction:Diagram NestedProduction:Canopy; do
+for pair in Nested:Tree Nested:Grove NestedAux:Rose NestedProduction:Diagram NestedProduction:Canopy NestedProduction:Outline; do
     name=${pair#*:}
     leanexport "${pair%:*}" -- "$name" >"$work/$name.ndjson"
     accept "$work/$name.ndjson"
@@ -52,12 +58,17 @@ sed 's/"type":153/"type":152/' "$work/Tree.ndjson" >"$work/forged.ndjson"
 check_failure 2 'unsupported: inductive arity requires reduction'
 reject "$work/Tree.ndjson" 's/"arg":6,"fn":168/"arg":3,"fn":168/' Tree.rec_1 'inductive eliminator or rule'
 cargo test --locked --lib export::inductive::formation::nested::tests
+reject_indices "$work/Outline.ndjson" Outline 30 45 46
+reject "$work/Outline.ndjson" 's/"arg":3,"fn":291/"arg":6,"fn":291/' Outline.rec_2 'inductive eliminator or rule'
+OUTLINE_EXPORT="$work/Outline.ndjson" check_atomic outline_registration_is_atomic
 
-if [[ $# == 1 ]]; then
-    export MATHLIB_PREFIX=$1
-    test "$(wc -l <"$1")" = 9824
-    accept "$1"
-    reject_indices "$1" Lean.Syntax 1658 1669 1670
-    reject "$1" 's/"arg":2,"fn":7856/"arg":4,"fn":7856/' Lean.Syntax.rec_1 'inductive eliminator or rule'
-    cargo test --locked --lib syntax_registration_is_atomic -- --ignored
+if [[ $# == 1 || -n ${MATHLIB_PREFIX:-} ]]; then
+    export MATHLIB_PREFIX=${1-$MATHLIB_PREFIX}
+    test "$(wc -l <"$MATHLIB_PREFIX")" = 9824
+    accept "$MATHLIB_PREFIX"
+    reject_indices "$MATHLIB_PREFIX" Lean.Syntax 1658 1669 1670
+    reject "$MATHLIB_PREFIX" 's/"arg":2,"fn":7856/"arg":4,"fn":7856/' Lean.Syntax.rec_1 'inductive eliminator or rule'
+    check_atomic syntax_registration_is_atomic
+else
+    echo 'Private Lean.Syntax differential not run: supply the Mathlib record 9824 prefix.' >&2
 fi
