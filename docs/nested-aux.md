@@ -132,10 +132,10 @@ semantics or end-to-end soundness.
 
 ## Frozen replay and integration
 
-Using `bin` and `check_decline` from the isolated replay, check the first
-diagnostic as well as the exit status. These observations are for the locked
-release with `b24bf52a696d` integrated (R-1021), not requirements to keep
-declining forever.
+Using `bin` and `check_decline` from the isolated replay, run this in Bash
+to check the first diagnostic as well as the exit status. These observations
+are for the locked release with `eef75463ee49` integrated (R-1092), not
+requirements to keep declining forever.
 
 ```sh
 archive=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
@@ -152,7 +152,7 @@ for file in good/other/nested-{binder-index,pi-arg-nested,via-second-mutual}.ndj
   case "$file" in
     */nested-pi-arg-nested.ndjson) reason='nested inductive recursors' ;;
     */nested-via-second-mutual.ndjson) reason='group size' ;;
-    */nested-binder-index.ndjson) reason='structure shape' ;;
+    */nested-binder-index.ndjson) reason='structure formation or field' ;;
     */nested-name-capture.ndjson) reason='constant in scoped product' ;;
   esac
   check_decline target/replay.ndjson "$reason" || exit 1
@@ -161,7 +161,7 @@ done
 
 | Unmodified case | Lean default kernel | Locked release stdin (exit 2) |
 | --- | --- | --- |
-| `good/other/nested-binder-index` | accept 0 | unsupported: structure shape |
+| `good/other/nested-binder-index` | accept 0 | unsupported: structure formation or field |
 | `good/other/nested-pi-arg-nested` | accept 0 | unsupported: nested inductive recursors |
 | `good/other/nested-via-second-mutual` | accept 0 | unsupported: group size |
 | `bad/bugs/nested-name-capture` | reject 1, `boom` type mismatch | unsupported: constant in scoped product |
@@ -220,7 +220,17 @@ checked declarations and zero whole-file gains**: production sources are
 unchanged from the base. All 24 local Kani harnesses passed, including
 the two export 3.1 checks and four auxiliary checks.
 
-Per P-2960, Factory must record the full base and **published** post-snapshot
+### Current integration gate
+
+P-7245 compared divergent tips: `eef75463ee49` was not an ancestor of
+`ddfeda5f12d1`. The R-1092 provider merge `9036a74455049fd45a2924b385abcd2651e1e59a`
+has `eef75463ee4932f5950d07bb4b23786732f87c82` as a direct parent. It retains
+the indexed CI setup and the auxiliary proofs. Local locked replay matched
+the base on all 493 cases (64 accepted, 41 invalid, 28 malformed, 360
+declined). No production changes or gains. This is **not** independent
+evidence for the published snapshot or full Mathlib.
+
+Per P-7369, Factory must record the full base and **published** post-snapshot
 C-34 head SHAs on the LEAN-44 board before independent replay. Set `BASE_SHA`
 and `HEAD_SHA` from that record, not the local merge. Use fresh remote-tracking
 refs and check out the pinned head. The script checks ancestry before building
