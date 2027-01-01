@@ -84,7 +84,12 @@ those general claims.
 
 Build with `cargo build --release --locked` on x86-64 Linux, Rust 1.100.0.
 `scripts/check-indexed.sh` uses Lean 4.38.0-rc1
-(`4b0b4e960f459d46bcc702df65fcda065cba602f`, export 3.2.0). It regenerates
+(`4b0b4e960f459d46bcc702df65fcda065cba602f`, export 3.2.0). If `lean` cannot
+import `Lean`, the script tries the pinned elan toolchain, then downloads it
+into a temporary directory under `target/` (about 3.5 GiB installed). On
+Ubuntu it can extract elan locally with `apt-get download` and `dpkg-deb`
+if needed. CI starts with an Init-only prefix and runs the indexed and
+enumeration checks against a fresh pinned installation. The script regenerates
 `tests/fixtures/indexed.ndjson` from `Indexed.lean` and compares bytes.
 `leanchecker --from-export` and the release binary separately accept the
 60-record `TraceAt` export (`u` → `u_1`), `Compass.Bearing` (`w` → `u`),
