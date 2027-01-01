@@ -51,9 +51,8 @@ fn field_type(
         let lifted = substitute(parameters, earlier, ty.len(), index).ok_or(Unsupported(
             "dependent or out-of-scope projection component",
         ))?;
-        ty.push(BinderType::Var(lifted));
+        ty.insert(0, BinderType::Var(lifted));
         let Some(body) = rest else {
-            ty.reverse();
             return Ok(ty);
         };
         field = body;
