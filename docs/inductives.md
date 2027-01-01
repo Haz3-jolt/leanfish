@@ -184,6 +184,14 @@ with `max` and `imax` over slots 63 and 127 (zero-based), both directly
 and as function domains. Each case checks a forged final rule argument,
 a field exceeding the family universe, an unbound unused argument and
 incorrect arity against pinned Lean and on the rollback path.
+`SuccessorsMax20Slots` and `SuccessorsMax22Slots` vary all operands of a
+maximum under 170 successors across 4,000 fields, then raise just one
+operand in the out-of-bounds case. `SuccessorsApplied` cases instead apply
+a unary type function in each of 2,000 fields. Its product signature returns
+a sort 380 successors above a varying parameter, with 1, 64 or 128 supplied
+arguments; a 128-argument control uses 360 successors. All six cases repeat
+the final-rule, level, scope and arity checks (the one-argument scope fault
+necessarily changes a referenced slot).
 `AliasMaximum5` and
 `AliasMaximum800` combine those checks with a sort alias whose nested
 `imax` uses a shared maximum of 96 parameters. `DistinctAliasMaximum4`

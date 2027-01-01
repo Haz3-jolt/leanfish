@@ -45,6 +45,37 @@ fn projection_receiver_head() {
 }
 
 #[test]
+fn projection_before_constructor_inference_preserves_universe_checks() {
+    let (parcel, _) = include_str!("../fixtures/structures.ndjson")
+        .split_once(r#"{"in":11,"#)
+        .unwrap();
+    for (level, expected) in [(0, ""), (4, "invalid")] {
+        let input = append(
+            parcel,
+            &[
+                json!({"il":4,"succ":0}),
+                json!({"ie":28,"sort":0}),
+                json!({"ie":29,"const":{"name":1,"us":[0]}}),
+                app(30, 29, 28),
+                json!({"ie":31,"proj":{"typeName":1,"idx":0,"struct":2}}),
+                json!({"ie":32,"const":{"name":4,"us":[0]}}),
+                app(33, 32, 28),
+                app(34, 33, 2),
+                json!({"ie":35,"const":{"name":4,"us":[level]}}),
+                app(36, 35, 28),
+                app(37, 36, 4),
+                binding(38, 30, 34, 37),
+                binding(39, 28, 31, 38),
+                binder(40, "lam", 30, 39),
+                binder(41, "forallE", 30, 30),
+                definition(8, 41, 40),
+            ],
+        );
+        verdict(&input, expected);
+    }
+}
+
+#[test]
 fn dependent_projection_under_binders() {
     let prefix = append(
         include_str!("../fixtures/nbox.ndjson"),
