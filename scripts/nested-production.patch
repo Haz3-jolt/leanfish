@@ -1,0 +1,343 @@
+diff --git a/examples/nested/rules.rs b/src/export/inductive/formation/nested/rules.rs
+similarity index 99%
+rename from examples/nested/rules.rs
+rename to src/export/inductive/formation/nested/rules.rs
+--- a/examples/nested/rules.rs
++++ b/src/export/inductive/formation/nested/rules.rs
+@@ -3,3 +3,3 @@
+ #[cfg(kani)]
+-#[path = "../../src/export/recursive/field.rs"]
++#[path = "../../../recursive/field.rs"]
+ pub mod field;
+diff --git a/examples/nested_aux/term.rs b/src/export/inductive/formation/nested/term.rs
+similarity index 100%
+rename from examples/nested_aux/term.rs
+rename to src/export/inductive/formation/nested/term.rs
+diff --git a/examples/nested_aux/specialize.rs b/src/export/inductive/formation/nested/specialize.rs
+similarity index 99%
+rename from examples/nested_aux/specialize.rs
+rename to src/export/inductive/formation/nested/specialize.rs
+--- a/examples/nested_aux/specialize.rs
++++ b/src/export/inductive/formation/nested/specialize.rs
+@@ -3,3 +3,3 @@
+
+-use leanfish::CheckError::{self, Unsupported};
++use super::CheckError::{self, Unsupported};
+ pub use term::{Call, Head, Term};
+diff --git a/src/term.rs b/src/term.rs
+--- a/src/term.rs
++++ b/src/term.rs
+@@ -151,4 +151,17 @@
+
+ impl Arena {
++    pub(crate) fn scratch<T>(&mut self, check: impl FnOnce(&mut Self) -> T) -> T {
++        let start = self.expressions.len();
++        let result = check(self);
++        self.expressions.truncate(start);
++        result
++    }
++
++    pub(crate) fn temporary(&mut self, expr: Expr) -> Result<ExprId, CheckError> {
++        let index = u32::try_from(self.expressions.len())
++            .map_err(|_| CheckError::Unsupported("nested expression limit"))?;
++        self.push(index, expr)
++    }
++
+     #[cfg(kani)]
+     pub(crate) fn model(expressions: Vec<Expr>) -> Self {
+--- a/src/export/inductive.rs
++++ b/src/export/inductive.rs
+@@ -241,7 +241,4 @@
+             return Err(Malformed("unlisted constructor"));
+         }
+-        if nested {
+-            return Err(Unsupported("nested inductive recursors"));
+-        }
+         if !recs.is_empty() {
+             return Err(Malformed("unlisted recursor"));
+--- a/src/export/inductive/formation.rs
++++ b/src/export/inductive/formation.rs
+@@ -15,4 +15,6 @@
+ use std::io::BufRead;
+
++mod nested;
++
+ pub(super) type Check<T> = Result<T, CheckError>;
+
+@@ -40,4 +42,5 @@
+
+ pub(super) struct Group {
++    pub restored: Vec<(NameId, ExprId)>,
+     pub parameters: Vec<ExprId>,
+     pub levels: Vec<NameId>,
+@@ -183,6 +186,16 @@
+             .position(|owner| owner.name == *name)
+             .ok_or(Invalid("foreign inductive family"))?;
+-        self.terms.levels(levels, &self.group.levels)?;
+         let params = self.group.parameters.len();
++        if !self.group.restored.is_empty() && !self.overlay.contains_key(name) {
++            self.terms.applied(
++                &self.group,
++                expr,
++                *name,
++                &self.group.slots(),
++                params + prior,
++            )?;
++            return Ok((family, Vec::new()));
++        }
++        self.terms.levels(levels, &self.group.levels)?;
+         if args.len() != params + self.group.families[family].indices.len() {
+             return Err(Invalid("family application arity"));
+@@ -226,5 +239,6 @@
+                 }
+                 let (head, _) = self.terms.spine(body)?;
+-                if !matches!(arena.get(head), Expr::Const{name,..} if self.overlay.contains_key(name))
++                if !matches!(arena.get(head), Expr::Const { name, .. }
++                    if self.overlay.contains_key(name) || self.group.restored.iter().any(|(key, _)| key == name))
+                 {
+                     return Err(Unsupported("nested recursive occurrence"));
+@@ -311,6 +325,22 @@
+         self,
+         decoder: &Decoder<impl BufRead>,
++        arena: &mut Arena,
++        declarations: &Declarations,
++    ) -> Check<CheckedGroup> {
++        if self.types.iter().any(|Object(ty)| ty.num_nested != 0) {
++            return arena.scratch(|arena| {
++                let plan = nested::prepare(&self, decoder, arena, declarations)?;
++                self.check_group(decoder, arena, declarations, Some(plan))
++            });
++        }
++        self.check_group(decoder, arena, declarations, None)
++    }
++
++    fn check_group(
++        self,
++        decoder: &Decoder<impl BufRead>,
+         arena: &Arena,
+         declarations: &Declarations,
++        nested: Option<nested::Plan>,
+     ) -> Check<CheckedGroup> {
+         let terms = Terms::new(arena);
+@@ -327,4 +357,5 @@
+         };
+         let mut group = Group {
++            restored: Vec::new(),
+             parameters,
+             levels: first_signature.params,
+@@ -386,4 +417,7 @@
+             group,
+         };
++        if let Some(plan) = nested {
++            plan.complete(&mut formation, decoder, &mut recs)?;
++        }
+         for (index, &(ty, rec)) in owners.iter().enumerate() {
+             if rec.rules.len() != if ty.has_large_elim { ty.ctors.len() } else { 0 } {
+@@ -400,5 +434,7 @@
+                 }
+                 let rhs = match rec.rules.get(tag) {
+-                    Some(Object(rule)) if decoder.name(rule.ctor)? == name => {
++                    Some(Object(rule))
++                        if decoder.name(rule.ctor)? == name && rule.nfields == ctor.num_fields =>
++                    {
+                         Some(arena.resolve(rule.rhs)?)
+                     }
+@@ -439,5 +475,6 @@
+         formation.terms.eliminators(&formation.group)?;
+         let mut members = Vec::new();
+-        for (mut family, (ty, rec)) in formation.group.families.into_iter().zip(owners) {
++        let mut families = formation.group.families.into_iter();
++        for ((ty, rec), mut family) in owners.into_iter().zip(families.by_ref()) {
+             let mut signature = formation
+                 .overlay
+@@ -448,6 +485,6 @@
+                 num_params: formation.group.parameters.len(),
+                 num_indices: family.indices.len(),
+-                num_motives: self.types.len(),
+-                num_minors: self.ctors.len(),
++                num_motives: rec.num_motives as usize,
++                num_minors: rec.num_minors as usize,
+                 has_projections: ty.has_projections,
+                 has_eta: ty.has_eta,
+@@ -470,4 +507,5 @@
+             members.push(family.rec);
+         }
++        members.extend(families.map(|family| family.rec));
+         Ok(CheckedGroup(members))
+     }
+--- a/src/export/inductive/schema.rs
++++ b/src/export/inductive/schema.rs
+@@ -207,5 +207,21 @@
+     }
+
+-    fn applied(
++    pub(super) fn restored_prefix(
++        &self,
++        mut term: ExprId,
++        fields: &[usize],
++        depth: usize,
++    ) -> Check<ExprId> {
++        for &slot in fields.iter().rev() {
++            let Expr::App { function, argument } = *self.arena.get(term) else {
++                return Err(MISMATCH);
++            };
++            self.variable(argument, slot, depth)?;
++            term = function;
++        }
++        Ok(term)
++    }
++
++    pub(super) fn applied(
+         &self,
+         group: &Group,
+@@ -215,4 +231,11 @@
+         depth: usize,
+     ) -> Check<()> {
++        if let Some(&(_, prefix)) = group.restored.iter().find(|(key, _)| *key == name) {
++            let (params, fields) = slots
++                .split_at_checked(group.parameters.len())
++                .ok_or(MISMATCH)?;
++            let actual = self.restored_prefix(term, fields, depth)?;
++            return self.copy(prefix, actual, params, depth);
++        }
+         let (head, args) = self.spine(term)?;
+         self.constant(head, name, &group.levels)?;
+@@ -378,5 +401,5 @@
+
+ impl Group {
+-    fn slots(&self) -> Vec<usize> {
++    pub(super) fn slots(&self) -> Vec<usize> {
+         (0..self.parameters.len()).collect()
+     }
+--- a/examples/nested/main.rs
++++ b/examples/nested/main.rs
+@@ -3,2 +3,3 @@
+ pub mod recursive;
++#[path = "../../src/export/inductive/formation/nested/rules.rs"]
+ mod rules;
+--- a/tests/nested_aux.rs
++++ b/tests/nested_aux.rs
+@@ -1,5 +1,5 @@
+-#[path = "../examples/nested_aux/specialize.rs"]
++#[path = "../src/export/inductive/formation/nested/specialize.rs"]
+ mod specialize;
+
+-use leanfish::CheckError::Unsupported;
++use leanfish::CheckError::{self, Unsupported};
+ use specialize::Head::Original;
+--- a/tests/nested.rs
++++ b/tests/nested.rs
+@@ -211,10 +211,10 @@
+
+ #[test]
+-fn classification_never_authorizes_acceptance() {
++fn classification_requires_verified_recursor_rules() {
+     assert!(validate(EXPORT.as_bytes()).is_ok());
+-    assert_eq!(
+-        leanfish::check_export(EXPORT.as_bytes()),
+-        Err(Unsupported("nested inductive recursors"))
+-    );
++    let forged = variant(|records| group(records, 1)["recs"][1]["rules"][1]["rhs"] = json!(144));
++    assert!(validate(forged.as_bytes()).is_ok());
++    assert!(leanfish::check_export(forged.as_bytes()).is_err());
++    leanfish::check_export(EXPORT.as_bytes()).unwrap();
+     let binary = std::env::var_os("LEANFISH_TEST_BIN")
+         .unwrap_or_else(|| env!("CARGO_BIN_EXE_leanfish").into());
+@@ -232,5 +232,5 @@
+         .unwrap();
+     let output = child.wait_with_output().unwrap();
+-    assert_eq!(output.status.code(), Some(2));
+-    assert_eq!(output.stderr, b"unsupported: nested inductive recursors\n");
++    assert_eq!(output.status.code(), Some(0));
++    assert!(output.stderr.is_empty());
+ }
+--- a/scripts/check-nested.sh
++++ b/scripts/check-nested.sh
+@@ -37,6 +37,6 @@
+ checked_declarations = runpy.run_path("scripts/check-arena.py")["checked_declarations"]
+ with open(sys.argv[2], "rb") as tree:
+-    if checked_declarations(sys.argv[1], tree) != 4:
+-        sys.exit("expected only Chain, its two constructors and its recursor")
++    if checked_declarations(sys.argv[1], tree) != 8:
++        sys.exit("expected Chain and Tree including both Tree recursors")
+ PY
+ LEANFISH_TEST_BIN="$release/leanfish" cargo test --locked --test nested
+--- a/scripts/check-proof.sh
++++ b/scripts/check-proof.sh
+@@ -21,3 +21,3 @@
+ for harness in auxiliary_freshness auxiliary_binder_shift auxiliary_uniform_arguments auxiliary_inverse; do
+-    timeout -k 10s 120s kani examples/nested_aux/term.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
++    timeout -k 10s 120s kani src/export/inductive/formation/nested/term.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
+ done
+@@ -28,2 +28,3 @@
+                export::recursive::direct_call_operand \
++               export::inductive::formation::nested::proofs::{temporary_rollback,restored_constructor} \
+                export::inductive::formation::singleton_elimination \
+@@ -50,3 +51,3 @@
+ for harness in eligible_positions nested_spines; do
+-    timeout -k 10s 120s kani examples/nested/rules.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
++    timeout -k 10s 120s kani src/export/inductive/formation/nested/rules.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
+ done
+--- a/scripts/test-kani-concurrency.sh
++++ b/scripts/test-kani-concurrency.sh
+@@ -53,2 +53,3 @@
+     for harness in kernel::structure::structure_application lifted_field structure_rule \
++                   export::inductive::formation::nested::proofs::{temporary_rollback,restored_constructor} \
+                    export::inductive::formation::singleton_elimination \
+--- a/docs/nested.md
++++ b/docs/nested.md
+@@ -1,2 +1,6 @@
+ # Nested occurrences (LEAN-41)
++
++This records the isolated probe before [production integration](nested-production.md).
++The shared classifier now lives in `src/export/inductive/formation/nested/rules.rs`.
++Production verdicts below describe the earlier revisions only.
+
+--- a/docs/nested-aux.md
++++ b/docs/nested-aux.md
+@@ -1,2 +1,6 @@
+ # Nested auxiliary families: isolated transformation
++
++This records the isolated transformer before [production integration](nested-production.md).
++The shared implementation now lives in `src/export/inductive/formation/nested/`.
++Production verdicts below describe the earlier revisions only.
+
+--- a/docs/inductives.md
++++ b/docs/inductives.md
+@@ -34,4 +34,5 @@
+ large elimination (see `Truce`). Nested groups can have auxiliary recursors
+-with rules referring outside the group; check references but decline that
+-shape before enforcing the ordinary recursor correspondence.
++with rules referring outside the group. Check references, then enforce
++ownership and rule counts against [specialized checked containers](nested-production.md)
++instead of the original group's constructors alone.
+
+@@ -87,4 +88,4 @@
+
+-Nested auxiliaries (including the isolated LEAN-41/44 work), noncanonical
+-telescopes requiring conversion, and excess work are not generalized here.
++Nested auxiliaries outside that fragment, noncanonical telescopes requiring
++conversion, and excess work are not generalized here.
+ The schema traversal budget is two million steps per group, in addition to
+--- a/docs/soundness.md
++++ b/docs/soundness.md
+@@ -447,3 +447,4 @@
+ mutual definitions, axioms, unsafe or partial definitions, opaque declarations,
+-quotients, nested inductives, recursive reduction, general type aliases, lets, projections,
++quotients, nested inductives outside the [checked fragment](nested-production.md),
++recursive reduction, general type aliases, lets, projections,
+ literals and expression metadata. Outside the scoped product fragment the
+--- a/README.md
++++ b/README.md
+@@ -21,3 +21,4 @@
+ [enumerations](docs/enumerations.md) and [indexed reflexivity](docs/indexed.md).
+-Nested inductives, general
++The checker validates [bounded nested groups](docs/nested-production.md)
++without granting auxiliary recursor reduction. General
+ conversion, projection execution and full Mathlib checking remain unsupported.
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -31,2 +31,3 @@
+           export PATH="$(lean --print-prefix)/bin:$PATH"
++          bash scripts/check-nested-production.sh
+           bash scripts/check-enumerations.sh
