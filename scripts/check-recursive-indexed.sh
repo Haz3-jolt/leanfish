@@ -40,18 +40,18 @@ compare() {
     expect "$6" "$7" "$release/leanfish"
 }
 
-compare Shift 0 'accepts the solution' 0 'prerequisite only: indexed constructors' 2 'unsupported: structure shape'
-for family in Carry Stride; do
-    compare "$family" 0 'accepts the solution' 0 'prerequisite only: indexed constructors' 2 'unsupported: inductive semantics'
+for family in Shift Carry Stride; do
+    compare "$family" 0 'accepts the solution' 0 'prerequisite only: indexed constructors' 0 ''
 done
 for case_id in result-parameter field-parameter; do
-    compare "$case_id" 1 'must be applied to the parameters' 1 'invalid: nonuniform parameter' 2 'unsupported: structure shape'
+    compare "$case_id" 1 'must be applied to the parameters' 1 'invalid: nonuniform parameter' 1 'invalid: inductive eliminator or rule'
 done
-compare result-index 1 'invalid return type' 1 'invalid: recursive occurrence in index' 2 'unsupported: structure shape'
-compare field-index 1 'non valid occurrence' 1 'invalid: recursive occurrence in index' 2 'unsupported: structure shape'
-compare dependent-index 1 'application type mismatch' 1 'invalid: index type' 2 'unsupported: inductive semantics'
+compare result-index 1 'invalid return type' 1 'invalid: recursive occurrence in index' 1 'invalid: recursive family in index'
+compare field-index 1 'non valid occurrence' 1 'invalid: recursive occurrence in index' 1 'invalid: recursive family in index'
+compare dependent-index 1 'application type mismatch' 1 'invalid: index type' 1 'invalid: product type mismatch'
+compare recursion-flag 1 'Invalid inductive type' 0 'prerequisite only: indexed constructors' 2 'unsupported: inconsistent recursion flag'
 compare 053 1 'invalid return type' 1 'invalid: recursive occurrence in index' 1 'malformed: inconsistent recursor parameters'
-compare 095 0 'accepts the solution' 2 'unsupported: additional records' 2 'unsupported: structure formation or field'
+compare 095 0 'accepts the solution' 2 'unsupported: additional records' 0 ''
 for case_id in 096 097; do
-    compare "$case_id" 1 'invalid projection' 2 'unsupported: additional records' 2 'unsupported: structure formation or field'
+    compare "$case_id" 1 'invalid projection' 2 'unsupported: additional records' 1 'invalid: projection receiver type mismatch'
 done
