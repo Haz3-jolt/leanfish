@@ -6,6 +6,8 @@ use std::collections::{HashMap, HashSet};
 use std::io::BufRead;
 
 mod arity;
+#[cfg_attr(not(any(test, kani)), allow(dead_code))]
+pub(super) mod elim;
 #[cfg(test)]
 mod enumeration;
 #[cfg(kani)]
