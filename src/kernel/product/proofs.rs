@@ -47,11 +47,17 @@ fn application() {
     let function: Node = kani::any();
     let argument: Id = kani::any();
     let actual: Id = kani::any();
-    let result = function.application(argument, actual, |_, _| CONVERSION);
+    let convertible: bool = kani::any();
+    let result = function.application(argument, actual, |left, right| {
+        assert_eq!(left, actual);
+        assert!(matches!(function, Node::Pi(domain, _) if domain == right));
+        convertible.then_some(()).ok_or(CONVERSION)
+    });
     match function {
-        Node::Pi(domain, body) if domain == actual => {
+        Node::Pi(domain, body) if domain == actual || convertible => {
             assert_eq!(result, Ok((body, Edit::Substitute(argument))));
             kani::cover!(argument != actual);
+            kani::cover!(domain != actual && convertible);
         }
         _ => {
             assert!(result.is_err());

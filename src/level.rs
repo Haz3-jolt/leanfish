@@ -125,6 +125,7 @@ pub struct Scope<'a> {
     substitution: HashMap<NameId, Normal>,
     memo: HashMap<LevelId, Option<Normal>>,
     sorts: HashMap<Normal, usize>,
+    captured: HashMap<usize, Normal>,
     budget: usize,
 }
 
@@ -139,6 +140,7 @@ impl<'a> Scope<'a> {
             substitution: Self::bind(params, arguments.map(Ok))?,
             memo: HashMap::new(),
             sorts: HashMap::new(),
+            captured: HashMap::new(),
             budget: 4_000_000,
         })
     }
@@ -202,6 +204,39 @@ impl<'a> Scope<'a> {
             self.memo[&level].clone().ok_or(LIMIT)
         });
         let substitution = Self::bind(params, arguments)?;
+        self.with_substitution(substitution, check)
+    }
+
+    pub(crate) fn capture_sort(&mut self, level: LevelId) -> Result<usize, CheckError> {
+        let sort = self.sort(level)?;
+        if let std::collections::hash_map::Entry::Vacant(entry) = self.captured.entry(sort) {
+            entry.insert(if sort == 0 {
+                Normal::default()
+            } else {
+                self.memo[&level].clone().ok_or(LIMIT)?
+            });
+        }
+        Ok(sort)
+    }
+
+    pub(crate) fn instantiate_sort(
+        &mut self,
+        params: &[NameId],
+        arguments: &[usize],
+        level: LevelId,
+    ) -> Result<usize, CheckError> {
+        let forms = arguments
+            .iter()
+            .map(|id| self.captured.get(id).cloned().ok_or(LIMIT));
+        let substitution = Self::bind(params, forms)?;
+        self.with_substitution(substitution, |scope| scope.sort(level))
+    }
+
+    fn with_substitution<T>(
+        &mut self,
+        substitution: HashMap<NameId, Normal>,
+        check: impl FnOnce(&mut Self) -> Result<T, CheckError>,
+    ) -> Result<T, CheckError> {
         let caller = std::mem::replace(&mut self.substitution, substitution);
         let memo = std::mem::take(&mut self.memo);
         let result = check(self);

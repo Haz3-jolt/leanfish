@@ -26,14 +26,22 @@ The fallback shares earlier verified declarations with the simple walk.
 family overlay during constructor checking. A constant node carries its name
 and an interned list of normalized universe arguments. `Scope::with_arguments`
 checks arity and caller scope before lowering the closed signature in that
-instance. A checked definition whose body is a sort exposes that sort under
-the same universe substitution. Separately from the full judgment, the store
-reuses a successfully normalized sort body by declaration name and the
-normalized arguments at all formal slots occurring in its level. The slot
-walk follows both operands of `max` and `imax`. Even under a temporary
-substitution, sort IDs belong to the same checker, and lookup uses the
-current caller's arguments, not raw level IDs. This does not skip arity or
-scope checks on unused arguments or change the key for the declared type.
+instance. Inference uses the checked signature even for a definition whose
+body is a sort. The term, including one nested in a product, can instead
+refer to a deferred sort keyed by declaration name and normalized arguments
+at every formal slot occurring in its level. The slot walk follows both
+operands of `max` and `imax`. `Scope::capture_sort` retains the corresponding
+normal forms by checker-local ID, not raw level ID: a temporary substitution
+used to lower a signature may be gone by the time the sort is needed.
+This does not skip arity or scope checks on unused arguments or change the
+key for the declared type.
+
+Expose the body when a type must itself be a sort, or when comparing
+different sort or alias nodes. Rebind the captured forms in a fresh memo
+under the same level budget and cache only successful normalization.
+Comparison skips identical nodes and checks both children of differing
+products, lambdas or applications on a work stack, charging a visit per
+decomposition. A mismatch under an application still declines.
 Other definition heads that obstruct a sort,
 function or equality judgment require conversion, unlike rigid constants.
 Applications of a checked definition `fun x : Sort u => x` can
@@ -95,7 +103,9 @@ is closed. Other terms use ordinary inference, including non-sort arguments.
   three numeric levels. Actual sort IDs are **not** numbers to maximize:
   production uses the guarded level join, not the proof callback.
 * `application`: arbitrary inputs select the codomain and substitution of
-  the supplied term exactly for a product and matching domain ID.
+  the supplied term exactly for a product with a matching domain ID or a
+  successful comparison of the actual type with the domain. The comparison
+  result is symbolic; the proof does not establish alias conversion itself.
 * `binder_cutoffs` checks child selection, binder depth, reconstruction and
   the loose-variable bound for arbitrary child bounds at cutoffs below 128.
   `variable_edits` checks

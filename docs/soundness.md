@@ -182,7 +182,8 @@ For [polymorphic 3.1.0 declarations](export31.md), the simple walk's
 decline is final: the retry could introduce an incompatible implicit `imax`.
 The scoped retry does not reuse the prefix cache or a partial typing result.
 It checks constant lookups and universe arguments, interning the name and
-normalized arguments unless a checked sort alias exposes a sort directly.
+normalized arguments. Checked sort aliases use their declared type for
+inference and defer body normalization to sort exposure or comparison.
 A product used only as a theorem term does not by itself trigger this fallback.
 
 Contexts list binder types oldest first; `#0` is the newest variable. A

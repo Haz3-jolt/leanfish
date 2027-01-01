@@ -179,8 +179,11 @@ level, an unbound argument and a missing argument at each width. The distinct
 cases put the unbound argument in the discarded slot. `EqualAliasMaximum`
 and `SuccessorAliasMaximum` instead nest five live `imax` joins with the
 96-parameter maximum on the left and either that maximum or its successor
-as the innermost right operand. Each checks a single alias field, including
-raising its universe beyond the family bound. The `Pi` variants also test
+as the innermost right operand. `RepeatedAliasMaximum` raises the equal
+case to 425 joins. `DisjointAliasMaximum48` and `DisjointAliasMaximum54`
+use `max (max u v) (imax u v)` with disjoint maxima of 48 or 54 parameters
+each, declaring the sort via `succ (max u v)`. Each checks a single alias
+field, including raising its universe beyond the family bound. The `Pi` variants also test
 the alias as the domain of a function returning `Prop`. `large_structure_rollback`
 checks that none of these forgeries or the mistyped dependent index in
 `DepIndex` publishes a group or alters prior declarations.

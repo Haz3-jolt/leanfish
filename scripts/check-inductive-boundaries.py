@@ -27,7 +27,7 @@ def check(path, valid=True, lean_error=b"Invalid recursor", rust_error=b"inducti
 
 def large_structure(name, parameters, fields, fresh=False, distinct=False, annotated=False,
                     unused=0, maximum=0, separate_prefixes=False, verify=check, vary_maximum=False,
-                    live_joins=0, successor=False, function_field=False):
+                    live_joins=0, successor=False, function_field=False, disjoint=False):
     records = list(map(json.loads, (directory / "NBox.ndjson").read_text().splitlines()))
     group = records.pop()["inductive"]
     records[1]["str"]["str"] = name
@@ -63,6 +63,13 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
             records.append(dict(il=index, max=[root, level]))
             root = index
         records.append(dict(il=root + 1, succ=root))
+        if disjoint:
+            middle = maximum // 2
+            left = root - middle
+            right = levels[middle]
+            for index, level in enumerate(levels[middle + 1:], root + 2):
+                records.append(dict(il=index, max=[right, level]))
+                right = index
         if parameters:
             type_sort = add(sort=root + 1)
         family["levelParams"] = constructor["levelParams"] = names
@@ -122,11 +129,21 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
         levels = list(range(alias + 1, alias + 129))
         for index in [alias, *levels]:
             records.append({"in": index, "str": dict(pre=0, str=f"Alias{index}")})
-        param = root + 2 if maximum else 3
+        param = right + 1 if disjoint else root + 2 if maximum else 3
         records.extend([dict(il=param, param=levels[-1]), dict(il=param + 1, succ=param)])
         value = param
         declared = param + 1
-        if live_joins:
+        if disjoint:
+            other = param + 2
+            records.extend([dict(il=other, param=levels[-2]),
+                            dict(il=other + 1, max=[other, param]),
+                            dict(il=other + 2, succ=other + 1),
+                            dict(il=other + 3, imax=[other, param]),
+                            dict(il=other + 4, max=[other + 1, other + 3])])
+            declared = other + 2
+            value = other + 4
+            type_sort = add(sort=root + 1)
+        elif live_joins:
             result_level = root + 1
             if successor:
                 value = param + 1
@@ -157,7 +174,9 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
             if distinct:
                 for bit in range(index.bit_length()):
                     arguments[bit] = (index >> bit) & 1
-            if live_joins:
+            if disjoint:
+                arguments[-2:] = [left, right]
+            elif live_joins:
                 arguments[-1] = root
             elif maximum:
                 arguments[-2] = root - index if vary_maximum else root
@@ -230,11 +249,12 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
         verify(write("domain"), False, b"application type mismatch", b"product type mismatch")
     if not parameters:
         arguments = expressions[aliases[-1]]["const"]["us"]
-        arguments[-1] = root + 1 if live_joins else 1
+        original = arguments[-1]
+        arguments[-1] = root + 1 if live_joins or disjoint else 1
         error = f"universe level of type_of(arg #{len(aliases)})".encode()
         check(write("level"), False, error, b"constructor field universe")
         if distinct:
-            arguments[-1] = root if live_joins else 0
+            arguments[-1] = original
             arguments[-2 if vary_maximum else 0] = param
             check(write("scope"), False, b"undefined universe level parameter", b"unbound universe parameter")
             arguments.pop(0)
@@ -269,10 +289,13 @@ for fields in (5, 800):
     large_structure(f"AliasMaximum{fields}", 0, fields, distinct=True, maximum=96)
 for fields in (4, 5):
     large_structure(f"DistinctAliasMaximum{fields}", 0, fields, distinct=True, maximum=96, vary_maximum=True)
-for variant, successor in [("Equal", False), ("Successor", True)]:
-    for prefix in ("", "Pi"):
+for prefix in ("", "Pi"):
+    for variant, joins in [("Equal", 5), ("Successor", 5), ("Repeated", 425)]:
         large_structure(f"{prefix}{variant}AliasMaximum", 0, 1, distinct=True, maximum=96,
-                        live_joins=5, successor=successor, function_field=bool(prefix))
+                        live_joins=joins, successor=variant == "Successor", function_field=bool(prefix))
+    for width in (48, 54):
+        large_structure(f"{prefix}DisjointAliasMaximum{width}", 0, 1, distinct=True,
+                        maximum=2 * width, disjoint=True, function_field=bool(prefix))
 
 
 def duplicate(family, target, valid=True):

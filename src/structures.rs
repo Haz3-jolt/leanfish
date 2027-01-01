@@ -50,6 +50,12 @@ fn large_structure_rollback() {
         ("SuccessorAliasMaximum", 4),
         ("PiEqualAliasMaximum", 4),
         ("PiSuccessorAliasMaximum", 4),
+        ("RepeatedAliasMaximum", 4),
+        ("PiRepeatedAliasMaximum", 4),
+        ("DisjointAliasMaximum48", 4),
+        ("PiDisjointAliasMaximum48", 4),
+        ("DisjointAliasMaximum54", 4),
+        ("PiDisjointAliasMaximum54", 4),
         ("Maximum96", 3),
         ("DistinctMaximum96", 3),
         ("Wide225000", 3),
@@ -86,28 +92,14 @@ fn large_structure_rollback() {
         } else if !matches!(family, "Maximum96" | "Wide225000" | "Wide250000") {
             rollback(&format!("{family}-domain.ndjson"), "product type mismatch");
         }
-    }
-    for family in [
-        "UnusedAnnotated14286",
-        "WideAnnotated4096",
-        "WideAnnotated31250",
-    ] {
-        rollback(&format!("{family}-level.ndjson"), "product type mismatch");
-    }
-    for family in [
-        "UnusedAnnotated14286",
-        "WideAnnotated4096",
-        "WideAnnotated31250",
-        "DistinctLevels",
-        "AliasMaximum5",
-        "AliasMaximum800",
-        "DistinctAliasMaximum4",
-        "DistinctAliasMaximum5",
-        "EqualAliasMaximum",
-        "SuccessorAliasMaximum",
-        "PiEqualAliasMaximum",
-        "PiSuccessorAliasMaximum",
-    ] {
+        if matches!(
+            family,
+            "UnusedAnnotated14286" | "WideAnnotated4096" | "WideAnnotated31250"
+        ) {
+            rollback(&format!("{family}-level.ndjson"), "product type mismatch");
+        } else if family != "DistinctLevels" && !family.contains("AliasMaximum") {
+            continue;
+        }
         for (fault, reason) in [
             ("scope", "unbound universe parameter"),
             ("arity", "universe arity mismatch"),

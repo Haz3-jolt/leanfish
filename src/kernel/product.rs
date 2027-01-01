@@ -38,6 +38,7 @@ struct ClosedDomains {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 enum Node {
     Sort(usize),
+    Alias(usize),
     Const(u32, usize),
     Definition(u32, usize),
     Var(usize),
@@ -54,14 +55,14 @@ impl Node {
                 bound(domain).max(bound(body).saturating_sub(1))
             }
             Self::App(function, argument) => bound(function).max(bound(argument)),
-            Self::Sort(_) | Self::Const(..) | Self::Definition(..) => 0,
+            Self::Sort(_) | Self::Alias(_) | Self::Const(..) | Self::Definition(..) => 0,
         }
     }
 
     fn universe(self) -> Checked<usize> {
         match self {
             Self::Sort(level) => Ok(level),
-            Self::App(..) | Self::Definition(..) => Err(CONVERSION),
+            Self::App(..) | Self::Definition(..) | Self::Alias(_) => Err(CONVERSION),
             _ => Err(Invalid("expected a type")),
         }
     }
@@ -78,11 +79,15 @@ impl Node {
         self,
         argument: Id,
         actual: Id,
-        mismatch: impl FnOnce(Id, Id) -> CheckError,
+        compare: impl FnOnce(Id, Id) -> Checked<()>,
     ) -> Checked<(Id, Edit)> {
         match self {
-            Self::Pi(domain, body) if domain == actual => Ok((body, Edit::Substitute(argument))),
-            Self::Pi(domain, _) => Err(mismatch(actual, domain)),
+            Self::Pi(domain, body) => {
+                if domain != actual {
+                    compare(actual, domain)?;
+                }
+                Ok((body, Edit::Substitute(argument)))
+            }
             Self::App(..) | Self::Definition(..) => Err(CONVERSION),
             _ => Err(Invalid("expected a function")),
         }
@@ -99,7 +104,11 @@ impl Node {
             Self::App(function, argument) => {
                 Self::App(visit(function, depth)?, visit(argument, depth)?)
             }
-            Self::Sort(_) | Self::Var(_) | Self::Const(..) | Self::Definition(..) => self,
+            Self::Sort(_)
+            | Self::Alias(_)
+            | Self::Var(_)
+            | Self::Const(..)
+            | Self::Definition(..) => self,
         })
     }
 }
@@ -151,12 +160,21 @@ struct Store {
     ids: HashMap<Node, Id>,
     instances: HashMap<Vec<usize>, usize>,
     aliases: HashMap<NameId, SortAlias>,
+    deferred: Vec<DeferredSort>,
     remaining: usize,
 }
 
 struct SortAlias {
     slots: Vec<usize>,
+    params: Vec<NameId>,
     sorts: HashMap<Vec<usize>, usize>,
+}
+
+struct DeferredSort {
+    name: NameId,
+    level: LevelId,
+    arguments: Vec<usize>,
+    result: Option<usize>,
 }
 
 impl Store {
@@ -230,25 +248,34 @@ impl Store {
             }
             let alias = match self.aliases.entry(name) {
                 Entry::Occupied(entry) => entry.into_mut(),
-                Entry::Vacant(entry) => entry.insert(SortAlias {
-                    slots: scope.parameter_slots(level, &decl.params)?,
-                    sorts: HashMap::new(),
-                }),
+                Entry::Vacant(entry) => {
+                    let slots = scope.parameter_slots(level, &decl.params)?;
+                    entry.insert(SortAlias {
+                        params: slots.iter().map(|&slot| decl.params[slot]).collect(),
+                        slots,
+                        sorts: HashMap::new(),
+                    })
+                }
             };
             let arguments = alias
                 .slots
                 .iter()
-                .map(|&slot| scope.sort(levels[slot]))
+                .map(|&slot| scope.capture_sort(levels[slot]))
                 .collect::<Checked<Vec<_>>>()?;
-            let sort = match alias.sorts.entry(arguments) {
-                Entry::Occupied(entry) => *entry.get(),
-                Entry::Vacant(entry) => {
-                    let sort =
-                        scope.with_arguments(&decl.params, levels, |scope| scope.sort(level))?;
-                    *entry.insert(sort)
-                }
-            };
-            return Ok(Node::Sort(sort));
+            let id = alias
+                .sorts
+                .entry(arguments)
+                .or_insert_with_key(|arguments| {
+                    let id = self.deferred.len();
+                    self.deferred.push(DeferredSort {
+                        name,
+                        level,
+                        arguments: arguments.clone(),
+                        result: None,
+                    });
+                    id
+                });
+            return Ok(Node::Alias(*id));
         }
         Ok(if declaration.is_some_and(|decl| decl.body.is_some()) {
             Node::Definition(name.0, instance)
@@ -364,21 +391,50 @@ impl Store {
         results.pop().ok_or(LIMIT)
     }
 
-    fn mismatch(&self, mut actual: Id, mut expected: Id) -> CheckError {
-        loop {
+    fn expose(&mut self, scope: &mut Scope, id: Id) -> Checked<Node> {
+        let Node::Alias(index) = self.nodes[id] else {
+            return Ok(self.nodes[id]);
+        };
+        let deferred = &mut self.deferred[index];
+        if let Some(sort) = deferred.result {
+            return Ok(Node::Sort(sort));
+        }
+        let params = &self.aliases[&deferred.name].params;
+        let sort = scope.instantiate_sort(params, &deferred.arguments, deferred.level)?;
+        deferred.result = Some(sort);
+        Ok(Node::Sort(sort))
+    }
+
+    fn compare(&mut self, scope: &mut Scope, actual: Id, expected: Id) -> Checked<()> {
+        if actual == expected {
+            return Ok(());
+        }
+        let mut pending = vec![(actual, expected, false)];
+        while let Some((actual, expected, in_app)) = pending.pop() {
+            if actual == expected {
+                continue;
+            }
             match (self.nodes[actual], self.nodes[expected]) {
-                (Node::App(..) | Node::Definition(..), _)
-                | (_, Node::App(..) | Node::Definition(..)) => return CONVERSION,
-                (Node::Pi(left, body), Node::Pi(right, other)) => {
-                    (actual, expected) = if left != right {
-                        (left, right)
-                    } else {
-                        (body, other)
-                    };
+                (Node::Alias(_) | Node::Sort(_), Node::Alias(_) | Node::Sort(_))
+                    if self.expose(scope, actual)? == self.expose(scope, expected)? => {}
+                (Node::App(left, argument), Node::App(right, other)) => {
+                    self.visit()?;
+                    pending.push((argument, other, true));
+                    pending.push((left, right, true));
                 }
-                _ => return Invalid("product type mismatch"),
+                (Node::App(..) | Node::Definition(..), _)
+                | (_, Node::App(..) | Node::Definition(..)) => return Err(CONVERSION),
+                (Node::Pi(left, body), Node::Pi(right, other))
+                | (Node::Lam(left, body), Node::Lam(right, other)) => {
+                    self.visit()?;
+                    pending.push((body, other, in_app));
+                    pending.push((left, right, in_app));
+                }
+                _ if in_app => return Err(CONVERSION),
+                _ => return Err(Invalid("product type mismatch")),
             }
         }
+        Ok(())
     }
 }
 
@@ -401,6 +457,7 @@ impl<'a> Checker<'a> {
                 ids: HashMap::new(),
                 instances: HashMap::new(),
                 aliases: HashMap::new(),
+                deferred: Vec::new(),
                 remaining: 100_000,
             },
         })
@@ -408,7 +465,7 @@ impl<'a> Checker<'a> {
 
     fn infer_type(&mut self, domain: ExprId, fuel: usize) -> Checked<(Id, usize)> {
         let (term, ty) = self.infer(domain, fuel)?;
-        Ok((term, self.store.nodes[ty].universe()?))
+        Ok((term, self.store.expose(&mut self.scope, ty)?.universe()?))
     }
 
     fn domain_part(&mut self, expr: ExprId) -> Checked<DomainPart> {
@@ -562,12 +619,12 @@ impl<'a> Checker<'a> {
                 && expected != actual
             {
                 let other = self.telescope_domain(expected, &mut closed)?;
-                if other != term {
-                    return Err(match self.store.mismatch(term, other) {
+                self.store
+                    .compare(&mut self.scope, term, other)
+                    .map_err(|error| match error {
                         CONVERSION => Unsupported("parameter requires conversion"),
                         error => error,
-                    });
-                }
+                    })?;
             }
             self.context.push(term);
         }
@@ -587,7 +644,7 @@ impl<'a> Checker<'a> {
     fn apply_type(&mut self, function_ty: Id, argument: Id, ty: Id) -> Checked<Id> {
         let (body, edit) =
             self.store.nodes[function_ty].application(argument, ty, |actual, expected| {
-                self.store.mismatch(actual, expected)
+                self.store.compare(&mut self.scope, actual, expected)
             })?;
         self.store.rewrite(body, edit)
     }
@@ -621,7 +678,7 @@ impl<'a> Checker<'a> {
             let (argument, actual) = self.infer(index, DEPTH - 1)?;
             ty = self.apply_type(ty, argument, actual)?;
         }
-        self.store.nodes[ty].universe()?;
+        self.store.expose(&mut self.scope, ty)?.universe()?;
         Ok(())
     }
 
@@ -638,7 +695,7 @@ impl<'a> Checker<'a> {
             expr = body;
         }
         let (mut term, ty) = self.infer(expr, fuel)?;
-        let mut sort = self.store.nodes[ty];
+        let mut sort = self.store.expose(&mut self.scope, ty)?;
         for (domain, level) in binders.into_iter().rev() {
             sort =
                 sort.product_sort(level, |left, right| self.scope.product_sort(&[left], right))?;
@@ -699,7 +756,7 @@ impl<'a> Checker<'a> {
             }
             Expr::Lam { domain, body } => {
                 let (domain, ty) = self.infer(domain, fuel)?;
-                self.store.nodes[ty].universe()?;
+                self.store.expose(&mut self.scope, ty)?.universe()?;
                 self.context.push(domain);
                 let result = self.infer(body, fuel);
                 self.context.pop();
@@ -735,13 +792,10 @@ pub(super) fn check(
 ) -> Checked<()> {
     let mut checker = Checker::new(arena, declarations, &declaration.params)?;
     let (expected, ty) = checker.infer(declaration.ty, DEPTH)?;
-    let level = checker.store.nodes[ty].universe()?;
+    let level = checker.store.expose(&mut checker.scope, ty)?.universe()?;
     if theorem && level != 0 {
         return Err(Invalid("expected a proposition"));
     }
     let (_, actual) = checker.infer(declaration.value, DEPTH)?;
-    if actual != expected {
-        return Err(checker.store.mismatch(actual, expected));
-    }
-    Ok(())
+    checker.store.compare(&mut checker.scope, actual, expected)
 }

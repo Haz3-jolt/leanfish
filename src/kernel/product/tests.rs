@@ -31,9 +31,98 @@ fn sort_alias_reuse_tracks_the_instantiated_body() {
     let initial = checker.infer(first, DEPTH).unwrap();
     assert_eq!(checker.infer(equivalent, DEPTH).unwrap(), initial);
     assert_eq!(checker.store.aliases[&name].sorts.len(), 1);
+    assert_eq!(checker.store.deferred[0].result, None);
     let changed = checker.infer(different, DEPTH).unwrap();
     assert_ne!(changed.0, initial.0);
     assert_ne!(changed.1, initial.1);
+    checker
+        .store
+        .compare(&mut checker.scope, changed.0, initial.1)
+        .unwrap();
+    assert_eq!(checker.store.deferred[0].result, None);
+    assert_eq!(
+        checker
+            .store
+            .compare(&mut checker.scope, initial.0, changed.0),
+        Err(Invalid("product type mismatch"))
+    );
+    assert_eq!(checker.store.deferred[0].result, Some(0));
+}
+
+#[test]
+fn deferred_alias_in_a_signature_keeps_the_callers_universe() {
+    use crate::level::Level;
+    use crate::term::Signature;
+
+    let mut arena = Arena::default();
+    let zero = LevelId::ZERO;
+    let one = arena.levels.push(1, Level::Succ(zero)).unwrap();
+    let formal = NameId(3);
+    let param = arena.levels.push(2, Level::Param(formal)).unwrap();
+    let successor = arena.levels.push(3, Level::Succ(param)).unwrap();
+    let alias = Signature {
+        name: NameId(1),
+        params: vec![formal],
+        ty: arena.push(0, Expr::Sort(successor)).unwrap(),
+        body: Some(arena.push(1, Expr::Sort(param)).unwrap()),
+        inductive: None,
+        recursor: None,
+    };
+    let instance = |name, level| Expr::Const {
+        name,
+        levels: Box::new([level]),
+    };
+    let domain = arena.push(2, instance(alias.name, param)).unwrap();
+    let arrow = |domain| Expr::Pi {
+        domain,
+        body: domain,
+    };
+    let function = Signature {
+        name: NameId(2),
+        params: vec![formal],
+        ty: arena.push(3, arrow(domain)).unwrap(),
+        body: None,
+        inductive: None,
+        recursor: None,
+    };
+    let higher = arena.push(4, instance(function.name, one)).unwrap();
+    let lower = arena.push(5, instance(function.name, zero)).unwrap();
+    let prop = arena.push(6, Expr::Sort(zero)).unwrap();
+    let apply = |function| Expr::App {
+        function,
+        argument: prop,
+    };
+    let valid = arena.push(7, apply(higher)).unwrap();
+    let invalid = arena.push(8, apply(lower)).unwrap();
+    let universe = arena.push(9, Expr::Sort(one)).unwrap();
+    let explicit = arena.push(10, arrow(universe)).unwrap();
+    let declarations = Declarations::from([(alias.name, alias), (function.name, function)]);
+    let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
+    let (_, higher_ty) = checker.infer(higher, DEPTH).unwrap();
+    let (_, lower_ty) = checker.infer(lower, DEPTH).unwrap();
+    assert!(
+        checker
+            .store
+            .deferred
+            .iter()
+            .all(|sort| sort.result.is_none())
+    );
+    assert_eq!(checker.ensure_sort(valid), checker.scope.sort(one));
+    assert_eq!(
+        checker.ensure_sort(invalid),
+        Err(Invalid("product type mismatch"))
+    );
+    let (expected, _) = checker.infer(explicit, DEPTH).unwrap();
+    checker
+        .store
+        .compare(&mut checker.scope, higher_ty, expected)
+        .unwrap();
+    assert_eq!(
+        checker
+            .store
+            .compare(&mut checker.scope, lower_ty, expected),
+        Err(Invalid("product type mismatch"))
+    );
 }
 
 #[test]
@@ -94,10 +183,10 @@ fn unresolved_definitions_require_conversion() {
     let alias = Node::Definition(1, 0);
     let rigid = Node::Const(2, 0);
     assert_eq!(alias.universe(), Err(CONVERSION));
-    assert_eq!(alias.application(0, 0, |_, _| LIMIT), Err(CONVERSION));
+    assert_eq!(alias.application(0, 0, |_, _| Err(LIMIT)), Err(CONVERSION));
     assert_eq!(rigid.universe(), Err(Invalid("expected a type")));
     assert_eq!(
-        rigid.application(0, 0, |_, _| LIMIT),
+        rigid.application(0, 0, |_, _| Err(LIMIT)),
         Err(Invalid("expected a function"))
     );
     let arena = Arena::default();
@@ -105,8 +194,14 @@ fn unresolved_definitions_require_conversion() {
     let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
     let left = checker.store.intern(alias);
     let right = checker.store.intern(rigid);
-    assert_eq!(checker.store.mismatch(left, right), CONVERSION);
-    assert_eq!(checker.store.mismatch(right, left), CONVERSION);
+    assert_eq!(
+        checker.store.compare(&mut checker.scope, left, right),
+        Err(CONVERSION)
+    );
+    assert_eq!(
+        checker.store.compare(&mut checker.scope, right, left),
+        Err(CONVERSION)
+    );
 }
 
 #[test]
