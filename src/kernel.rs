@@ -458,38 +458,36 @@ fn saturated_spine() {
 // Canonicalize common leaves and one layer of motive annotation. Opaque
 // subterms require the identical arena entry, never just an equal hash.
 #[derive(Debug, Eq, Hash, PartialEq)]
-enum ArgumentKey<'a> {
+enum Leaf<'a> {
     Var(usize),
     Sort(LevelId),
     Const(crate::term::NameId, &'a [LevelId]),
-    Lambda,
     Other(u32),
 }
 
-fn leaf(arena: &Arena, id: ExprId) -> ArgumentKey<'_> {
+fn leaf(arena: &Arena, id: ExprId) -> Leaf<'_> {
     match *arena.get(id) {
-        Expr::BVar(i) => ArgumentKey::Var(i),
-        Expr::Sort(level) => ArgumentKey::Sort(level),
-        Expr::Const { name, ref levels } => ArgumentKey::Const(name, levels),
-        _ => ArgumentKey::Other(id.index()),
+        Expr::BVar(i) => Leaf::Var(i),
+        Expr::Sort(level) => Leaf::Sort(level),
+        Expr::Const { name, ref levels } => Leaf::Const(name, levels),
+        _ => Leaf::Other(id.index()),
     }
 }
 
-fn recursor_arguments<'a>(arena: &'a Arena, frames: &[Frame]) -> Vec<ArgumentKey<'a>> {
-    let mut keys = Vec::with_capacity(frames.len());
-    for frame in frames {
-        let Frame::Function { argument, .. } = frame else {
-            unreachable!("checked application spine");
-        };
-        if let Expr::Lam { domain, body } = *arena.get(*argument) {
-            keys.push(ArgumentKey::Lambda);
-            keys.push(leaf(arena, domain));
-            keys.push(leaf(arena, body));
-        } else {
-            keys.push(leaf(arena, *argument));
-        }
+#[derive(Debug, Eq, Hash, PartialEq)]
+enum ArgumentKey<'a> {
+    Leaf(Leaf<'a>),
+    Lambda(Leaf<'a>, Leaf<'a>),
+}
+
+fn argument_key<'a>(arena: &'a Arena, frame: &Frame) -> ArgumentKey<'a> {
+    let Frame::Function { argument, .. } = frame else {
+        unreachable!("checked application spine");
+    };
+    match *arena.get(*argument) {
+        Expr::Lam { domain, body } => ArgumentKey::Lambda(leaf(arena, domain), leaf(arena, body)),
+        _ => ArgumentKey::Leaf(leaf(arena, *argument)),
     }
-    keys
 }
 
 #[cfg(kani)]
@@ -516,10 +514,11 @@ fn recursor_key() {
         application: id(0),
         argument: id(index),
     };
-    let left = recursor_arguments(&arena, &[frame(2), frame(0)]);
-    let right = recursor_arguments(&arena, &[frame(5), frame(3)]);
+    let keys = |pair: [Frame; 2]| pair.map(|f| argument_key(&arena, &f));
+    let left = keys([frame(2), frame(0)]);
+    let right = keys([frame(5), frame(3)]);
     assert_eq!(left == right, vars[0] == vars[2] && vars[1] == vars[3]);
-    assert_ne!(left, recursor_arguments(&arena, &[frame(0), frame(2)]));
+    assert_ne!(left, keys([frame(0), frame(2)]));
     kani::cover!(left == right);
     kani::cover!(vars[0] == vars[2] && vars[1] != vars[3]);
 }
@@ -579,7 +578,10 @@ fn infer<'a, const DEFINITION: bool>(
                             prefix,
                             name,
                             levels.as_ref(),
-                            recursor_arguments(arena, &pending[start..]),
+                            pending[start..]
+                                .iter()
+                                .map(|f| argument_key(arena, f))
+                                .collect::<Vec<_>>(),
                         );
                         let (result, selected) = match recursors.entry(key) {
                             std::collections::hash_map::Entry::Occupied(hit) => *hit.get(),
