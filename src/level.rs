@@ -6,7 +6,7 @@ mod tests;
 use crate::CheckError::{self, Invalid, Malformed, Unsupported};
 use crate::term::NameId;
 use atom::Atom;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct LevelId(u32);
@@ -69,13 +69,23 @@ fn product<Universe: Clone>(
 }
 
 impl Normal {
-    fn insert(&mut self, atom: Atom, budget: &mut usize) -> Result<(), CheckError> {
-        *budget = budget.checked_sub(self.0.len() + 1).ok_or(LIMIT)?;
-        if !self.0.iter().any(|old| old.dominates(atom)) {
-            self.0.retain(|old| !atom.dominates(*old));
-            self.0.push(atom);
+    fn singleton_leq(lower: &[Atom], upper: &[Atom]) -> Option<bool> {
+        match (lower, upper) {
+            ([], _) => Some(true),
+            (_, []) => Some(false),
+            ([left], [right]) => Some(right.dominates(*left)),
+            _ => None,
         }
-        Ok(())
+    }
+
+    fn insert(&mut self, atom: Atom, budget: &mut usize) -> Result<Atom, CheckError> {
+        *budget = budget.checked_sub(self.0.len() + 1).ok_or(LIMIT)?;
+        if let Some(cover) = self.0.iter().find(|old| old.dominates(atom)) {
+            return Ok(*cover);
+        }
+        self.0.retain(|old| !atom.dominates(*old));
+        self.0.push(atom);
+        Ok(atom)
     }
 
     fn successor(&self, budget: &mut usize) -> Result<Self, CheckError> {
@@ -96,7 +106,10 @@ impl Normal {
         for left in &self.0 {
             if imax {
                 for right in &rhs.0 {
-                    result.insert(left.when_positive(*right), budget)?;
+                    let cover = result.insert(left.when_positive(*right), budget)?;
+                    if cover.dominates(*left) {
+                        break;
+                    }
                 }
             } else {
                 result.insert(*left, budget)?;
@@ -110,9 +123,16 @@ impl Normal {
 pub struct Scope<'a> {
     levels: &'a Levels,
     substitution: HashMap<NameId, Normal>,
-    memo: HashMap<LevelId, Normal>,
+    memo: HashMap<LevelId, Option<Normal>>,
+    parameter_names: HashMap<LevelId, HashSet<NameId>>,
     sorts: HashMap<Normal, usize>,
+    forms: Vec<Normal>,
     budget: usize,
+}
+
+pub(crate) struct Bindings {
+    substitution: HashMap<NameId, Normal>,
+    memo: HashMap<LevelId, Option<Normal>>,
 }
 
 impl<'a> Scope<'a> {
@@ -125,7 +145,9 @@ impl<'a> Scope<'a> {
             levels,
             substitution: Self::bind(params, arguments.map(Ok))?,
             memo: HashMap::new(),
+            parameter_names: HashMap::new(),
             sorts: HashMap::new(),
+            forms: Vec::new(),
             budget: 4_000_000,
         })
     }
@@ -145,6 +167,60 @@ impl<'a> Scope<'a> {
         Ok(substitution)
     }
 
+    pub(crate) fn charge_arguments(&mut self, levels: &[LevelId]) -> Result<(), CheckError> {
+        self.budget = self.budget.checked_sub(levels.len()).ok_or(LIMIT)?;
+        Ok(())
+    }
+
+    pub(crate) fn parameter_slots(
+        &mut self,
+        root: LevelId,
+        params: &[NameId],
+    ) -> Result<Vec<usize>, CheckError> {
+        if let Some(used) = self.parameter_names.get(&root) {
+            return Ok(Self::slots(params, used));
+        }
+        let mut pending = vec![root];
+        let mut seen = HashSet::new();
+        let mut used = HashSet::new();
+        while let Some(level) = pending.pop() {
+            if level == LevelId::ZERO || !seen.insert(level) {
+                continue;
+            }
+            self.budget = self.budget.checked_sub(1).ok_or(LIMIT)?;
+            match self.levels.get(level).ok_or(Malformed("unknown level"))? {
+                Level::Param(name) => {
+                    used.insert(name);
+                }
+                Level::Succ(child) => pending.push(child),
+                Level::Max(left, right) | Level::IMax(left, right) => pending.extend([left, right]),
+            }
+        }
+        let slots = Self::slots(params, &used);
+        self.parameter_names.insert(root, used);
+        Ok(slots)
+    }
+
+    pub(crate) fn visited_parameter_slots(&self, params: &[NameId]) -> Vec<usize> {
+        let used = self
+            .memo
+            .keys()
+            .filter_map(|&id| match self.levels.get(id) {
+                Some(Level::Param(name)) => Some(name),
+                _ => None,
+            })
+            .collect();
+        Self::slots(params, &used)
+    }
+
+    fn slots(params: &[NameId], used: &HashSet<NameId>) -> Vec<usize> {
+        params
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, name)| used.contains(name).then_some(slot))
+            .collect()
+    }
+
     pub fn with_arguments<T>(
         &mut self,
         params: &[NameId],
@@ -153,24 +229,107 @@ impl<'a> Scope<'a> {
     ) -> Result<T, CheckError> {
         let arguments = levels.iter().map(|&level| {
             self.normalize(level)?;
-            Ok(self.memo[&level].clone())
+            self.memo[&level].clone().ok_or(LIMIT)
         });
         let substitution = Self::bind(params, arguments)?;
-        let caller = std::mem::replace(&mut self.substitution, substitution);
-        let memo = std::mem::take(&mut self.memo);
+        self.with_substitution(substitution, check)
+    }
+
+    pub(crate) fn instantiate_sort(
+        &mut self,
+        params: &[NameId],
+        arguments: &[usize],
+        level: LevelId,
+    ) -> Result<usize, CheckError> {
+        let forms = arguments.iter().map(|&id| {
+            if id == 0 {
+                Ok(Normal::default())
+            } else {
+                self.forms.get(id - 1).cloned().ok_or(LIMIT)
+            }
+        });
+        let substitution = Self::bind(params, forms)?;
+        self.with_substitution(substitution, |scope| scope.sort(level))
+    }
+
+    fn with_substitution<T>(
+        &mut self,
+        substitution: HashMap<NameId, Normal>,
+        check: impl FnOnce(&mut Self) -> Result<T, CheckError>,
+    ) -> Result<T, CheckError> {
+        let caller = self.enter(substitution);
         let result = check(self);
-        self.memo = memo;
-        self.substitution = caller;
+        self.restore(caller);
         result
     }
 
-    fn normalize(&mut self, root: LevelId) -> Result<(), CheckError> {
+    fn enter(&mut self, substitution: HashMap<NameId, Normal>) -> Bindings {
+        Bindings {
+            substitution: std::mem::replace(&mut self.substitution, substitution),
+            memo: std::mem::take(&mut self.memo),
+        }
+    }
+
+    pub(crate) fn enter_sorts(
+        &mut self,
+        params: &[NameId],
+        sorts: &[usize],
+    ) -> Result<Bindings, CheckError> {
+        let zero = Normal::default();
+        let arguments = sorts.iter().map(|&sort| {
+            let normal = if sort == 0 {
+                &zero
+            } else {
+                &self.forms[sort - 1]
+            };
+            self.budget = self.budget.checked_sub(normal.0.len() + 1).ok_or(LIMIT)?;
+            Ok(normal.clone())
+        });
+        let substitution = Self::bind(params, arguments)?;
+        Ok(self.enter(substitution))
+    }
+
+    pub(crate) fn restore(&mut self, caller: Bindings) {
+        self.memo = caller.memo;
+        self.substitution = caller.substitution;
+    }
+
+    fn check_discarded(&mut self, root: LevelId) -> Result<(), CheckError> {
+        let mut pending = vec![(root, false)];
+        while let Some((id, checked)) = pending.pop() {
+            if id == LevelId::ZERO || self.memo.contains_key(&id) {
+                continue;
+            }
+            if checked {
+                self.memo.insert(id, None);
+                continue;
+            }
+            self.budget = self.budget.checked_sub(1).ok_or(LIMIT)?;
+            pending.push((id, true));
+            match self.levels.get(id).ok_or(Malformed("unknown level"))? {
+                Level::Param(name) => {
+                    if !self.substitution.contains_key(&name) {
+                        return Err(Invalid("unbound universe parameter"));
+                    }
+                }
+                Level::Succ(child) => pending.push((child, false)),
+                Level::Max(left, right) | Level::IMax(left, right) => {
+                    pending.extend([(left, false), (right, false)]);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn normalize(&mut self, root: LevelId) -> Result<(), CheckError> {
         let mut pending = vec![root];
         while let Some(&id) = pending.last() {
-            if self.memo.contains_key(&id) {
+            let cached = self.memo.get(&id);
+            if let Some(Some(_)) = cached {
                 pending.pop();
                 continue;
             }
+            let visit = usize::from(cached.is_none());
             let result = if id == LevelId::ZERO {
                 Normal::default()
             } else {
@@ -182,27 +341,36 @@ impl<'a> Scope<'a> {
                         .ok_or(Invalid("unbound universe parameter"))?
                         .clone(),
                     Level::Succ(child) => {
-                        let Some(value) = self.memo.get(&child) else {
+                        let Some(Some(value)) = self.memo.get(&child) else {
                             pending.push(child);
                             continue;
                         };
                         value.successor(&mut self.budget)?
                     }
                     Level::Max(left, right) | Level::IMax(left, right) => {
-                        let Some(lhs) = self.memo.get(&left) else {
-                            pending.push(left);
-                            continue;
-                        };
-                        let Some(rhs) = self.memo.get(&right) else {
+                        let Some(Some(rhs)) = self.memo.get(&right) else {
                             pending.push(right);
                             continue;
                         };
-                        lhs.join(rhs, matches!(node, Level::IMax(..)), &mut self.budget)?
+                        let imax = matches!(node, Level::IMax(..));
+                        if imax && rhs.0.is_empty() {
+                            self.check_discarded(left)?;
+                            Normal::default()
+                        } else {
+                            let Some(Some(lhs)) = self.memo.get(&left) else {
+                                pending.push(left);
+                                continue;
+                            };
+                            lhs.join(rhs, imax, &mut self.budget)?
+                        }
                     }
                 }
             };
-            self.budget = self.budget.checked_sub(result.0.len() + 1).ok_or(LIMIT)?;
-            self.memo.insert(id, result);
+            self.budget = self
+                .budget
+                .checked_sub(result.0.len() + visit)
+                .ok_or(LIMIT)?;
+            self.memo.insert(id, Some(result));
             pending.pop();
         }
         Ok(())
@@ -213,34 +381,76 @@ impl<'a> Scope<'a> {
             return Ok(0);
         }
         self.normalize(id)?;
-        Ok(self.intern(self.memo[&id].clone()))
+        Ok(self.intern(self.memo[&id].clone().ok_or(LIMIT)?))
+    }
+
+    pub fn parameter_sort(&mut self, name: NameId) -> Result<usize, CheckError> {
+        let normal = self
+            .substitution
+            .get(&name)
+            .ok_or(Invalid("unbound universe parameter"))?;
+        Ok(self.intern(normal.clone()))
     }
 
     pub fn sort_type(&mut self, id: LevelId) -> Result<usize, CheckError> {
         self.normalize(id)?;
-        let successor = self.memo[&id].successor(&mut self.budget)?;
+        let successor = self.memo[&id]
+            .as_ref()
+            .ok_or(LIMIT)?
+            .successor(&mut self.budget)?;
         Ok(self.intern(successor))
+    }
+
+    pub(crate) fn leq(&mut self, lower: usize, upper: usize) -> Result<bool, CheckError> {
+        if lower == 0 || lower == upper {
+            return Ok(true);
+        }
+        if upper == 0 {
+            return Ok(false);
+        }
+        let lower = self.forms.get(lower - 1).ok_or(LIMIT)?;
+        let upper = self.forms.get(upper - 1).ok_or(LIMIT)?;
+        if let Some(result) = Normal::singleton_leq(&lower.0, &upper.0) {
+            return Ok(result);
+        }
+        Ok(&lower.join(upper, false, &mut self.budget)? == upper)
     }
 
     pub fn product_sort(&mut self, domains: &[usize], body: usize) -> Result<usize, CheckError> {
         let zero = Normal::default();
-        let mut forms = vec![&zero; self.sorts.len() + 1];
-        for (normal, &index) in &self.sorts {
-            forms[index] = normal;
-        }
+        let forms: Vec<_> = std::iter::once(&zero).chain(&self.forms).collect();
         let result = product(&forms, domains, body, |domain, result| {
             domain.join(result, true, &mut self.budget)
         })?;
         Ok(self.intern(result))
     }
 
+    pub(crate) fn successor(&mut self, sort: usize) -> Result<usize, CheckError> {
+        let zero = Normal::default();
+        let normal = if sort == 0 {
+            &zero
+        } else {
+            &self.forms[sort - 1]
+        };
+        let successor = normal.successor(&mut self.budget)?;
+        Ok(self.intern(successor))
+    }
+
     fn intern(&mut self, normal: Normal) -> usize {
         if normal.0.is_empty() {
             return 0;
         }
-        let next = self.sorts.len() + 1;
-        *self.sorts.entry(normal).or_insert(next)
+        *self.sorts.entry(normal).or_insert_with_key(|key| {
+            self.forms.push(key.clone());
+            self.forms.len()
+        })
     }
+}
+
+#[cfg(kani)]
+pub(crate) fn bounded_leq(lower: usize, upper: usize) -> Result<bool, CheckError> {
+    let forms: [&[Atom]; 3] = [&[], &[Atom::ONE], &[Atom::ONE.successor().unwrap()]];
+    Normal::singleton_leq(forms[lower], forms[upper]).ok_or(LIMIT)
 }
 
 #[cfg(kani)]
