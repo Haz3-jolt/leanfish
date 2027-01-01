@@ -116,8 +116,8 @@ Run from the repo root with the same pinned Lean tools and an up-to-date
 3.1 inputs. Set `BASE_SHA` and `HEAD_SHA` to the **full** main and C-39
 commit IDs supplied to the independent runner. Before measuring, require
 the actual pair, baseline ancestry, unchanged production, Kani setup, CI
-workflow and indexed Lean control, and the complete baseline proof script
-as a prefix of the combined gate.
+workflow and indexed Lean control, and the exact baseline proof script
+with only the nested proof loop inserted before `exit` inside the snapshot block.
 The preflight checks registrations, not execution. Require the combined gate
 to succeed and check its log for the projection, structure, indexed and nested harnesses.
 Keep both SHAs with the per-input log. The independent runner can collect

@@ -1,3 +1,4 @@
+{
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/kani-lock.sh
@@ -31,6 +32,7 @@ for harness in export::inductive::{motive_universes,schema::binder_relocation,fo
                kernel::definition::complete_signature level::product_universes \
                kernel::recursor_key kernel::saturated_spine kernel::structure::structure_application \
                kernel::enumeration::{enumeration_application,enumeration_forwarding} \
+               export::inductive::elim::proof::{prop_elimination_scope,prop_motive_matches_scope} \
                kernel::product::conversion::proofs::{natural_successor,beta_zeta,projection_and_iota,structure_eta_guard,proof_irrelevance} \
                kernel::product::proofs::{formation,scoped_lookup,application,binder_cutoffs,aligned_binders,variable_lift,variable_edits} \
                kernel::product::proofs::{spine_edits,let_and_projection_cutoffs,projection_selection}; do
@@ -48,3 +50,5 @@ done
 for harness in eligible_positions nested_spines; do
     timeout -k 10s 120s kani examples/nested/rules.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
+exit
+}

@@ -16,7 +16,10 @@ git diff --exit-code "$base" "$head" -- Cargo.toml Cargo.lock src \
     .github/workflows/ci.yml scripts/check-indexed.sh scripts/kani-{env,lock}.sh \
     scripts/{setup-kani,test-kani-setup,test-kani-concurrency}.sh
 gate=scripts/check-proof.sh
-git show "$base:$gate" | cmp -n "$(git cat-file -s "$base:$gate")" - "$gate"
+git show "$base:$gate" | sed '/^exit$/i\
+for harness in eligible_positions nested_spines; do\
+    timeout -k 10s 120s kani examples/nested/rules.rs --target-dir target/proof --harness "$harness" --exact --output-format terse\
+done' | cmp - "$gate"
 for harness in export::projection::parameter_selection_and_lift export::projection::two_field_projection \
                eligible_positions nested_spines; do
     grep -Fwq "$harness" "$gate" || { echo "Missing proof registration: $harness" >&2; exit 1; }
