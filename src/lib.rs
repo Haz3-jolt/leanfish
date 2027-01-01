@@ -60,7 +60,7 @@ fn check_records<R: BufRead>(
         if declarations.contains_key(&declaration.name) {
             return Err(CheckError::Invalid("duplicate declaration name"));
         }
-        let is_definition = matches!(judgment, kernel::Judgment::Definition);
+        let body = matches!(judgment, kernel::Judgment::Definition).then_some(declaration.value);
         kernel::check_declaration(
             &arena,
             &declaration,
@@ -68,30 +68,49 @@ fn check_records<R: BufRead>(
             judgment,
             decoder.allows_scoped_products(&declaration),
         )?;
-        let identity_domain = if is_definition
-            && let term::Expr::Lam { domain, body } = *arena.get(declaration.value)
-            && arena.get(body) == &term::Expr::BVar(0)
-            && let term::Expr::Sort(level) = *arena.get(domain)
-        {
-            Some(level)
-        } else {
-            None
-        };
         declarations.insert(
             declaration.name,
             term::Signature {
                 name: declaration.name,
                 params: declaration.params,
                 ty: declaration.ty,
-                identity_domain,
+                inductive: None,
+                body,
                 recursor: None,
             },
         );
     }
+    arena.check_pending()?;
     if declarations.is_empty() {
         return Err(CheckError::Malformed("no checked declaration"));
     }
     Ok(())
+}
+
+#[test]
+fn only_successful_definitions_publish_bodies() {
+    let identity = include_str!("../tests/fixtures/identity.ndjson");
+    let definition = identity.replace(r#""thm":{"#, r#""def":{"safety":"safe","hints":"opaque","#);
+    let wrong = definition.replace(r#""value":6"#, r#""value":5"#);
+    for input in [identity, &definition, &wrong] {
+        let mut declarations = Declarations::new();
+        let result = check_records(
+            &mut export::Decoder::new(input.as_bytes()),
+            &mut kernel::PrefixCache::default(),
+            &mut declarations,
+        );
+        if input == wrong {
+            assert!(matches!(result, Err(CheckError::Invalid(_))));
+            assert!(declarations.is_empty());
+        } else {
+            result.unwrap();
+            let body = declarations[&term::NameId(1)].body;
+            assert_eq!(
+                body.map(term::ExprId::index),
+                (input == definition).then_some(6)
+            );
+        }
+    }
 }
 
 #[test]

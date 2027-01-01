@@ -4,10 +4,11 @@
 sufficient condition for three direct `Nat.rec` schemas. It does not implement
 conversion, evaluate literals or compute an arithmetic result. The only
 adapters are fixtures under `cfg(test)` and `cfg(kani)`. In particular,
-`check_records` publishes signatures. The [direct recursion checker](recursive.md)
+`check_records` publishes checked definition bodies with their signatures.
+The [direct recursion checker](recursive.md)
 checks the Nat equations but publishes only a `Recursor::Direct` marker on the
-recursor signature, not the rules. The checked operation bodies, family roles
-and equations needed to construct a `CheckedDeclView` are not available.
+recursor signature, not the rules. There is no adapter binding these bodies to
+the canonical family roles and checked equations needed by `CheckedDeclView`.
 Do not use `Inductive::check_structure` as proof of recursor semantics.
 
 ## Contract and assumptions
@@ -100,36 +101,33 @@ and 35 tokens). Separate Rust tests change each operation and Nat dependency
 token in turn. These are not proofs of arbitrary input decoding, provider
 invariants, native arithmetic correctness or end-to-end consistency.
 
-### Local cb9adefe replay, R-1016
+### Local cb9adefe replay, R-1388
 
 The identical bytes went to `leanchecker --from-export /dev/stdin` and the
-locked release binary. Constants now decode. A definition using undeclared
-`Nat.add` fails lookup as `invalid: unknown constant`. For the fresh Lean
-controls, the `Nat` group at line 51 now checks. The first unsupported
-declaration is `Control.add` at line 77 (`constant in a type`). The script
-checks each preceding declaration prefix, the prefixes immediately before and
-through the stopping declaration and the entire stream. All four frozen inputs
-stop **before eligibility**. The addition and Lor inputs now pass the `True`
-singleton at line 122. In the multiplication and swapped-Bool inputs,
-`False` and `True` are definitions, not inductive groups. Checking the `Bool`
-group does not establish the constructor roles required for native comparison.
+locked release binary. All seven declaration records in the fresh Lean export
+check, including both `Control.add` and `Control.forged`. Type checking does
+not authorize native addition. The differential checks each declaration prefix,
+the prefixes immediately before and through the first `natVal` and the entire
+stream. All four frozen inputs stop **before eligibility** with `unsupported:
+expression`. In particular, `Nat.add` and `addZero` check in the addition
+input, as does `Nat.beq` in the swapped-Bool input. Checking a `Bool` group
+does not establish the constructor roles required for native comparison.
 
-| `bad/bad-prelude` input | Pinned Lean default kernel | First unsupported declaration (line, reason) |
+| `bad/bad-prelude` input | Pinned Lean default kernel | First unsupported record (line) |
 | --- | --- | --- |
-| nat-add-native | accepts | `isZero` (143, constant in a type) |
-| forged-nat-mul-false | accepts | `True.intro` (136, constant in a type) |
-| nat-lor-sampled | accepts | `isZero` (143, constant in a type) |
-| forged-bool-swapped-beq-false | rejects `bad_bool_eq` | `True.intro` (136, constant in a type) |
+| nat-add-native | accepts | `natVal 2` (183) |
+| forged-nat-mul-false | accepts | `natVal 0` (139) |
+| nat-lor-sampled | accepts | `natVal 7` (158) |
+| forged-bool-swapped-beq-false | rejects `bad_bool_eq` | `natVal 0` (174) |
 
-Local base `b24bf52a696dbd86dfe3b38478e1cf341b96f68b` versus this worktree:
-493 unchanged outcomes (53 good accepted, 68 bad rejected, 372 unsupported),
+Local base `33c54438ad98691354c79accf37a49d319593d74` versus this worktree:
+493 unchanged outcomes (166 good accepted, 144 bad rejected, 183 unsupported),
 no wrong or lost decisions, crashes or timeouts. The complete accepted streams
-contain 38 definitions, two theorems and 22 inductive groups (22 types,
-25 constructors and 22 recursors). Including partial streams, both runs of
-`structures::frozen_progress` report 39,594 parsed records, 1,995 verified
-declarations and 558 published groups. The dominant stops are `structure shape`
-(144, including 17 `PProd`), `structure formation or field` (49, including
-38 `Array`) and `constant in a type` (43). **Zero additional fully checked
+contain 178 definitions, 42 theorems and 221 inductive groups (224 types,
+288 constructors and 224 recursors). Including partial streams, both runs of
+`structures::frozen_progress` report 162,218 parsed records, 6,960 verified
+declarations and 1,509 published groups. The 119 expression declines split
+into 117 `natVal` and two `strVal` records. **Zero additional fully checked
 declarations, zero additional complete verdicts, zero changed decline reasons.**
 This is not an independent integrated result. Keep CI and review, and require
 lean-ops paired public and full Mathlib reports on the exact refreshed base
