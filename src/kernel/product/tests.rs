@@ -116,9 +116,11 @@ fn sort_alias_reuse_tracks_the_instantiated_body() {
     let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
     let initial = checker.infer(first, DEPTH).unwrap();
     assert_eq!(checker.infer(equivalent, DEPTH).unwrap(), initial);
+    assert_eq!(checker.declared_sorts[&name].types.len(), 1);
     assert_eq!(checker.store.aliases[&name].sorts.len(), 1);
     assert_eq!(checker.store.deferred[0].result, None);
     let changed = checker.infer(different, DEPTH).unwrap();
+    assert_eq!(checker.declared_sorts[&name].types.len(), 2);
     assert_ne!(changed.0, initial.0);
     assert_ne!(changed.1, initial.1);
     checker.compare(changed.0, initial.1, DEPTH).unwrap();
@@ -158,6 +160,7 @@ fn sharing_a_declared_sort_does_not_identify_rigid_constants() {
     let (left, left_ty) = checker.infer(first, DEPTH).unwrap();
     let (right, right_ty) = checker.infer(second, DEPTH).unwrap();
     assert_eq!(left_ty, right_ty);
+    assert_eq!(checker.declared_sorts[&name].types.len(), 1);
     assert_eq!(
         checker.compare(left, right, DEPTH),
         Err(Invalid("product type mismatch"))

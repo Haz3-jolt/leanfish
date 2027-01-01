@@ -27,7 +27,7 @@ def check(path, valid=True, lean_error=b"Invalid recursor", rust_error=b"inducti
 
 def large_structure(name, parameters, fields, fresh=False, distinct=False, annotated=False,
                     unused=0, maximum=0, separate_prefixes=False, verify=check, vary_maximum=False,
-                    live_joins=0, successor=False, function_field=False, disjoint=False):
+                    live_joins=0, successor=False, function_field=False, disjoint=False, successors=1):
     records = list(map(json.loads, (directory / "NBox.ndjson").read_text().splitlines()))
     group = records.pop()["inductive"]
     records[1]["str"]["str"] = name
@@ -133,7 +133,15 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
         records.extend([dict(il=param, param=levels[-1]), dict(il=param + 1, succ=param)])
         value = param
         declared = param + 1
-        if disjoint:
+        if successors > 1:
+            bound = 1
+            for _ in range(1, successors):
+                value = declared
+                declared += 2
+                records.extend([dict(il=declared - 1, succ=bound), dict(il=declared, succ=value)])
+                bound = declared - 1
+            type_sort = add(sort=bound)
+        elif disjoint:
             other = param + 2
             records.extend([dict(il=other, param=levels[-2]),
                             dict(il=other + 1, max=[other, param]),
@@ -165,7 +173,7 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
         records.append({"def": dict(all=[alias], levelParams=levels, name=alias, type=add(sort=declared),
                                     value=add(sort=value), safety="safe", hints="opaque")})
         aliases = []
-        for index in range(fields if fresh or distinct else 2):
+        for index in range(fields if fresh or distinct or successors > 1 else 2):
             arguments = [0] * len(levels)
             if fresh:
                 level = 5 + index
@@ -253,7 +261,7 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
         arguments[-1] = root + 1 if live_joins or disjoint else 1
         error = f"universe level of type_of(arg #{len(aliases)})".encode()
         check(write("level"), False, error, b"constructor field universe")
-        if distinct:
+        if distinct or successors > 1:
             arguments[-1] = original
             arguments[-2 if vary_maximum else 0] = param
             check(write("scope"), False, b"undefined universe level parameter", b"unbound universe parameter")
@@ -285,6 +293,9 @@ large_structure("Wide100000", 100000, 1, verify=check_release)
 large_structure("Repeated", 0, 800)
 large_structure("FreshLevels", 0, 800, fresh=True)
 large_structure("DistinctLevels", 0, 800, distinct=True)
+large_structure("Successors180", 0, 4000, distinct=True, successors=180)
+large_structure("Successors160", 0, 4000, distinct=True, successors=160)
+large_structure("SuccessorsShared", 0, 4000, successors=180)
 for fields in (5, 800):
     large_structure(f"AliasMaximum{fields}", 0, fields, distinct=True, maximum=96)
 for fields in (4, 5):
