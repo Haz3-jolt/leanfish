@@ -3,9 +3,9 @@
 ## Integration status
 
 `src/kernel/nat_mul_div.rs` is compiled only for tests and Kani. **No new
-release verdicts.** At `33c54438ad98`, the checker resolves constants, but
-`Decoder::other_expr` declines `natVal` as `OtherExpr::Literal`. There is no
-conversion call site supplying eligible operations and closed natural operands.
+release verdicts from this module.** At `61faa1a53880`, the checker resolves
+constants and [checks natural literals](naturals.md), but no conversion call
+site supplies eligible operations and closed natural operands to this reducer.
 
 The isolated `dispatch` checks for evidence matching the current export and
 head before passing exactly two closed operands to `reduce`. Missing or
@@ -26,8 +26,9 @@ decline, with these prerequisites:
    and result identities and saturation. An unrecognized body must remain
    unsupported. In particular, direct recursor multiplication controls do not
    supply witnesses for division, remainder or gcd.
-2. LEAN-17 supplies typed closed canonical decimal literals. Only after those
-   checks, adapt their digits to `Natural<DIGITS>` and route the four cases to
+2. LEAN-17 supplies checked zero, small values and interned large literals.
+   Recover the canonical digits (never interpret an intern index as the
+   value), adapt them to `Natural<DIGITS>` and route the four cases to
    `reduce(&ValidatedNatOp, &Natural<DIGITS>, &Natural<DIGITS>)`. Return the
    result under the same checked Nat identity. No second environment or
    production fixture constructor is needed.
@@ -86,22 +87,26 @@ The script checks 15 `rfl` examples and 15 wrong right-hand sides in both
 Lean and the isolated Rust tests. It requires an actual type mismatch per
 negative example. Without `--frozen` it still checks the release CLI boundary.
 With the archive it also passes the original bytes on stdin to both tools
-and tests release prefixes through the inductives and up to the first blocking literal.
+and tests release prefixes through the inductives, literals and first failing declaration.
 Before the first declaration the prefix must exit 1 with `malformed: no checked declaration`.
-The prefix immediately before the literal must pass. Including the literal
-must give the same exit 2 and diagnostic as the full export.
+Prefixes before and after the first literal and immediately before the failing
+declaration must pass. Including that declaration must give the same exit
+and diagnostic as the full export.
 
 On cb9adefe, Lean rejects `div_seven_zero` (`Nat.div 7 0 = 7`, line 5523 of
 `bad/bugs/nat-div-zero.ndjson`). The release checker checks `False` at line 17
-and `Not` at line 27. It accepts the prefix through line 1339, then stops at
-`natVal` zero on line 1340.
+and `Not` at line 27. It accepts zero at 1340 and the definition at 1345,
+then stops at `Nat.le_of_ble_eq_true.match_1_1` on line 1534 with exit 2,
+`unsupported: positive natural recursor`, before reaching division.
+
 Lean's default kernel **accepts** the three
 `bad/bad-prelude/forged-nat-{mul,mod,gcd}-false.ndjson` exports. In each, the
 release checker checks inductives `Eq`, `Bool` and `Nat` at lines 58, 84 and 122
 and definitions `False`, `True` and `True.intro` at lines 126, 131 and 136.
-It accepts the prefix through line 138, then stops at `natVal` zero on line
-139. The diagnostic in all four cases is `unsupported: expression`.
-All four release outcomes are declines, not evidence of arithmetic or forgery detection.
+It checks zero at 139, the constant-zero operation and `lem`, then rejects
+`bad_eq` at 164 (165 for remainder) with exit 1, `invalid: product type mismatch`.
+These are existing base decisions by ordinary conversion, not native reductions
+or evidence of operation authentication.
 
 Independent replay P-4387 (`f95da56cb891` vs `fa7a5cfe41ca`) matched all 493
 measured Arena outcomes: 32 valid acceptances, 42 invalid rejections and 419

@@ -55,27 +55,35 @@ def frozen(binary, archive):
                 if (lean.returncode != 1 or b"type mismatch, 'div_seven_zero'" not in lean.stdout
                         or b"Eq (Nat.div 7 0) 7" not in lean.stdout):
                     raise SystemExit(f"unexpected Lean division outcome: {lean}")
-                declarations, record = [(17, "inductive"), (27, "def")], 1340
+                declarations = [(17, "inductive"), (27, "def"), (1345, "def")]
+                literal, stop, tag, head = 1340, 1534, "def", 291
+                status, diagnostic = 2, "unsupported: positive natural recursor"
             else:
                 if lean.returncode != 0 or b"default kernel accepts" not in lean.stdout:
                     raise SystemExit(f"changed Lean forgery outcome: {lean}")
+                offset = 1 if name == "bad/bad-prelude/forged-nat-mod-false.ndjson" else 0
                 declarations = [(58, "inductive"), (84, "inductive"), (122, "inductive"),
-                                (126, "def"), (131, "def"), (136, "def")]
-                record = 139
+                                (126, "def"), (131, "def"), (136, "def"),
+                                (147 + offset, "def"), (159 + offset, "thm")]
+                literal, stop, tag, head = 139, 164 + offset, "thm", 35
+                status, diagnostic = 1, "invalid: product type mismatch"
             lines = data.splitlines(keepends=True)
-            if len(lines) < record or json.loads(lines[record - 1]).get("natVal") != "0":
-                raise SystemExit(f"{name}: expected natural zero at line {record}")
+            if len(lines) < stop or json.loads(lines[stop - 1]).get(tag, {}).get("name") != head:
+                raise SystemExit(f"{name}: expected {tag} {head} at line {stop}")
+            if json.loads(lines[literal - 1]).get("natVal") != "0":
+                raise SystemExit(f"{name}: expected natural zero at line {literal}")
             check_release(binary, b"".join(lines[:declarations[0][0] - 1]), 1,
                           "malformed: no checked declaration")
             for line, kind in declarations:
                 if kind not in json.loads(lines[line - 1]):
                     raise SystemExit(f"{name}: expected {kind} at line {line}")
                 check_release(binary, b"".join(lines[:line]), 0)
-            check_release(binary, b"".join(lines[:record - 1]), 0)
-            diagnostic = "unsupported: expression"
-            check_release(binary, b"".join(lines[:record]), 2, diagnostic)
-            check_release(binary, data, 2, diagnostic)
-            print(f"{name}: Lean exit {lean.returncode}; release {diagnostic} at natVal line {record}")
+            check_release(binary, b"".join(lines[:literal - 1]), 0)
+            check_release(binary, b"".join(lines[:literal]), 0)
+            check_release(binary, b"".join(lines[:stop - 1]), 0)
+            check_release(binary, b"".join(lines[:stop]), status, diagnostic)
+            check_release(binary, data, status, diagnostic)
+            print(f"{name}: Lean exit {lean.returncode}; release {diagnostic} at {tag} line {stop}")
 
 
 if __name__ == "__main__":
