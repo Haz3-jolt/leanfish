@@ -1,11 +1,10 @@
 # Checked definition heads (LEAN-26)
 
-**Prerequisite only.** Base `69dfb2566ac5` checks the first definition in
-both isolated exports and publishes its signature, not its body or commit
-ordinal. It resolves the constant and checks its universe arguments, but
-`kernel::type_head` declines both exports with `constant in a type`. The
-delta module is compiled for tests and Kani only. No additional axiom or
-acceptance path is enabled.
+**Prerequisite only.** Base `33c54438ad98` already checks the isolated
+sort alias pair through [product conversion](products.md). Its `whnf` in
+`src/kernel/product/conversion.rs` handles aliases and checked definition
+bodies independently of `Prefix::unfold`. The delta module is compiled for
+tests and Kani only. It adds no axiom or production acceptance path.
 
 ## Rule and handoff
 
@@ -17,7 +16,7 @@ callback runs inside the simultaneous substitution of `ls` for the declaration
 parameters and receives prefix `i`. This strict decrease excludes a cycle of
 definition heads. It is not a termination proof for arbitrary reduction.
 
-For integration:
+If integrating this step into the existing reduction loop:
 
 1. Project `Checked` from the single committed environment, **not** from a
    decoded record. Ordinals are zero-based commit positions, not name or
@@ -46,8 +45,8 @@ descent and result propagation. The scope is a probe, not a proof of level
 normalization, environment construction, body typing or end-to-end conversion.
 Rust tests exercise the real level evaluator, including swapped parameters,
 shadowing, unbound actuals, arity errors, stuck heads and a two-node cycle.
-The CLI test also requires rejection of a missing level and a self-reference
-before the unsupported conversion step.
+The CLI test requires rejection of a missing level and a self-reference,
+acceptance of the valid alias and a type mismatch for the mutated instance.
 Test: `cargo test --locked delta && bash scripts/check-proof.sh`
 
 AC-2: `tests/fixtures/delta.ndjson` is a synthetic 3.2.0 encoding of
@@ -56,14 +55,14 @@ AC-2: `tests/fixtures/delta.ndjson` is a synthetic 3.2.0 encoding of
 actual from level 2 to 1 yields `deltaSort.{u}`, which is too small.
 With the pinned Lean v4.38.0-rc1 `leanchecker-paranoid` on PATH, compare the
 same exports against Lean and the locked release binary. The replay also
-checks the five frozen perf inputs. Use `--blocked` on this base; omit it
-after integration to require actual acceptance and typing rejection on the
-isolated pair, and update `tests/cli/delta.rs` accordingly. In local replay
+checks the five frozen perf inputs. Omit `--blocked` to require acceptance
+and typing rejection on the isolated pair. In local replay
 Lean accepted the valid alias and three valid perf exports. For the invalid
 companions the replay requires exit 1 and a kernel declaration type mismatch
 naming `deltaUse`, `loop_unfolded_once_bad` or `unfold_before_literal_bad`,
 respectively. A parser error does not count as a rejection. The locked release
-checker declined all seven. The script checks `lean --githash` next to the
+checker agreed on the isolated pair and declined all five perf inputs.
+The script checks `lean --githash` next to the
 resolved `leanchecker-paranoid`, not a separate `lean` on `PATH`.
 
 If the Ubuntu reviewer image lacks `elan`, run this from the repository
@@ -92,7 +91,7 @@ head=${CARGO_TARGET_DIR:-target}/release/leanfish
 archive=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
 ```
 
-Test: `python3 scripts/check-delta.py --blocked "$head" "$archive"`
+Test: `python3 scripts/check-delta.py "$head" "$archive"`
 
 On reviewed revision `998496f9606d`, the pinned replay recorded four Lean
 accepts, the three named type mismatches and seven leanfish declines
@@ -102,15 +101,12 @@ accepts, the three named type mismatches and seven leanfish declines
 `checked_delta_step`. The seven-input Lean replay is separate from CI;
 repeat both checks after a refresh.
 
-AC-3: The local locked release pair versus `69dfb2566ac5` is unchanged on all 493
-downloadable cases: 43/258 valid accepted, 57/235 invalid rejected, 393 declines,
-zero gains, losses, wrong decisions or errors. Both accept `renovation/066_PBox`
-and `perf/level-max-imax`;
-`bash scripts/check-wide.sh "$archive"` also checks its invalid mutation against
-Lean. Both `loop-unfolded-once` inputs stop at `unsupported: structure formation or field`;
-`args-before-unfold` stops at `unsupported: constant in a type` and both
-`unfold-before-literal` inputs stop at `unsupported: structure shape`.
-None reaches delta conversion.
+AC-3: The local locked release pair versus `33c54438ad98` is unchanged on all 493
+downloadable cases: 166/258 valid accepted, 144/235 invalid rejected (including
+29 malformed), 183 declines, zero gains, losses, wrong decisions or errors.
+`args-before-unfold` stops at `unsupported: scoped product limit`; both
+`loop-unfolded-once` and both `unfold-before-literal` inputs stop at
+`unsupported: expression`.
 This does not measure the nine omitted large cases or Mathlib.
 Require independent replay on the integrated revision,
 including full Mathlib, CI and review. With `base` and `head` the paired
