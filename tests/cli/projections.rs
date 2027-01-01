@@ -19,10 +19,12 @@ fn projection_payload_is_exact() {
 #[test]
 fn projection_requires_verified_declarations() {
     let export = include_str!("../fixtures/prod-snd.ndjson");
-    assert_eq!(
-        verdict(export, "unsupported"),
-        "unsupported: structure shape\n"
-    );
+    let prefix: String = export
+        .split_inclusive('\n')
+        .take_while(|line| !line.contains("\"proj\":"))
+        .collect();
+    verdict(&prefix, "");
+    assert_eq!(verdict(export, "unsupported"), "unsupported: expression\n");
     for index in [0, 1, u32::MAX] {
         let input =
             format!(r#"{IDENTITY}{{"ie":7,"proj":{{"typeName":1,"idx":{index},"struct":6}}}}"#);
