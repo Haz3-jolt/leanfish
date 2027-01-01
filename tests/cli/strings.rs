@@ -98,6 +98,23 @@ fn checked_definitions_do_not_authorize_literals() {
 }
 
 #[test]
+fn checked_nat_does_not_authorize_strings_or_bytes() {
+    let naturals = include_str!("../fixtures/naturals.ndjson");
+    for (name, literal) in [
+        ("String", json!({"ie":43,"strVal":"aé"})),
+        ("ByteArray", json!({"ie":43,"byteArrayVal":"61c3a9"})),
+    ] {
+        let prefix = naturals.replace("rawOne", name);
+        assert_ne!(prefix, naturals);
+        verdict(&prefix, "");
+        assert_eq!(
+            verdict(&append(&prefix, &[literal]), "unsupported"),
+            "unsupported: unchecked string prelude\n"
+        );
+    }
+}
+
+#[test]
 fn checked_inductives_do_not_authorize_literals() {
     for (fixture, family, next) in [
         (include_str!("../fixtures/inductives.ndjson"), "Hollow", 71),

@@ -29,8 +29,8 @@ check_decline() {
     test "$status" = 2
     grep -Fx "unsupported: $2" target/string-decline.log
 }
-head -n 806 target/strings.ndjson | "$binary"
 sed -n '807p' target/strings.ndjson | grep -F '"natVal":"0"'
-head -n 807 target/strings.ndjson | check_decline /dev/stdin 'expression'
-check_decline target/strings.ndjson 'expression'
+head -n 2925 target/strings.ndjson | "$binary"
+head -n 2926 target/strings.ndjson | check_decline /dev/stdin 'positive natural recursor'
+check_decline target/strings.ndjson 'positive natural recursor'
 check_decline target/forged-strings.ndjson 'definition safety'

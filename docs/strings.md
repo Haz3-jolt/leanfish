@@ -31,11 +31,13 @@ safe** `String` and `ByteArray` identities in the current declaration prefix,
 with the distinguished prelude definitions, not just well-formed references
 or declarations with those names. Before using the UTF-8 payload as a
 projection result, also check the projection's identity, type and semantics
-against that same prelude. Base `33c54438ad98` checks general structure
-declarations but does not establish these identities. The CLI tests check
+against that same prelude. Base `61faa1a53880` checks general structure
+declarations and authenticates `Nat`, but neither establishes these
+identities. The CLI tests check
 that defining either name as `Prop : Type`, an empty type, a fieldless
 singleton, a two-constructor enumeration or a structure with a function
-field succeeds and the literal still declines.
+field succeeds and the literal still declines. Even with a checked `Nat`,
+defining either name as a natural number does not authorize the literal.
 
 ## Evidence and limits
 
@@ -63,8 +65,9 @@ aliases of `False` under the two literal type names allow literal proofs of
 `False`. `--export-unsafe` and explicit roots retain the aliases. This is
 why source acceptance is not authorization. `leanchecker-paranoid --from-export`
 accepts the valid stream but rejects the forged proof of `impossible` with
-unknown constant `String`. Leanfish checks the valid prefix through record
-806 and declines the first `natVal` (`"0"`, record 807). Truncating at the
+unknown constant `String`. Leanfish passes the first `natVal` (`"0"`, record
+807) and checks the valid prefix through record 2925. It declines positive
+natural recursion in `Nat.le_of_ble_eq_true.match_1_1` at 2926. Truncating at the
 `LT.lt` projection (221) leaves it unchecked at EOF, but the complete
 definition (224) passes. The forged stream stops at the unsafe definition
 (19), after checking `False` at 17. Both stop before a string or byte
@@ -72,11 +75,10 @@ literal. The isolated tests exercise the gate directly.
 
 ## Frozen comparison
 
-Local locked release stdin replay against `33c54438ad98` on the `cb9adefe`
-public archive: identical verdicts, 166/258 valid accepted, 144/235 invalid
-rejected (115 invalid, 29 malformed), 183 declines, no wrong answers, losses
-or errors. The refresh restores 102 acceptances and 75 rejections relative
-to `7e33829d179a`. **No fully checked string gain.**
+Local locked release stdin replay against `61faa1a53880` on the `cb9adefe`
+public archive: identical verdicts, 172/258 valid accepted, 157/235 invalid
+rejected (128 invalid, 29 malformed), 164 declines, no wrong answers, losses
+or errors. **No fully checked string gain.**
 
 Two declines change from `expression` to `unchecked string prelude`:
 `bad-prelude/str-empty-type-lit` uses `""` at record 34 after an empty
@@ -86,8 +88,9 @@ The pinned Lean default kernel accepts both exports on replay. That does not
 establish the prelude identity needed to type literals or reduce them to bytes.
 
 The three renovation streams pass `Array` at record 149 for 161 and 162,
-and 187 for 169. All pass `LT.lt` and decline at `natVal` at record 807,
-before reaching a string or byte literal.
+and 187 for 169. All pass `LT.lt` and `natVal` at record 807. They decline
+at the same positive natural recursion as the generated export (2926 for
+161 and 162, 2703 for 169), before reaching a string or byte literal.
 `bad-prelude/unsafe-string-false`
 passes `False` at record 19 and stops at record 20 (definition safety).
 Pinned `leanchecker-paranoid --from-export`
