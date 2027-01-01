@@ -95,6 +95,68 @@ fn binder_cutoffs() {
 }
 
 #[kani::proof]
+fn unaffected_edits() {
+    let node: Node = kani::any();
+    let depth: usize = kani::any();
+    kani::assume(depth < usize::from(u8::MAX));
+    let edit: Edit = kani::any();
+    let selected: Id = kani::any();
+    let [first, other]: [u8; 2] = kani::any();
+    let bound = |child| if child == selected { first } else { other };
+    let loose = node.loose_bound(bound);
+    let skip = edit.unaffected(loose, depth);
+    if let Node::Var(index) = node {
+        assert_eq!(loose == u8::MAX, index >= 254);
+        assert_eq!(skip, edit == Edit::Lift(0) || index < depth);
+        if skip {
+            assert_eq!(edit.variable(index, depth, |_, _| unreachable!()), Ok(node));
+        }
+        kani::cover!(index == usize::MAX && !skip);
+        return;
+    }
+    let mut below = true;
+    let mapped = node.map_children(depth, |child, cutoff| {
+        if bound(child) == u8::MAX {
+            assert_eq!(loose, u8::MAX);
+        }
+        below &= bound(child) != u8::MAX && usize::from(bound(child)) <= cutoff;
+        Ok(child)
+    });
+    assert_eq!(skip, edit == Edit::Lift(0) || below);
+    assert_eq!(mapped, Ok(node));
+    kani::cover!(skip && !below);
+    kani::cover!(
+        matches!(node, Node::Pi(_, body) if usize::from(bound(body)) == depth + 1) && below
+    );
+    kani::cover!(
+        matches!(node, Node::Lam(domain, _) if usize::from(bound(domain)) == depth + 1) && !skip
+    );
+    kani::cover!(matches!(node, Node::App(_, arg) if usize::from(bound(arg)) > depth) && !skip);
+}
+
+#[kani::proof]
+fn root_rewrite_keys() {
+    let id: Id = kani::any();
+    let edit: Edit = kani::any();
+    let depth: usize = kani::any();
+    let fuel: usize = kani::any();
+    let stored: (Id, Edit) = kani::any();
+    let hit = edit.root_key(id, depth, fuel) == Some(stored);
+    let same_edit = match (edit, stored.1) {
+        (Edit::Lift(left), Edit::Lift(right)) => left == right,
+        (Edit::Substitute(left), Edit::Substitute(right)) => left == right,
+        _ => false,
+    };
+    assert_eq!(
+        hit,
+        depth == 0 && fuel == DEPTH && id == stored.0 && same_edit
+    );
+    kani::cover!(hit && matches!(edit, Edit::Substitute(_)));
+    kani::cover!(!hit && depth > 0 && stored == (id, edit));
+    kani::cover!(!hit && depth == 0 && fuel < DEPTH && stored == (id, edit));
+}
+
+#[kani::proof]
 fn variable_edits() {
     let index: usize = kani::any();
     let depth: usize = kani::any();

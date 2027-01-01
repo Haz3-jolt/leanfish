@@ -28,6 +28,21 @@ enum Node {
 }
 
 impl Node {
+    fn loose_bound(self, bound: impl Fn(Id) -> u8) -> u8 {
+        match self {
+            Self::Sort(_) => 0,
+            Self::Var(index) => u8::try_from(index.saturating_add(1)).unwrap_or(u8::MAX),
+            Self::Pi(domain, body) | Self::Lam(domain, body) => {
+                let body = match bound(body) {
+                    u8::MAX => u8::MAX,
+                    loose => loose.saturating_sub(1),
+                };
+                bound(domain).max(body)
+            }
+            Self::App(function, argument) => bound(function).max(bound(argument)),
+        }
+    }
+
     fn universe(self) -> Checked<usize> {
         match self {
             Self::Sort(level) => Ok(level),
@@ -81,13 +96,22 @@ fn binding(context: &[Id], index: usize) -> Checked<(Id, usize)> {
     Ok((context[position], shift))
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 enum Edit {
     Lift(usize),
     Substitute(Id),
 }
 
 impl Edit {
+    fn root_key(self, id: Id, depth: usize, fuel: usize) -> Option<(Id, Self)> {
+        (depth == 0 && fuel == DEPTH).then_some((id, self))
+    }
+
+    fn unaffected(self, bound: u8, depth: usize) -> bool {
+        self == Self::Lift(0) || (bound != u8::MAX && usize::from(bound) <= depth)
+    }
+
     fn variable(
         self,
         index: usize,
@@ -110,7 +134,9 @@ struct Checker<'a> {
     declarations: &'a Declarations,
     scope: Scope<'a>,
     nodes: Vec<Node>,
+    loose: Vec<u8>,
     ids: HashMap<Node, Id>,
+    rewrites: HashMap<(Id, Edit), Id>,
     context: Vec<Id>,
     remaining: usize,
 }
@@ -119,6 +145,7 @@ impl Checker<'_> {
     fn intern(&mut self, node: Node) -> Id {
         *self.ids.entry(node).or_insert_with(|| {
             let id = self.nodes.len();
+            self.loose.push(node.loose_bound(|child| self.loose[child]));
             self.nodes.push(node);
             id
         })
@@ -130,18 +157,31 @@ impl Checker<'_> {
     }
 
     fn rewrite(&mut self, id: Id, edit: Edit, depth: usize, fuel: usize) -> Checked<Id> {
-        let fuel = self.step(fuel)?;
-        let node = match self.nodes[id] {
-            Node::Sort(_) => return Ok(id),
-            Node::Var(index) => edit.variable(index, depth, |argument, shift| {
-                let lifted = self.rewrite(argument, Edit::Lift(shift), 0, fuel)?;
+        let next = self.step(fuel)?;
+        if edit.unaffected(self.loose[id], depth) {
+            return Ok(id);
+        }
+        if let Node::Var(index) = self.nodes[id] {
+            let node = edit.variable(index, depth, |argument, shift| {
+                let lifted = self.rewrite(argument, Edit::Lift(shift), 0, next)?;
                 Ok(self.nodes[lifted])
-            })?,
-            node => node.map_children(depth, |child, cutoff| {
-                self.rewrite(child, edit, cutoff, fuel)
-            })?,
-        };
-        Ok(self.intern(node))
+            })?;
+            return Ok(self.intern(node));
+        }
+        let key = edit.root_key(id, depth, fuel);
+        if let Some(key) = key
+            && let Some(&result) = self.rewrites.get(&key)
+        {
+            return Ok(result);
+        }
+        let node = self.nodes[id].map_children(depth, |child, cutoff| {
+            self.rewrite(child, edit, cutoff, next)
+        })?;
+        let result = self.intern(node);
+        if let Some(key) = key {
+            self.rewrites.insert(key, result);
+        }
+        Ok(result)
     }
 
     fn mismatch(&self, mut actual: Id, mut expected: Id) -> CheckError {
@@ -221,7 +261,9 @@ pub(super) fn check(
         declarations,
         scope: Scope::new(&arena.levels, &declaration.params)?,
         nodes: Vec::new(),
+        loose: Vec::new(),
         ids: HashMap::new(),
+        rewrites: HashMap::new(),
         context: Vec::new(),
         remaining: 100_000,
     };

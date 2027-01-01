@@ -211,6 +211,29 @@ fn product_conversion_is_not_assumed() {
 }
 
 #[test]
+fn repeated_closed_codomain_still_checks_each_argument() {
+    let mut records = Vec::new();
+    let mut domain = 4;
+    for next in 7..=16 {
+        records.push(binder(next, "forallE", domain, domain));
+        domain = next;
+    }
+    records.push(binder(17, "forallE", 16, 16));
+    records.push(json!({"ie":18,"bvar":2}));
+    for (mut argument, category) in [(1, ""), (2, "invalid"), (18, "invalid")] {
+        let mut stream = records.clone();
+        for next in 19..=30 {
+            stream.push(app(next, 2, argument));
+            argument = next;
+        }
+        stream.push(binder(31, "lam", 15, argument));
+        stream.push(binder(32, "lam", 16, 31));
+        stream.push(theorem(1, 17, 32));
+        verdict(&append(primitives(), &stream), category);
+    }
+}
+
+#[test]
 fn product_limits_decline() {
     for depth in [20, 150] {
         let mut records = Vec::new();
