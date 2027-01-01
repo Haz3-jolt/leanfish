@@ -23,18 +23,18 @@ fn empty_and_two_constructors() {
     assert!(declarations.contains_key(&NameId(1)));
     assert_eq!(
         declarations[&NameId(2)].recursor,
-        Some(Recursor::Enumeration(EnumerationRecursor {
+        Some(Recursor::Enumeration(Box::new(EnumerationRecursor {
             family: NameId(1),
             constructors: Box::new([]),
-        }))
+        })))
     );
     assert_eq!(declarations[&NameId(12)].recursor, Some(Recursor::Direct));
     assert_eq!(
         declarations[&NameId(20)].recursor,
-        Some(Recursor::Enumeration(EnumerationRecursor {
+        Some(Recursor::Enumeration(Box::new(EnumerationRecursor {
             family: NameId(17),
             constructors: Box::new([NameId(18), NameId(19)]),
-        }))
+        })))
     );
     assert_eq!(check_export(SWITCH.as_bytes()), Ok(()));
 }
@@ -50,7 +50,7 @@ fn renamed_recursor_universe_cannot_publish() {
         let mut declarations = Declarations::new();
         assert_eq!(
             publish(&input, &mut declarations),
-            Err(Invalid("incorrect enumeration recursor universe"))
+            Err(Invalid("recursor universe"))
         );
         assert!(declarations.is_empty());
     }
@@ -66,7 +66,7 @@ fn constants_follow_the_export_decoder() {
     });
     for (input, expected) in [
         (legacy, Unsupported("3.1.0 constant")),
-        (anonymous, Invalid("incorrect enumeration motive or minor")),
+        (anonymous, Invalid("inductive eliminator or rule")),
     ] {
         let outcome = crate::check_export(input.as_bytes());
         assert_eq!(outcome, Err(expected));
@@ -99,7 +99,7 @@ fn handoff_only_after_the_final_rule() {
     let forged = change("/recs/0/rules/1/rhs", json!(18));
     assert_eq!(
         publish(&forged, &mut declarations),
-        Err(Invalid("incorrect enumeration branch"))
+        Err(Invalid("inductive eliminator or rule"))
     );
     assert!(declarations.is_empty());
     let reversed = edit(|record| {
@@ -111,10 +111,10 @@ fn handoff_only_after_the_final_rule() {
     assert_eq!(declarations.len(), 4);
     assert_eq!(
         declarations[&NameId(4)].recursor,
-        Some(Recursor::Enumeration(EnumerationRecursor {
+        Some(Recursor::Enumeration(Box::new(EnumerationRecursor {
             family: NameId(1),
             constructors: Box::new([NameId(2), NameId(3)]),
-        }))
+        })))
     );
 }
 
@@ -210,14 +210,22 @@ fn short_product_ending_in_application_still_needs_reduction() {
 }
 
 #[test]
-fn match_by_canonical_tag_not_storage_order() {
+fn constructor_storage_is_unordered_but_rules_follow_tags() {
     let reordered = edit(|record| {
         if let Some(group) = record.get_mut("inductive") {
             group["ctors"].as_array_mut().unwrap().reverse();
-            group["recs"][0]["rules"].as_array_mut().unwrap().reverse();
         }
     });
     assert_eq!(check_export(reordered.as_bytes()), Ok(()));
+    let reversed = edit(|record| {
+        if let Some(group) = record.get_mut("inductive") {
+            group["recs"][0]["rules"].as_array_mut().unwrap().reverse();
+        }
+    });
+    assert_eq!(
+        check_export(reversed.as_bytes()),
+        Err(Invalid("recursor rule order"))
+    );
     let swapped = edit(|record| {
         if let Some(group) = record.get_mut("inductive") {
             group["types"][0]["ctors"] = json!([3, 2]);
@@ -268,11 +276,11 @@ fn small_elimination_requires_prop_motive_and_no_rules_even_for_data() {
     assert_eq!(check_export(small(true, false).as_bytes()), Ok(()));
     assert_eq!(
         check_export(small(false, false).as_bytes()),
-        Err(Invalid("incorrect enumeration motive or minor"))
+        Err(Invalid("inductive eliminator or rule"))
     );
     assert_eq!(
         check_export(small(true, true).as_bytes()),
-        Err(Invalid("incorrect enumeration elimination"))
+        Err(Invalid("incorrect computation rule count"))
     );
 }
 
@@ -281,11 +289,6 @@ fn unsupported_flags_never_grant_elimination() {
     for path in [
         "/types/0/isUnsafe",
         "/types/0/isRec",
-        "/types/0/isK",
-        "/types/0/hasEta",
-        "/types/0/hasProjections",
-        "/types/0/isImpredicative",
-        "/recs/0/k",
         "/recs/0/isUnsafe",
         "/ctors/1/isUnsafe",
     ] {
@@ -293,6 +296,21 @@ fn unsupported_flags_never_grant_elimination() {
             matches!(
                 check_export(change(path, json!(true)).as_bytes()),
                 Err(Unsupported(_))
+            ),
+            "{path}"
+        );
+    }
+    for path in [
+        "/types/0/isK",
+        "/types/0/hasEta",
+        "/types/0/hasProjections",
+        "/types/0/isImpredicative",
+        "/recs/0/k",
+    ] {
+        assert!(
+            matches!(
+                check_export(change(path, json!(true)).as_bytes()),
+                Err(Invalid(_))
             ),
             "{path}"
         );
@@ -328,27 +346,27 @@ fn reduction_checks_every_minor_and_substitutes_the_selected_type() {
         (
             r#""fn":30,"arg":3"#,
             r#""fn":30,"arg":2"#,
-            Invalid("argument type mismatch"),
+            Invalid("product type mismatch"),
         ),
         (
             r#""fn":28,"arg":24"#,
             r#""fn":28,"arg":5"#,
-            Invalid("enumeration minor type"),
+            Invalid("product type mismatch"),
         ),
         (
             r#""fn":30,"arg":3"#,
             r#""fn":30,"arg":1"#,
-            Unsupported("not an enumeration constructor"),
+            Invalid("product type mismatch"),
         ),
         (
             r#""fn":30,"arg":3"#,
             r#""fn":30,"arg":5"#,
-            Unsupported("neutral or computed enumeration major"),
+            Invalid("product type mismatch"),
         ),
         (
             r#""us":[1]"#,
             r#""us":[0]"#,
-            Invalid("enumeration elimination universe"),
+            Invalid("product type mismatch"),
         ),
         (
             r#""us":[1]"#,
@@ -358,7 +376,7 @@ fn reduction_checks_every_minor_and_substitutes_the_selected_type() {
         (
             r#""fn":26,"arg":31"#,
             r#""fn":26,"arg":30"#,
-            Unsupported("partial enumeration recursor"),
+            Invalid("product type mismatch"),
         ),
     ] {
         assert_eq!(run(&APPLICATION.replace(from, to)), Err(error), "{to}");

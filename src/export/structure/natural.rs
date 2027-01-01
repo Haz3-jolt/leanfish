@@ -91,7 +91,8 @@ fn natural_identity() {
         name: NameId(name),
         params: vec![],
         ty,
-        identity_domain: None,
+        inductive: None,
+        body: None,
         recursor: None,
     };
     let mut family = signature(1, sort);

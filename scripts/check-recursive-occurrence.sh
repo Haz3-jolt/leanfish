@@ -88,9 +88,15 @@ while read -r member; do
     esac
 done <"$work/targets"
 for binary in "$release/leanfish" "${@:2}"; do
-    expect "$binary" "$work/Branch.ndjson" 2 'unsupported: constructor field type'
-    expect "$binary" "$work/Grove.ndjson" 2 'unsupported: constructor field type'
-    expect "$binary" "$work/Sprout.ndjson" 2 'unsupported: inductive semantics'
+    if [[ $binary == "$release/leanfish" ]]; then
+        for family in Branch Grove Sprout; do
+            expect "$binary" "$work/$family.ndjson" 0 ''
+        done
+    else
+        expect "$binary" "$work/Branch.ndjson" 2 'unsupported: constructor field type'
+        expect "$binary" "$work/Grove.ndjson" 2 'unsupported: constructor field type'
+        expect "$binary" "$work/Sprout.ndjson" 2 'unsupported: inductive semantics'
+    fi
     expect "$binary" "$work/negative.ndjson" 1 'invalid: negative recursive occurrence'
     printf 'cb9adefe retention controls: %s\n' "$binary"
     expect "$binary" "$work/$negative_control" 1 'invalid: product type mismatch'
@@ -98,6 +104,12 @@ for binary in "$release/leanfish" "${@:2}"; do
     expect "$binary" "$work/$level_control" 0 ''
     expect "$binary" "$work/$nat_control" 0 ''
     while read -r member; do
+        if [[ $binary == "$release/leanfish" ]]; then
+            case "$member" in
+                */tutorial/11[89]_*) expect "$binary" "$work/$member" 2 'unsupported: nested recursive occurrence'; continue ;;
+                */tutorial/12[012]_*) expect "$binary" "$work/$member" 0 ''; continue ;;
+            esac
+        fi
         case "$member" in
             */tutorial/11[67]_*) expect "$binary" "$work/$member" 1 'malformed: inconsistent recursor parameters'; continue ;;
             */tutorial/11[89]_*) blocker='structure elimination mode' ;;

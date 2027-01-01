@@ -2,13 +2,14 @@ use crate::CheckError::{self, Invalid, Unsupported};
 use crate::Declarations;
 use crate::context::{BinderType, LocalContext, apply, lookup};
 use crate::level::{LevelId, Scope};
-use crate::term::{Arena, Expr, ExprId, NameId, Recursor, Theorem};
+use crate::term::{Arena, Expr, ExprId, Recursor, Theorem};
 
 mod definition;
 mod enumeration;
 #[cfg(any(test, kani))]
 mod eta;
-mod product;
+pub(crate) mod product;
+#[cfg(kani)]
 mod structure;
 
 const PREFIX_LIMIT: usize = 1024;
@@ -62,7 +63,6 @@ impl PrefixCache {
         limit: usize,
         parent: usize,
         expr: &Expr,
-        sort: impl FnOnce(LevelId) -> Result<usize, CheckError>,
     ) -> Result<PrefixStep, CheckError> {
         let key = match *expr {
             Expr::Sort(LevelId::ZERO) => BinderType::Sort(0),
@@ -72,19 +72,14 @@ impl PrefixCache {
         if rows.get(parent) == Some(&key) {
             Ok(PrefixStep::Hit)
         } else if parent == rows.len() && parent < limit {
-            check_simple_domain(rows, expr, sort).map(PrefixStep::Append)
+            check_simple_domain(rows, expr, |_| Ok(0)).map(PrefixStep::Append)
         } else {
             Ok(PrefixStep::Fallback)
         }
     }
 
-    fn extend(
-        &mut self,
-        parent: usize,
-        expr: &Expr,
-        scope: &mut Scope,
-    ) -> Result<bool, CheckError> {
-        let step = Self::step(&self.rows, self.limit, parent, expr, |id| scope.sort(id));
+    fn extend(&mut self, parent: usize, expr: &Expr) -> Result<bool, CheckError> {
+        let step = Self::step(&self.rows, self.limit, parent, expr);
         #[cfg(test)]
         {
             let hit = matches!(step, Ok(PrefixStep::Hit));
@@ -119,7 +114,6 @@ pub(super) enum Judgment<'a> {
 struct Simple<'a> {
     declarations: &'a Declarations,
     allows_scoped_products: bool,
-    saw_product_domain: bool,
 }
 
 impl<'a> Simple<'a> {
@@ -127,7 +121,6 @@ impl<'a> Simple<'a> {
         Self {
             declarations,
             allows_scoped_products,
-            saw_product_domain: false,
         }
     }
 
@@ -138,13 +131,10 @@ impl<'a> Simple<'a> {
         domain: ExprId,
         scope: &mut Scope,
     ) -> Result<BinderType, CheckError> {
-        if matches!(arena.get(domain), Expr::Pi { .. }) {
-            if !self.allows_scoped_products {
-                return Err(product::DOMAIN);
-            }
-            self.saw_product_domain = true;
+        if !self.allows_scoped_products && matches!(arena.get(domain), Expr::Pi { .. }) {
+            return Err(product::DOMAIN);
         }
-        check_domain(arena, context, domain, scope, self.declarations)
+        check_domain(arena, context, domain, scope)
     }
 }
 
@@ -157,18 +147,11 @@ pub(super) fn check_declaration(
 ) -> Result<(), CheckError> {
     let mut simple = Simple::new(declarations, allows_scoped_products);
     let theorem = matches!(judgment, Judgment::Theorem(_));
-    if !theorem && let Some(result) = crate::indexed::computation(arena, declaration, declarations)
-    {
-        return result;
-    }
     let result = match judgment {
         Judgment::Theorem(cache) => check_simple(arena, declaration, &mut simple, cache),
         Judgment::Definition => definition::check_definition(arena, declaration, &mut simple),
     };
-    if allows_scoped_products
-        && let Err(Unsupported(_)) = result
-        && (matches!(result, Err(product::DOMAIN | product::NAT)) || simple.saw_product_domain)
-    {
+    if allows_scoped_products && let Err(Unsupported(_)) = result {
         return product::check(arena, declaration, declarations, theorem);
     }
     result
@@ -180,11 +163,35 @@ fn check_simple(
     simple: &mut Simple,
     cache: &mut PrefixCache,
 ) -> Result<(), CheckError> {
-    let mut scope = Scope::new(&arena.levels, &theorem.params)?;
-    let mut prefix = 0;
-    let mut local = (!theorem.params.is_empty() || cache.limit == 0).then(LocalContext::new);
     let mut ty = theorem.ty;
     let mut value = theorem.value;
+    let mut prefix = 0;
+    if theorem.params.is_empty() && cache.limit != 0 {
+        while let (
+            Expr::Pi { domain, body },
+            Expr::Lam {
+                domain: annotation,
+                body: proof,
+            },
+        ) = (arena.get(ty), arena.get(value))
+        {
+            if domain != annotation || !cache.extend(prefix, arena.get(*domain))? {
+                break;
+            }
+            prefix += 1;
+            ty = *body;
+            value = *proof;
+        }
+        if let (Expr::BVar(goal), Expr::BVar(proof)) = (arena.get(ty), arena.get(value)) {
+            #[cfg(test)]
+            {
+                cache.stats.borrowed_tails += 1;
+            }
+            return check_variable_tail(&cache.rows[..prefix], *goal, *proof);
+        }
+    }
+    let mut scope = Scope::new(&arena.levels, &theorem.params)?;
+    let mut context = cache.replay(prefix);
     while let (
         Expr::Pi { domain, body },
         Expr::Lam {
@@ -196,26 +203,11 @@ fn check_simple(
         if domain != annotation {
             break;
         }
-        if local.is_none() && cache.extend(prefix, arena.get(*domain), &mut scope)? {
-            prefix += 1;
-        } else {
-            let context = local.get_or_insert_with(|| cache.replay(prefix));
-            let binder = simple.binder(arena, context, *domain, &mut scope)?;
-            context.push(binder);
-        }
+        let binder = simple.binder(arena, &mut context, *domain, &mut scope)?;
+        context.push(binder);
         ty = *body;
         value = *proof;
     }
-    if local.is_none()
-        && let (Expr::BVar(goal), Expr::BVar(proof)) = (arena.get(ty), arena.get(value))
-    {
-        #[cfg(test)]
-        {
-            cache.stats.borrowed_tails += 1;
-        }
-        return check_variable_tail(&cache.rows[..prefix], *goal, *proof);
-    }
-    let mut context = local.unwrap_or_else(|| cache.replay(prefix));
     let expected = check_prop(arena, ty, &mut context, &mut scope, simple)?;
     if infer::<false>(arena, value, context, &mut scope, simple)? != expected {
         return Err(Invalid("proof type mismatch"));
@@ -275,49 +267,10 @@ fn check_simple_domain(
         Expr::Pi { .. } => Err(product::DOMAIN),
         Expr::Const { .. } => Err(Unsupported("constant in a type")),
         Expr::App { .. } => Err(Unsupported("application in a type")),
+        Expr::Let { .. } | Expr::Proj { .. } => Err(Unsupported("dependent domain")),
         Expr::Lam { .. } => Err(Invalid("lambda used as a type")),
         Expr::Nat(_) => Err(Invalid("natural used as a type")),
     }
-}
-
-fn with_constant<'a, T>(
-    declarations: &Declarations,
-    name: NameId,
-    levels: &[LevelId],
-    scope: &mut Scope<'a>,
-    check: impl FnOnce(ExprId, &mut Scope<'a>) -> Result<T, CheckError>,
-) -> Result<T, CheckError> {
-    let decl = declarations.get(&name).ok_or(Invalid("unknown constant"))?;
-    scope.with_arguments(&decl.params, levels, |instance| check(decl.ty, instance))
-}
-
-fn type_head<'a>(
-    arena: &'a Arena,
-    ty: ExprId,
-    scope: &mut Scope,
-    declarations: &Declarations,
-) -> Result<&'a Expr, CheckError> {
-    let expr = arena.get(ty);
-    let Expr::Const { name, levels } = expr else {
-        return Ok(expr);
-    };
-    if arena
-        .nat
-        .as_ref()
-        .is_some_and(|nat| nat.constants()[0] == *name)
-    {
-        return Err(product::NAT);
-    }
-    with_constant(
-        declarations,
-        *name,
-        levels,
-        scope,
-        |signature, _| match arena.get(signature) {
-            Expr::Sort(_) => Err(Unsupported("constant in a type")),
-            _ => Err(Invalid("constant is not a type")),
-        },
-    )
 }
 
 fn check_domain(
@@ -325,9 +278,8 @@ fn check_domain(
     context: &mut LocalContext,
     expr: ExprId,
     scope: &mut Scope,
-    declarations: &Declarations,
 ) -> Result<BinderType, CheckError> {
-    let expr = type_head(arena, expr, scope, declarations)?;
+    let expr = arena.get(expr);
     let Expr::Pi { domain, body } = *expr else {
         return check_simple_domain(context, expr, |id| scope.sort(id));
     };
@@ -373,7 +325,7 @@ fn prefix_reuse_matches_validation() {
     let depth: usize = kani::any();
     kani::assume(parent < depth && depth <= rows.len());
     let original = domain();
-    let inserted = PrefixCache::step(&rows[..parent], rows.len(), parent, &original, zero_sort);
+    let inserted = PrefixCache::step(&rows[..parent], rows.len(), parent, &original);
     let Ok(stored) = check_simple_domain(&rows[..parent], &original, zero_sort) else {
         kani::cover!(true);
         assert!(inserted.is_err());
@@ -383,7 +335,7 @@ fn prefix_reuse_matches_validation() {
     rows[parent] = stored;
 
     let expr = domain();
-    let probe = PrefixCache::step(&rows[..depth], rows.len(), parent, &expr, zero_sort);
+    let probe = PrefixCache::step(&rows[..depth], rows.len(), parent, &expr);
     if check_simple_domain(&rows[..parent], &expr, zero_sort).ok() != Some(stored) {
         kani::cover!(true);
         assert!(matches!(probe, Ok(PrefixStep::Fallback)));
@@ -425,7 +377,7 @@ fn check_prop(
 ) -> Result<Vec<BinderType>, CheckError> {
     let prefix = context.len();
     loop {
-        match *type_head(arena, ty, scope, simple.declarations)? {
+        match *arena.get(ty) {
             Expr::Pi { domain, body } => {
                 let binder = simple.binder(arena, context, domain, scope)?;
                 context.push(binder);
@@ -435,7 +387,9 @@ fn check_prop(
                 context.push(check_goal(context, index)?);
                 return Ok(context.drain(prefix..).rev().collect());
             }
-            Expr::App { .. } => return Err(Unsupported("application in a type")),
+            Expr::Const { .. } | Expr::App { .. } | Expr::Let { .. } | Expr::Proj { .. } => {
+                return Err(Unsupported("dependent proposition"));
+            }
             _ => return Err(Invalid("expected a proposition")),
         }
     }
@@ -469,7 +423,9 @@ fn infer<const DEFINITION: bool>(
     'visit: loop {
         let mut replacement = None;
         let mut ty = match *arena.get(value) {
-            Expr::Nat(_) => return Err(product::NAT),
+            Expr::Nat(_) | Expr::Let { .. } | Expr::Proj { .. } => {
+                return Err(Unsupported("dependent term"));
+            }
             Expr::Lam { domain, body } => {
                 let binder = simple.binder(arena, &mut context, domain, scope)?;
                 context.push(binder);
@@ -494,43 +450,11 @@ fn infer<const DEFINITION: bool>(
                     .get(&name)
                     .ok_or(Invalid("unknown constant"))?;
                 match &decl.recursor {
-                    Some(Recursor::Structure(recursor)) => {
-                        if !DEFINITION {
-                            return Err(Unsupported("structure recursor outside definition body"));
-                        }
-                        if levels.len() != decl.params.len() {
-                            return Err(Invalid("universe arity mismatch"));
-                        }
-                        let mut next = || match pending.pop() {
-                            Some(Frame::Function(argument)) => Ok(argument),
-                            _ => Err(Unsupported("partial structure recursor")),
-                        };
-                        vec![structure::eliminate(
-                            arena,
-                            &context,
-                            scope,
-                            simple,
-                            recursor,
-                            levels,
-                            [next()?, next()?, next()?, next()?],
-                        )?]
+                    Some(Recursor::Structure(_)) => {
+                        return Err(Unsupported("partial structure recursor"));
                     }
-                    Some(Recursor::GeneralStructure) => {
-                        return Err(Unsupported("general structure elimination"));
-                    }
-                    Some(Recursor::Enumeration(recursor)) => {
-                        if levels.len() != decl.params.len() {
-                            return Err(Invalid("universe arity mismatch"));
-                        }
-                        value = enumeration::reduce(
-                            arena,
-                            &context,
-                            scope,
-                            recursor,
-                            levels,
-                            &mut pending,
-                        )?;
-                        continue;
+                    Some(Recursor::Enumeration(_)) => {
+                        return Err(Unsupported("partial enumeration recursor"));
                     }
                     Some(Recursor::Direct) => {
                         return Err(Unsupported("direct recursion elimination"));
@@ -547,20 +471,14 @@ fn infer<const DEFINITION: bool>(
                 }
             }
             Expr::Pi { .. } if DEFINITION => {
-                let sort = definition::product_sort(
-                    arena,
-                    value,
-                    &mut context,
-                    scope,
-                    simple.declarations,
-                )?;
+                let sort = definition::product_sort(arena, value, &mut context, scope)?;
                 vec![BinderType::Sort(sort)]
             }
             Expr::Pi { .. } => {
                 if !simple.allows_scoped_products {
                     return Err(Unsupported("product as a term"));
                 }
-                let arrow = check_domain(arena, &mut context, value, scope, simple.declarations);
+                let arrow = check_domain(arena, &mut context, value, scope);
                 replacement = Some(match arrow {
                     Err(product::DOMAIN) => return Err(Unsupported("product as a term")),
                     result => result?,
@@ -610,6 +528,7 @@ fn infer<const DEFINITION: bool>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::term::NameId;
 
     #[test]
     fn recursor_dispatch_precedes_argument_collection() {
@@ -628,7 +547,8 @@ mod tests {
                 name,
                 params: vec![],
                 ty,
-                identity_domain: None,
+                inductive: None,
+                body: None,
                 recursor: Some(recursor),
             };
             let declarations = Declarations::from([(name, declaration)]);
@@ -641,10 +561,6 @@ mod tests {
                 &mut Simple::new(&declarations, true),
             )
         };
-        assert_eq!(
-            check(Recursor::GeneralStructure),
-            Err(Unsupported("general structure elimination"))
-        );
         let structure = Recursor::Structure(StructureRecursor {
             family,
             constructor: NameId(3),
@@ -659,10 +575,10 @@ mod tests {
             Err(Unsupported("direct recursion elimination"))
         );
         for constructors in [vec![], vec![NameId(4), NameId(3)]] {
-            let enumeration = Recursor::Enumeration(EnumerationRecursor {
+            let enumeration = Recursor::Enumeration(Box::new(EnumerationRecursor {
                 family,
                 constructors: constructors.into_boxed_slice(),
-            });
+            }));
             assert_eq!(
                 check(enumeration),
                 Err(Unsupported("partial enumeration recursor"))
@@ -1014,16 +930,22 @@ mod tests {
                     ty,
                     value,
                 };
-                assert_eq!(
-                    check_simple(
-                        &terms.arena,
-                        &theorem,
-                        &mut Simple::new(&Declarations::new(), true),
-                        &mut cache
-                    ),
-                    separate(&terms.arena, &theorem),
-                    "{theorem:?}"
-                );
+                let declarations = Declarations::new();
+                let mut simple = Simple::new(&declarations, true);
+                let proof = check_simple(&terms.arena, &theorem, &mut simple, &mut cache);
+                assert_eq!(proof, separate(&terms.arena, &theorem), "{theorem:?}");
+                let definition = definition::check_definition(&terms.arena, &theorem, &mut simple);
+                for (is_theorem, fast) in [(true, proof), (false, definition)] {
+                    if !matches!(fast, Err(Unsupported(_))) {
+                        let shared =
+                            product::check(&terms.arena, &theorem, &declarations, is_theorem);
+                        assert_eq!(
+                            fast.is_ok(),
+                            shared.is_ok(),
+                            "{theorem:?}: {fast:?} vs {shared:?}"
+                        );
+                    }
+                }
                 let _ = terms.compare(&mut cache, &theorem);
             }
         }

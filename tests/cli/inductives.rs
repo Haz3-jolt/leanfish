@@ -1,4 +1,4 @@
-use super::{append, binder, verdict};
+use super::{app, append, binder, compare, lets::binding, verdict};
 use serde_json::{Value, json};
 
 const EXPORT: &str = include_str!("../fixtures/inductives.ndjson");
@@ -16,7 +16,7 @@ fn checked_structure_stream() {
         (
             r#""body":66,"name":21"#,
             r#""body":63,"name":21"#,
-            "unsupported",
+            "invalid",
         ),
     ] {
         verdict(&input.replacen(from, to, 1), expected);
@@ -49,12 +49,207 @@ fn group_inputs(export: &str, project: bool) -> Vec<(String, Value)> {
     groups
 }
 
-fn structural_pass(prefix: &str, group: &Value, reason: &str) {
-    let input = append(prefix, std::slice::from_ref(group));
-    assert_eq!(
-        verdict(&input, "unsupported"),
-        format!("unsupported: {reason}\n")
+#[test]
+fn let_parameter_copies() {
+    let (prefix, mut record) = group_inputs(include_str!("../fixtures/nbox.ndjson"), false)
+        .pop()
+        .unwrap();
+    let prefix = append(
+        &prefix,
+        &[
+            json!({"il":3,"succ":1}),
+            json!({"ie":28,"sort":3}),
+            binding(29, 28, 0, 2),
+            binder(30, "forallE", 29, 0),
+            binder(31, "forallE", 29, 6),
+            binder(32, "forallE", 29, 21),
+            binder(33, "lam", 29, 26),
+        ],
     );
+    let group = &mut record["inductive"];
+    group["types"][0]["type"] = json!(30);
+    group["ctors"][0]["type"] = json!(31);
+    group["recs"][0]["type"] = json!(32);
+    group["recs"][0]["rules"][0]["rhs"] = json!(33);
+    compare(&append(&prefix, std::slice::from_ref(&record)), "", 0);
+    let unused = append(&prefix, &[binding(34, 28, 0, 2), record.clone()]);
+    assert_eq!(
+        verdict(&unused, "unsupported"),
+        "unsupported: unchecked let\n"
+    );
+    for (kind, body) in [("forallE", 21), ("lam", 26)] {
+        let mut copy = record.clone();
+        let rec = &mut copy["inductive"]["recs"][0];
+        if kind == "lam" {
+            rec["rules"][0]["rhs"] = json!(35);
+        } else {
+            rec["type"] = json!(35);
+        }
+        for (result, category, exit) in [(2, "", 0), (0, "invalid", 1)] {
+            let nodes = [
+                binding(34, 28, 0, result),
+                binder(35, kind, 34, body),
+                copy.clone(),
+            ];
+            compare(&append(&prefix, &nodes), category, exit);
+        }
+    }
+}
+
+#[test]
+fn let_field_relocation() {
+    let (prefix, mut record) = group_inputs(include_str!("../fixtures/nbox.ndjson"), false)
+        .pop()
+        .unwrap();
+    let group = &mut record["inductive"];
+    group["ctors"][0]["type"] = json!(30);
+    group["recs"][0]["type"] = json!(35);
+    group["recs"][0]["rules"][0]["rhs"] = json!(41);
+    for (value, body, category, exit) in [
+        (12, 36, "", 0),
+        (4, 36, "invalid", 1),
+        (12, 2, "invalid", 1),
+    ] {
+        let input = append(
+            &prefix,
+            &[
+                binding(28, 0, 2, 4),
+                binder(29, "forallE", 28, 5),
+                binder(30, "forallE", 0, 29),
+                binding(31, 0, 4, 12),
+                binder(32, "forallE", 31, 15),
+                binder(33, "forallE", 32, 19),
+                binder(34, "forallE", 10, 33),
+                binder(35, "forallE", 0, 34),
+                json!({"ie":36,"bvar":3}),
+                binding(37, 0, value, body),
+                binder(38, "lam", 37, 23),
+                binder(39, "lam", 32, 38),
+                binder(40, "lam", 10, 39),
+                binder(41, "lam", 0, 40),
+                record.clone(),
+            ],
+        );
+        compare(&input, category, exit);
+    }
+}
+
+#[test]
+fn flat_enumeration_lambdas() {
+    let switch = include_str!("../fixtures/enumeration.ndjson");
+    let suffix = include_str!("../fixtures/enumeration-application.ndjson");
+    let (body, declaration) = suffix.trim_end().rsplit_once('\n').unwrap();
+    for count in [100, 128] {
+        let mut records = Vec::new();
+        let mut declaration: Value = serde_json::from_str(declaration).unwrap();
+        let (mut ty, mut value) = (39, 36);
+        for index in 0..count {
+            let next = 40 + index * 2;
+            records.push(binder(next, "forallE", 22, ty));
+            records.push(binder(next + 1, "lam", 22, value));
+            (ty, value) = (next, next + 1);
+        }
+        declaration["def"]["type"] = json!(ty);
+        declaration["def"]["value"] = json!(value);
+        records.push(declaration);
+        let input = append(&format!("{switch}{body}\n"), &records);
+        compare(&input, "", 0);
+        let invalid = input.replace(r#""fn":29,"arg":6"#, r#""fn":29,"arg":5"#);
+        compare(&invalid, "invalid", 1);
+    }
+}
+
+#[test]
+fn wide_enumeration_telescopes() {
+    let switch = include_str!("../fixtures/enumeration.ndjson");
+    for count in [124, 125, 128, 180] {
+        let (prefix, mut record) = group_inputs(switch, false).pop().unwrap();
+        let group = &mut record["inductive"];
+        let mut records = Vec::new();
+        let mut domains = vec![11];
+        let mut variables = Vec::new();
+        let mut constructors = Vec::new();
+        let mut next = 22;
+        let first_constructor = next + 1;
+        for tag in 0..count {
+            let name = 6 + tag;
+            records.push(json!({"in":name,"str":{"pre":1,"str":format!("case{tag}")}}));
+            let mut ctor = group["ctors"][0].clone();
+            ctor["name"] = json!(name);
+            ctor["cidx"] = json!(tag);
+            constructors.push(ctor);
+            records.push(json!({"ie":next,"bvar":tag}));
+            variables.push(next);
+            records.push(json!({"ie":next+1,"const":{"name":name,"us":[]}}));
+            records.push(app(next + 2, next, next + 1));
+            domains.push(next + 2);
+            next += 3;
+        }
+        group["types"][0]["ctors"] = json!((6..6 + count).collect::<Vec<_>>());
+        group["ctors"] = Value::Array(constructors);
+        records.push(json!({"ie":next,"bvar":count+1}));
+        records.push(app(next + 1, next, variables[0]));
+        records.push(binder(next + 2, "forallE", 1, next + 1));
+        let major = next + 2;
+        next += 3;
+        let mut telescope = |kind, mut body| {
+            for &domain in domains.iter().rev() {
+                records.push(binder(next, kind, domain, body));
+                body = next;
+                next += 1;
+            }
+            body
+        };
+        let rec = &mut group["recs"][0];
+        rec["type"] = json!(telescope("forallE", major));
+        rec["numMinors"] = json!(count);
+        let mut rules = Vec::new();
+        for (tag, &variable) in variables.iter().rev().enumerate() {
+            let rhs = telescope("lam", variable);
+            rules.push(json!({"ctor":6+tag,"nfields":0,"rhs":rhs}));
+        }
+        rec["rules"] = Value::Array(rules);
+        let input = append(&prefix, &records);
+        let declared = append(&input, std::slice::from_ref(&record));
+        verdict(&declared, "");
+        let name = 6 + count;
+        let prop = next;
+        let mut applied = vec![
+            json!({"in":name,"str":{"pre":0,"str":"select"}}),
+            json!({"ie":prop,"sort":0}),
+            json!({"ie":next+1,"const":{"name":4,"us":[0]}}),
+            binder(next + 2, "lam", 1, variables[2]),
+            app(next + 3, next + 1, next + 2),
+        ];
+        next += 4;
+        for _ in 0..count {
+            applied.push(app(next, next - 1, 5));
+            next += 1;
+        }
+        let last_minor = applied.len() - 1;
+        applied.extend([
+            app(next, next - 1, first_constructor),
+            binder(next + 1, "lam", 5, next),
+            binder(next + 2, "lam", prop, next + 1),
+            binder(next + 3, "forallE", 5, 6),
+            binder(next + 4, "forallE", prop, next + 3),
+            json!({"def":{"name":name,"all":[name],"hints":{"regular":1},"levelParams":[],
+                          "safety":"safe","type":next+4,"value":next+2}}),
+        ]);
+        compare(&append(&declared, &applied), "", 0);
+        applied[last_minor]["app"]["arg"] = json!(6);
+        compare(&append(&declared, &applied), "invalid", 1);
+        let rules = &mut record["inductive"]["recs"][0]["rules"];
+        rules[count - 1]["rhs"] = rules[0]["rhs"].clone();
+        assert!(
+            verdict(&append(&input, &[record]), "invalid").contains("inductive eliminator or rule")
+        );
+    }
+}
+
+fn invalid_group(prefix: &str, group: &Value, reason: &str) {
+    let input = append(prefix, std::slice::from_ref(group));
+    assert_eq!(verdict(&input, "invalid"), format!("invalid: {reason}\n"));
 }
 
 #[test]
@@ -66,7 +261,7 @@ fn lean_inductive_differentials() {
         verdict(&append(prefix, std::slice::from_ref(group)), "");
     }
     let (prefix, projected) = &group_inputs(EXPORT, true)[1];
-    structural_pass(prefix, projected, "inductive semantics");
+    invalid_group(prefix, projected, "expected inductive family");
 
     let (prefix, hollow) = &groups[0];
     let mut duplicate = hollow.clone();
@@ -98,9 +293,9 @@ fn recursive_sprout_requires_semantic_validation() {
             negative,
         ],
     );
-    verdict(&input, "unsupported");
+    assert!(verdict(&input, "invalid").contains("negative recursive occurrence"));
     let (projected, negative) = &group_inputs(&input, true)[0];
-    structural_pass(projected, negative, "group size");
+    invalid_group(projected, negative, "expected inductive family");
 }
 
 #[test]
@@ -157,7 +352,7 @@ fn inductive_relationships() {
     );
     let mut aliased = sprout.clone();
     aliased["inductive"]["ctors"][0]["induct"] = json!(17);
-    structural_pass(&aliases, &aliased, "inductive semantics");
+    invalid_group(&aliases, &aliased, "expected inductive family");
     aliased["inductive"]["types"][0]["levelParams"] = json!([3, 18]);
     verdict(&append(&aliases, &[aliased]), "invalid");
 
@@ -207,7 +402,7 @@ fn mutual_ownership_is_independent_of_recursor_order() {
         rec["numMotives"] = json!(2);
         rec["rules"] = json!([{"ctor":ctor,"rhs":0,"nfields":0}]);
     }
-    structural_pass(&prefix, &pair, "group size");
+    invalid_group(&prefix, &pair, "incorrect computation rule count");
     for (path, value) in [
         ("/types/1/all", json!([1])),
         ("/types/1/name", json!(17)),
