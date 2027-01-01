@@ -42,6 +42,9 @@ fn large_structure_rollback() {
         ("WideAnnotated4096", 4),
         ("WideAnnotated31250", 4),
         ("DistinctLevels", 4),
+        ("Successors180", 4),
+        ("Successors160", 4),
+        ("SuccessorsShared", 4),
         ("AliasMaximum5", 4),
         ("AliasMaximum800", 4),
         ("DistinctAliasMaximum4", 4),
@@ -67,6 +70,9 @@ fn large_structure_rollback() {
         ("Distinct100000", 3),
         ("Fresh50000", 3),
     ] {
+        let alias = family == "DistinctLevels"
+            || family.contains("AliasMaximum")
+            || family.starts_with("Successors");
         let file = format!("{family}-valid.ndjson");
         let input = std::fs::read_to_string(directory.join(&file)).unwrap();
         let (result, decoder, declarations) = measure(input.as_bytes());
@@ -84,7 +90,7 @@ fn large_structure_rollback() {
                     "inductive eliminator or rule",
                 );
             }
-        } else if family == "DistinctLevels" || family.contains("AliasMaximum") {
+        } else if alias {
             rollback(
                 &format!("{family}-level.ndjson"),
                 "constructor field universe",
@@ -97,7 +103,7 @@ fn large_structure_rollback() {
             "UnusedAnnotated14286" | "WideAnnotated4096" | "WideAnnotated31250"
         ) {
             rollback(&format!("{family}-level.ndjson"), "product type mismatch");
-        } else if family != "DistinctLevels" && !family.contains("AliasMaximum") {
+        } else if !alias {
             continue;
         }
         for (fault, reason) in [

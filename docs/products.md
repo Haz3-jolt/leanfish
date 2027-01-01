@@ -25,9 +25,13 @@ every binder and check the terminal body. For closed constants, one checker cach
 the term and instantiated type by name and interned
 vector of normalized universe arguments after successful inference. Each
 constant inference costs a visit, checks arity and resolves the arguments
-in the caller's scope. A miss charges the argument vector to the scope's
-normalization budget for instantiation, not to product visits.
-Lowering under a temporary universe substitution never consults that cache.
+in the caller's scope. For a declared `Sort u`, the checker separately
+reuses successful type lowering by declaration and normalized arguments
+at the formal slots occurring in `u`, in declaration order. The slot walk
+includes both operands of `max` and `imax`. This does not identify the terms
+or use the body's slots. Actual instantiation charges the argument vector
+to the scope's normalization budget, not to product visits. Lowering under
+a temporary universe substitution never consults either judgment cache.
 Instead, `Store::lower` shares syntax by signature name, normalized argument
 vector and arena index. Lowering alone never discharges a pending projection.
 The fallback shares earlier verified declarations with the simple walk.

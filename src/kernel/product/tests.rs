@@ -101,9 +101,11 @@ fn sort_alias_reuse_tracks_the_instantiated_body() {
     let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
     let initial = checker.infer(first, DEPTH).unwrap();
     assert_eq!(checker.infer(equivalent, DEPTH).unwrap(), initial);
+    assert_eq!(checker.declared_sorts[&name].types.len(), 1);
     assert_eq!(checker.store.aliases[&name].sorts.len(), 1);
     assert_eq!(checker.store.deferred[0].result, None);
     let changed = checker.infer(different, DEPTH).unwrap();
+    assert_eq!(checker.declared_sorts[&name].types.len(), 2);
     assert_ne!(changed.0, initial.0);
     assert_ne!(changed.1, initial.1);
     checker
@@ -118,6 +120,41 @@ fn sort_alias_reuse_tracks_the_instantiated_body() {
         Err(Invalid("product type mismatch"))
     );
     assert_eq!(checker.store.deferred[0].result, Some(0));
+}
+
+#[test]
+fn sharing_a_declared_sort_does_not_identify_rigid_constants() {
+    use crate::level::Level;
+    use crate::term::Signature;
+
+    let mut arena = Arena::default();
+    let zero = LevelId::ZERO;
+    let one = arena.levels.push(1, Level::Succ(zero)).unwrap();
+    let name = NameId(1);
+    let signature = Signature {
+        name,
+        params: vec![NameId(2)],
+        ty: arena.push(0, Expr::Sort(one)).unwrap(),
+        body: None,
+        inductive: None,
+        recursor: None,
+    };
+    let declarations = Declarations::from([(name, signature)]);
+    let instance = |level| Expr::Const {
+        name,
+        levels: Box::new([level]),
+    };
+    let first = arena.push(1, instance(zero)).unwrap();
+    let second = arena.push(2, instance(one)).unwrap();
+    let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
+    let (left, left_ty) = checker.infer(first, DEPTH).unwrap();
+    let (right, right_ty) = checker.infer(second, DEPTH).unwrap();
+    assert_eq!(left_ty, right_ty);
+    assert_eq!(checker.declared_sorts[&name].types.len(), 1);
+    assert_eq!(
+        checker.store.compare(&mut checker.scope, left, right),
+        Err(Invalid("product type mismatch"))
+    );
 }
 
 #[test]
