@@ -1,8 +1,8 @@
 # Declaration safety: isolated prerequisite
 
-**No new release decisions.** At `8de7d1f` the checked prefix contains signatures
-of theorems, safe definitions and supported inductive groups, including empty
-types, enumerations, closed singletons and field-bearing structures. The decoder declines unsafe and
+**No new release decisions.** At `33c54438` the checked prefix contains signatures
+of theorems, safe definitions and supported inductive groups. `check_records`
+publishes `Signature.body` only for checked definitions. The decoder declines unsafe and
 partial definitions before publication. `src/kernel/safety.rs` is built
 under `test` or `kani` only (LEAN-34, P-1227 and P-3642). A decoder decline
 is not evidence that the dependency was checked.
@@ -36,16 +36,15 @@ Integration obligations, not proved or enabled here:
 - In `Declarations`, attach trust to the existing `Signature` in one entry
   per canonical `NameId`, not a second resolver. Preserve recursor metadata,
   atomic group publication, duplicate, earlier-prefix, scope and arity checks.
-  Only a checked safe identity definition may supply `identity_domain` for
-  structure parameter checking; this is not general unfolding permission.
-  Require signature permission in both `with_constant` and `infer` before
-  instantiation or recursor dispatch.
+  Require signature permission in the simple checker and shared inference
+  (`type_head`, `lookup`, `infer`) before instantiation or recursor dispatch.
   Supply complete dependency iterators for both roots, including implicit
   prelude identities, and the appropriate real typing check. Cache hits must
   not bypass those checks. Propagate missing prerequisites as unsupported.
-- LEAN-26: supply `delta::Checked.definition` from the **same** entry's
-  `delta_body()` only. Preserve name, ordinal, universe parameters and the
-  decreasing prefix on every step, including alias reduction.
+- LEAN-26: supply `Signature.body` and any `delta::Checked.definition` from
+  the **same** entry's `delta_body()` only. This gates `sort_identity_domain`,
+  alias recognition and unfolding in `whnf`. Preserve name, ordinal, universe
+  parameters and the decreasing prefix on every step, including alias reduction.
 - No provider on this base verifies an opaque export's independent witness
   and its correspondence to the public interface. Do not install one based
   on a raw loop, a name, a tag or the outcome of running Lean. Keep unresolved
@@ -78,7 +77,7 @@ index shifts under the cleared environment in `tests/cli.rs`.
 
 Use Lean 4.38.0-rc1, commit `4b0b4e960f459d46bcc702df65fcda065cba602f`,
 and its bundled leanexport 3.2.0 on `PATH`. `BASE_BIN` is an absolute path
-to the locked release saved from `8de7d1f07ad463ab84623f0becc4e5fd3559a87f`.
+to the locked release saved from `33c54438ad98691354c79accf37a49d319593d74`.
 
 ```sh
 cargo build --release --locked
@@ -96,16 +95,16 @@ on temporary copies of `tests/fixtures/Safety.lean` and the modules in
 --export-unsafe M -- ROOT...`. `Safety -- useKeep` reproduces
 `tests/fixtures/safety.ndjson`. Only the export goes to checker stdin.
 
-Lean and leanfish both accept `keep`, the safe alias chain and the direct proof.
-Lean accepts the typed binder; leanfish declines at `constant in a type`. Lean rejects
+Lean and leanfish both accept `keep`, the safe alias chain, the direct proof
+and the typed binder. Lean rejects
 the corresponding unsafe references at the alias, theorem value and binder
 type respectively. Retagging the first definition unsafe in each positive
 export stops leanfish at `definition safety`, as does exporting `risky` alone.
 Lean exports `spin` as opaque, accepts `spin 0 = spin 0` by reflexivity and
 rejects `spin 0 = 0` by reflexivity (not definitionally equal). The negative
 export changes the equality's right operand to the argument zero, leaving the
-proof unchanged. Both exports stop at `unsupported: expression` on a projection
-at record 135, before the opaque declaration.
+proof unchanged. Both exports stop at `unsupported: declaration` on the opaque
+`spin` at record 151. The pending projection at 135 clears at 138.
 
 ## Frozen comparisons
 
@@ -134,9 +133,9 @@ with format 3.2.0), different record/name ordering and implicit recursor motive.
 The script compares the relevant names, proposition, `False`, literal and both
 declarations after the hint change, not byte equality of those prefixes.
 
-Local paired public results: 64/258 valid accepts and 69/235 invalid rejects
-(41 invalid, 28 malformed) on both, 360 unchanged declines, zero wrong decisions,
-losses, errors or gains. Relative to `df8d530`, the 11 additional accepts and
-one additional reject were all `structure shape` declines. The pinned base
+Local paired public results: 166/258 valid accepts and 144/235 invalid rejects
+(115 invalid, 29 malformed) on both, 183 unchanged declines, zero wrong decisions,
+losses, errors or gains. The 102 additional accepts and 75 additional rejects
+relative to `fbdbe505` were declines on that older head. The pinned base
 restores those decisions, not safety enforcement. Fresh independent
 integrated Arena and full Mathlib results, CI and review are still required.
