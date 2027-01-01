@@ -112,19 +112,26 @@ harness import the same `src/export/recursive/field.rs` as production.
 ## Frozen replay
 
 Run from the repo root with the same pinned Lean tools and an up-to-date
-`origin/main`. Set `OLD_BIN` to Lean 4.37.1's `bin` directory for the two
+`origin/main`. Set `OLD_BIN` to Lean 4.37.1's `bin` directory for the
 3.1 inputs. Set `BASE_SHA` and `HEAD_SHA` to the **full** main and C-39
 commit IDs supplied to the independent runner. Before measuring, require
 the actual pair, baseline ancestry, unchanged production and Kani setup,
 and the complete baseline proof script as a prefix of the combined gate.
-The preflight also checks for both projection and both nested harness names;
-it does **not** replace running `bash scripts/test-kani-setup.sh`. Keep its
-SHA output with the per-input log. Build the baseline separately from that commit.
+The preflight checks registrations, not execution. Require the combined gate
+to succeed and check its log for the projection, singleton and nested harnesses.
+Keep both SHAs with the per-input log. Build the baseline separately from that commit.
 
 ```bash
 set -euo pipefail
 mkdir -p target
 bash scripts/check-nested-integration.sh "$BASE_SHA" "$HEAD_SHA" | tee target/nested-pair.log
+bash scripts/test-kani-setup.sh 2>&1 | tee target/nested-kani.log
+for harness in export::projection::parameter_selection_and_lift export::projection::two_field_projection \
+               export::inductive::motive_universes export::structure::singleton::singleton_elimination \
+               eligible_positions nested_spines; do
+    grep -Fx "Checking harness $harness..." target/nested-kani.log
+done
+bash scripts/check-nested.sh
 base=$(mktemp -d target/nested-base.XXXXXXXX)
 trap 'rm -rf "$base"' EXIT
 git archive "$BASE_SHA" Cargo.toml Cargo.lock src | tar -x -C "$base"
@@ -206,34 +213,49 @@ empty enumeration `False` checks before the checker declines `Fn`.
 | `nested-in-prop-container` | mutual universe mismatch | `Nonempty`: structure elimination mode | declines `Sort u` parameter |
 | `nested-container-universe` | mutual universe mismatch | `Lift`: structure formation or field | container universe mismatch |
 
-## Provider refresh (R-968, local only)
+## Provider refresh (R-1018, local only)
 
-P-6071 observed equal decisions on `2a9d164348c8`, but that revision lacked
-the projection decoder changes and both projection proofs (F-656). The
-provider merged main `26a35317856e6a6635420729cc6333c6354a6dc6` into C-39
-as `586c29bc23830c90e9f6096187f489066048f783`. The preflight rejects the
-old head and old baseline pins and passes on this pair. The separately
-built locked release binaries are byte-identical. On the provider merge,
-`bash scripts/test-kani-setup.sh` verified all 38 distinct harnesses with
-Kani 0.69.0 (108/108 covers), including the two projection and two nested
-proofs. This was proof execution, not just the concurrency dispatch test.
+P-6465 measured `8838666fe4fab8fb86a72479ac7c9cc601e345e5` against
+`26a35317856e`, before singleton support. P-6526 found 21 lost decisions
+against newer main. The provider merged `b24bf52a696dbd86dfe3b38478e1cf341b96f68b`
+into that reviewed tip as `2730a7cf1623ae3675d419a128b409bbc0afe7e2`.
+The preflight passes on this pair: production and the strengthened concurrency
+test match main, and the two nested harnesses follow its complete proof gate.
+The separately built locked release binaries are byte-identical.
 
-Both sides of the local cb9adefe replay completed 43/258 valid inputs
-with **78 checked declarations**, rejected 57/235 invalid inputs (29 invalid,
-28 malformed) and declined 393 inputs. No per-input verdict, decline reason
-or declaration count changed. There were no wrong or lost decisions or
-execution errors. The 1,566 declarations in declined prefixes and 33 in
-rejected prefixes are separate from the 78. **Zero completed-input or
-fully checked declaration gains.** Lean rejected all four nested controls;
-both binaries still declined at the earlier blockers in the table.
+The first proof run timed out at `two_field_projection` without a verdict.
+The unchanged `bash scripts/test-kani-setup.sh` retry passed all 40 distinct
+harnesses (Kani 0.69.0, 115/115 covers). The log check passed on that run
+and failed when either singleton or nested harness entry was removed.
 
-The local pair excludes full Mathlib and nine large valid inputs. It does
-not certify the subsequent published snapshot. Per P-6311 the independent
-runner must repeat the preflight and pair on that exact SHA and include full
-Mathlib. Attach both SHAs, omissions, per-input changes and counts for each
-side; mark unavailable counts as unmeasured, not zero. AC-13–15 remain on
-hold pending zero wrong or lost decisions or execution errors, combined
-proofs, Lean controls, CI and independent review on that revision.
+| Local cb9adefe measure | Main | Provider merge |
+| --- | ---: | ---: |
+| Completed valid inputs (of 258) | 53 | 53 |
+| Checked declarations in completed inputs | 109 | 109 |
+| Invalid inputs rejected (of 235) | 68 | 68 |
+| Declined inputs | 372 | 372 |
+| Checked declarations in declined prefixes only | 1,841 | 1,841 |
+| Checked declarations in rejected prefixes only | 45 | 45 |
+
+All 493 per-input outcomes, decline reasons and counts matched, including
+40 invalid and 28 malformed rejections. No wrong or lost decisions or
+execution errors. **Zero completed-input or fully checked declaration gains.**
+Lean rejected the four frozen nested controls; production still declined at
+the earlier blockers in the table.
+
+As a separate diagnostic, replaying the reviewed tip against the merge
+restored 10 valid acceptances and 11 invalid rejections, all previously
+`unsupported: structure shape`. Both current binaries agreed with Lean on
+all 21 (4.37.1 for `level-imax-normalization` and `unit-rec-rule`, 4.38.0-rc1
+for the other 19). These are baseline decisions, not classifier gains.
+
+Full Mathlib and nine large valid inputs were not measured locally. Per
+P-6707 the independent runner must repeat the preflight and comparison on
+the **published** C-39 SHA against current main, including full Mathlib.
+Attach both SHAs, omissions, per-input changes and counts for each side;
+mark unavailable counts as unmeasured, not zero. AC-13–15 remain on hold
+pending zero wrong or lost decisions or execution errors, combined proofs,
+Lean controls, CI and independent review on that revision.
 
 ## Historical integration report (R-768)
 
