@@ -100,6 +100,7 @@ fn checked_definitions_do_not_authorize_literals() {
 #[test]
 fn checked_inductives_do_not_authorize_literals() {
     for (fixture, family, next) in [
+        (include_str!("../fixtures/inductives.ndjson"), "Hollow", 71),
         (include_str!("../fixtures/enumeration.ndjson"), "Switch", 22),
         (include_str!("../fixtures/singletons.ndjson"), "Marker", 44),
         (include_str!("../fixtures/structures.ndjson"), "Combine", 90),

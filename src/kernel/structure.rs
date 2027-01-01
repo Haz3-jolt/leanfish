@@ -11,11 +11,11 @@ fn result_type(
         .then_some(Var(result))
 }
 
-pub(super) fn eliminate(
-    arena: &crate::term::Arena,
+pub(super) fn eliminate<'a>(
+    arena: &'a crate::term::Arena,
     context: &[BinderType],
-    scope: &mut crate::level::Scope,
-    simple: &mut super::Simple,
+    scope: &mut crate::level::Scope<'a>,
+    simple: &mut super::Simple<'a>,
     recursor: &crate::term::StructureRecursor,
     levels: &[crate::level::LevelId],
     [parameter, motive, minor, major]: [crate::term::ExprId; 4],
@@ -36,7 +36,7 @@ pub(super) fn eliminate(
         return Err(Unsupported("computed structure parameter"));
     };
     if type_universe(context, input)? != scope.sort_type(universe)? {
-        return Err(Invalid("structure parameter universe"));
+        return Err(Invalid("product type mismatch"));
     }
     let check_instance = |id, expected| {
         let Expr::App { function, argument } = *arena.get(id) else {
@@ -60,9 +60,9 @@ pub(super) fn eliminate(
     };
     let outer = output
         .checked_sub(1)
-        .ok_or(Invalid("dependent motive variable"))?;
+        .ok_or(Invalid("product type mismatch"))?;
     if type_universe(context, outer)? != scope.sort(target)? {
-        return Err(Invalid("structure elimination universe"));
+        return Err(Invalid("product type mismatch"));
     }
     let Expr::App { function, argument } = *arena.get(major) else {
         return Err(Unsupported("structure major"));
@@ -70,7 +70,7 @@ pub(super) fn eliminate(
     check_instance(function, recursor.constructor)?;
     let minor = infer::<false>(arena, minor, context.to_vec(), scope, simple)?;
     let field = infer::<false>(arena, argument, context.to_vec(), scope, simple)?;
-    result_type(input, output, &minor, &field).ok_or(Invalid("structure branch or payload"))
+    result_type(input, output, &minor, &field).ok_or(Invalid("product type mismatch"))
 }
 
 #[cfg(kani)]

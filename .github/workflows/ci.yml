@@ -5,7 +5,7 @@ permissions:
   contents: read
 
 jobs:
-  check:
+  tests:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,11 +25,55 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y elan
+          unset LEAN_PATH LEAN_SYSROOT
+          ELAN_HOME=$(mktemp -d)
+          export ELAN_HOME
+          trap 'rm -rf "$ELAN_HOME"' EXIT
           elan toolchain install "$ELAN_TOOLCHAIN"
+          prefix=$(elan run "$ELAN_TOOLCHAIN" lean --print-prefix)
+          export PATH="$prefix/bin:$PATH"
           bash scripts/check-structures.sh
-          bash scripts/check-indexed.sh
-          export PATH="$(lean --print-prefix)/bin:$PATH"
+          init=$ELAN_HOME/init-only
+          mkdir -p "$init"/{bin,lib/lean}
+          cp "$prefix"/bin/{lean,leanexport,leanchecker} "$init/bin/"
+          ln -s "$prefix"/lib/*.so* "$init/lib/"
+          ln -s "$prefix"/lib/lean/{Init,Init.*,*.so*} "$init/lib/lean/"
+          "$init/bin/lean" --stdin <<< 'import Init'
+          if "$init/bin/lean" --stdin <<< 'import Lean' > "$init/errors" 2>&1; then
+            echo 'Init-only prefix unexpectedly resolved Lean' >&2
+            exit 1
+          fi
+          grep -F "unknown module prefix 'Lean'" "$init/errors"
+          PATH="$init/bin:$PATH" bash scripts/check-indexed.sh
           bash scripts/check-enumerations.sh
+          bash scripts/check-conversion.sh
+          bash scripts/check-products.sh
+          bash scripts/check-inference.sh --combined
       - run: bash scripts/check-release.sh target/release/leanfish
       - run: bash scripts/test-release-paths.sh
-      - run: bash scripts/test-kani-setup.sh
+
+  proofs:
+    name: Kani proofs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.0 --profile minimal
+      - run: rustup override set 1.100.0
+      - name: Verify the Rust implementation with Kani
+        run: bash scripts/test-kani-setup.sh
+
+  # A skipped dependency must not turn the required check into a skipped job.
+  check:
+    needs: [tests, proofs]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require passing tests and machine-checked proofs
+        env:
+          TESTS: ${{ needs.tests.result }}
+          PROOFS: ${{ needs.proofs.result }}
+        run: |
+          echo "Tests $TESTS, Kani proofs $PROOFS"
+          [[ "$TESTS" == success && "$PROOFS" == success ]]

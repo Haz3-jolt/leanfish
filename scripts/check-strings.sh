@@ -29,8 +29,8 @@ check_decline() {
     test "$status" = 2
     grep -Fx "unsupported: $2" target/string-decline.log
 }
-frontier=$(bash scripts/check-structures.sh --frontier target/strings.ndjson "$binary")
-grep -F 'accepted_inductive_prefix=149' <<< "$frontier"
-grep -F 'first_unsupported=221 variant=proj reason=expression' <<< "$frontier"
+head -n 806 target/strings.ndjson | "$binary"
+sed -n '807p' target/strings.ndjson | grep -F '"natVal":"0"'
+head -n 807 target/strings.ndjson | check_decline /dev/stdin 'expression'
 check_decline target/strings.ndjson 'expression'
 check_decline target/forged-strings.ndjson 'definition safety'

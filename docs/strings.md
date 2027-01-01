@@ -31,11 +31,11 @@ safe** `String` and `ByteArray` identities in the current declaration prefix,
 with the distinguished prelude definitions, not just well-formed references
 or declarations with those names. Before using the UTF-8 payload as a
 projection result, also check the projection's identity, type and semantics
-against that same prelude. Base `8de7d1f07ad4` checks general structure
+against that same prelude. Base `33c54438ad98` checks general structure
 declarations but does not establish these identities. The CLI tests check
-that defining either name as `Prop : Type`, a fieldless singleton, a
-two-constructor enumeration or a structure with a function field succeeds
-and the literal still declines.
+that defining either name as `Prop : Type`, an empty type, a fieldless
+singleton, a two-constructor enumeration or a structure with a function
+field succeeds and the literal still declines.
 
 ## Evidence and limits
 
@@ -63,30 +63,31 @@ aliases of `False` under the two literal type names allow literal proofs of
 `False`. `--export-unsafe` and explicit roots retain the aliases. This is
 why source acceptance is not authorization. `leanchecker-paranoid --from-export`
 accepts the valid stream but rejects the forged proof of `impossible` with
-unknown constant `String`. The checker passes `Array` (record 149) but
-declines the valid stream at the `LT.lt` projection (record 221) and
-the forged stream at the unsafe definition (record 19),
-after checking `False` at record 17. Both stop before the literal. The
-isolated tests exercise the gate directly.
+unknown constant `String`. Leanfish checks the valid prefix through record
+806 and declines the first `natVal` (`"0"`, record 807). Truncating at the
+`LT.lt` projection (221) leaves it unchecked at EOF, but the complete
+definition (224) passes. The forged stream stops at the unsafe definition
+(19), after checking `False` at 17. Both stop before a string or byte
+literal. The isolated tests exercise the gate directly.
 
 ## Frozen comparison
 
-Local locked release stdin replay against `8de7d1f07ad4` on the `cb9adefe`
-public archive: identical verdicts, 64/258 valid accepted, 69/235 invalid
-rejected (41 invalid, 28 malformed), 360 declines, no wrong answers, losses
-or errors. Relative to `568600ef2841`, general structure checking restores
-eleven valid acceptances and one invalid rejection. **No fully checked string gain.**
+Local locked release stdin replay against `33c54438ad98` on the `cb9adefe`
+public archive: identical verdicts, 166/258 valid accepted, 144/235 invalid
+rejected (115 invalid, 29 malformed), 183 declines, no wrong answers, losses
+or errors. The refresh restores 102 acceptances and 75 rejections relative
+to `7e33829d179a`. **No fully checked string gain.**
 
-One decline diagnostic changes. In `bad-prelude/str-wrong-ctor-lit`, both
-the base and the merge check the fieldless `String` with constructor
-`String.empty` at record 65. Both decline `"abc"` at record 66, now as
-`unchecked string prelude` rather than `expression`. The pinned Lean default
-kernel accepts this export on replay. That does not establish the prelude
-identity needed to type literals or reduce them to bytes.
+Two declines change from `expression` to `unchecked string prelude`:
+`bad-prelude/str-empty-type-lit` uses `""` at record 34 after an empty
+`String` inductive, and `bad-prelude/str-wrong-ctor-lit` uses `"abc"` at
+record 66 after a fieldless `String` with constructor `String.empty`.
+The pinned Lean default kernel accepts both exports on replay. That does not
+establish the prelude identity needed to type literals or reduce them to bytes.
 
 The three renovation streams pass `Array` at record 149 for 161 and 162,
-and 187 for 169. All pass `LT` at 216 but decline at the first
-[projection](projections.md) in `LT.lt` at 221, before reaching a literal.
+and 187 for 169. All pass `LT.lt` and decline at `natVal` at record 807,
+before reaching a string or byte literal.
 `bad-prelude/unsafe-string-false`
 passes `False` at record 19 and stops at record 20 (definition safety).
 Pinned `leanchecker-paranoid --from-export`
