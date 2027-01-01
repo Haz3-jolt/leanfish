@@ -25,7 +25,7 @@ fn enumeration_argument_scopes() {
         ),
         (
             [app(40, 23, 27), app(41, 40, 6), binding(42, 0, 22, 41)],
-            "unsupported",
+            "invalid",
         ),
     ] {
         let input = append(
@@ -47,7 +47,7 @@ fn enumeration_argument_scopes() {
 
 #[test]
 fn let_type() {
-    for (annotation, category) in [(7, ""), (0, "invalid")] {
+    for (annotation, category, exit) in [(7, "", 0), (0, "invalid", 1)] {
         let input = append(
             &sorts(),
             &[
@@ -56,13 +56,18 @@ fn let_type() {
                 theorem(1, 4, 9),
             ],
         );
-        verdict(&input, category);
+        compare(&input, category, exit);
+        compare(
+            &input.replace(r#""nondep":false"#, r#""nondep":true"#),
+            category,
+            exit,
+        );
     }
 }
 
 #[test]
 fn let_type_dependent() {
-    for (domain, category) in [(1, ""), (2, "invalid")] {
+    for (domain, category, exit) in [(1, "", 0), (2, "invalid", 1)] {
         let input = append(
             &sorts(),
             &[
@@ -72,13 +77,13 @@ fn let_type_dependent() {
                 theorem(1, 4, 10),
             ],
         );
-        verdict(&input, category);
+        compare(&input, category, exit);
     }
 }
 
 #[test]
 fn let_reduction() {
-    for (body, category) in [(1, ""), (7, "invalid")] {
+    for (body, category, exit) in [(1, "", 0), (7, "invalid", 1)] {
         let input = append(
             &sorts(),
             &[
@@ -87,7 +92,7 @@ fn let_reduction() {
                 theorem(1, 9, 6),
             ],
         );
-        verdict(&input, category);
+        compare(&input, category, exit);
     }
 }
 
@@ -116,7 +121,7 @@ fn let_unused_value_and_scope() {
         (0, 0, "invalid"),
         (7, 1, "invalid"),
         (1, 0, "invalid"),
-        (7, 6, "unsupported"),
+        (7, 6, "invalid"),
     ] {
         let input = append(&sorts(), &[binding(8, ty, value, 6), theorem(1, 4, 8)]);
         verdict(&input, category);
@@ -170,29 +175,35 @@ fn proposition_arrow_cannot_capture_a_let() {
             json!({"ie":11,"const":{"name":1,"us":[]}}),
             json!({"il":1,"succ":0}),
             json!({"ie":12,"sort":1}),
-            binding(13, 12, 0, 3),
         ],
     );
-    for (argument, expected) in [(3, ""), (13, "unsupported")] {
+    for (argument, expected) in [(3, ""), (13, "invalid")] {
+        let prefix = if argument == 13 {
+            append(&prefix, &[binding(13, 12, 0, 3)])
+        } else {
+            prefix.clone()
+        };
+        let next = if argument == 13 { 14 } else { 13 };
         let input = append(
             &prefix,
             &[
-                app(14, 11, argument),
-                binder(15, "lam", 0, 14),
-                theorem(3, 10, 15),
+                app(next, 11, argument),
+                binder(next + 1, "lam", 0, next),
+                theorem(3, 10, next + 1),
             ],
         );
         verdict(&input, expected);
     }
-    for (body, expected) in [(14, ""), (15, "unsupported")] {
+    let prefix = append(&prefix, &[binder(13, "lam", 3, 1)]);
+    for (body, expected) in [(13, ""), (14, "invalid")] {
+        let prefix = if body == 14 {
+            append(&prefix, &[binding(14, 12, 0, 13)])
+        } else {
+            prefix.clone()
+        };
         let input = append(
             &prefix,
-            &[
-                binder(14, "lam", 3, 1),
-                binding(15, 12, 0, 14),
-                binder(16, "lam", 0, body),
-                theorem(3, 10, 16),
-            ],
+            &[binder(body + 1, "lam", 0, body), theorem(3, 10, body + 1)],
         );
         verdict(&input, expected);
     }
@@ -202,7 +213,10 @@ fn proposition_arrow_cannot_capture_a_let() {
 fn let_stream_validation() {
     let record = binding(7, 0, 2, 1);
     let valid = append(IDENTITY, std::slice::from_ref(&record));
-    verdict(&valid, "");
+    assert_eq!(
+        verdict(&valid, "unsupported"),
+        "unsupported: unchecked let\n"
+    );
     verdict(&format!("{valid}{{"), "malformed");
     for field in ["name", "type", "value", "body", "nondep", "extra"] {
         let mut bad = record.clone();

@@ -1,14 +1,13 @@
-use super::{Declarations, Lets, Simple, check_simple_domain, infer, type_head, type_universe};
+use super::{Simple, check_domain, check_simple_domain, infer, type_universe};
 use crate::CheckError::{self, Invalid};
 use crate::context::{BinderType, LocalContext};
 use crate::level::Scope;
 use crate::term::{Arena, Expr, ExprId, Theorem};
-use std::borrow::Cow;
 
-pub(super) fn check_definition(
-    arena: &Arena,
+pub(super) fn check_definition<'a>(
+    arena: &'a Arena,
     declaration: &Theorem,
-    simple: &mut Simple,
+    simple: &mut Simple<'a>,
 ) -> Result<(), CheckError> {
     let mut scope = Scope::new(&arena.levels, &declaration.params)?;
     if super::enumeration::forwards(arena, declaration, simple.declarations) {
@@ -27,20 +26,18 @@ pub(super) fn check_definition(
 
 pub(super) fn signature(
     arena: &Arena,
-    ty: ExprId,
+    mut ty: ExprId,
     scope: &mut Scope,
     simple: &mut Simple,
 ) -> Result<LocalContext, CheckError> {
     let mut declared = LocalContext::new();
-    let mut lets = Lets::default();
-    let mut ty = lets.head(arena, ty, &declared, scope)?;
-    while let Expr::Pi { domain, body } = *ty {
-        let binder = simple.binder(arena, &mut declared, domain, scope, &mut lets)?;
+    while let Expr::Pi { domain, body } = *arena.get(ty) {
+        let binder = simple.binder(arena, &mut declared, domain, scope)?;
         declared.push(binder);
-        ty = lets.head(arena, body, &declared, scope)?;
+        ty = body;
     }
-    let result = type_head(arena, &ty, scope, simple.declarations)?;
-    declared.push(check_simple_domain(&declared, result, |id| scope.sort(id))?);
+    let result = check_domain(arena, &mut declared, ty, scope, simple.declarations)?;
+    declared.push(result);
     Ok(declared)
 }
 
@@ -71,25 +68,21 @@ fn complete_signature() {
     kani::cover!(!accepted && count == 1 && length == 2 && declared[0] == inferred[0]);
 }
 
-pub(super) fn product_sort<'a>(
-    arena: &'a Arena,
-    mut ty: Cow<'a, Expr>,
+pub(super) fn product_sort(
+    arena: &Arena,
+    mut ty: ExprId,
     context: &mut LocalContext,
-    lets: &mut Lets,
     scope: &mut Scope,
-    declarations: &Declarations,
+    declarations: &super::Declarations,
 ) -> Result<usize, CheckError> {
     let prefix = context.len();
-    let saved = lets.len();
     let mut domains = Vec::new();
     loop {
-        let (component, next) = match *ty {
-            Expr::Pi { domain, body } => {
-                (lets.domain_head(arena, domain, context, scope)?, Some(body))
-            }
+        let (component, next) = match *arena.get(ty) {
+            Expr::Pi { domain, body } => (domain, Some(body)),
             _ => (ty, None),
         };
-        let component = type_head(arena, &component, scope, declarations)?;
+        let component = super::type_head(arena, component, scope, declarations)?;
         let entry = check_simple_domain(context, component, |id| scope.sort(id))?;
         let universe = match *component {
             Expr::Sort(level) => scope.sort_type(level)?,
@@ -98,11 +91,10 @@ pub(super) fn product_sort<'a>(
         };
         let Some(body) = next else {
             context.truncate(prefix);
-            lets.truncate(saved);
             return scope.product_sort(&domains, universe);
         };
         domains.push(universe);
         context.push(entry);
-        ty = lets.head(arena, body, context, scope)?;
+        ty = body;
     }
 }

@@ -113,6 +113,9 @@ fn guarded_level_rules() {
     let lhs = left.eval(values);
     let rhs = right.eval(values);
     if left.dominates(right) {
+        let guarded = right.when_positive(arbitrary());
+        assert!(left.dominates(guarded));
+        kani::cover!(guarded != right && left != right);
         kani::cover!(lhs > rhs && rhs > 0 && left.variable != right.variable);
         assert!(lhs >= rhs);
     }

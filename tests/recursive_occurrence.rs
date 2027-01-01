@@ -321,10 +321,14 @@ fn unresolved_occurrences_decline() {
 }
 
 #[test]
-fn occurrence_is_not_registration() {
+fn release_checks_higher_order_and_indexed_groups() {
     assert_eq!(recursive::validate(BRANCH.as_bytes()), Ok((1, 0)));
+    for group in [BRANCH, GROVE, SPROUT] {
+        leanfish::check_export(group.as_bytes()).unwrap();
+    }
+    let forged = BRANCH.replace(r#""rhs":55"#, r#""rhs":39"#);
     assert!(matches!(
-        leanfish::check_export(BRANCH.as_bytes()),
-        Err(Unsupported(_))
+        leanfish::check_export(forged.as_bytes()),
+        Err(Invalid(_))
     ));
 }

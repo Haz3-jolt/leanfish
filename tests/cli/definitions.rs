@@ -64,11 +64,11 @@ fn let_and_constant_scopes() {
             source,
         ],
     );
-    for (name, levels, as_value, as_type) in [
-        (1, json!([0]), "", "unsupported"),
-        (1, json!([1]), "invalid", "unsupported"),
-        (1, json!([]), "invalid", "invalid"),
-        (3, json!([]), "invalid", "invalid"),
+    for (name, levels, expected) in [
+        (1, json!([0]), ""),
+        (1, json!([1]), "invalid"),
+        (1, json!([]), "invalid"),
+        (3, json!([]), "invalid"),
     ] {
         let input = append(
             &prefix,
@@ -77,8 +77,8 @@ fn let_and_constant_scopes() {
                 binding(13, 7, 0, 12),
             ],
         );
-        verdict(&append(&input, &[definition(3, 7, 13)]), as_value);
-        verdict(&append(&input, &[definition(3, 13, 4)]), as_type);
+        verdict(&append(&input, &[definition(3, 7, 13)]), expected);
+        verdict(&append(&input, &[definition(3, 13, 4)]), expected);
     }
 }
 
@@ -100,23 +100,24 @@ fn scoped_product_does_not_skip_let_checks() {
         ],
     );
     verdict(&append(&prefix, &[definition(1, 9, 10)]), "");
-    for annotation in [7, 0] {
+    for (annotation, expected) in [(7, ""), (0, "invalid")] {
         let input = append(
             &prefix,
             &[binding(11, annotation, 0, 10), definition(1, 9, 11)],
         );
-        verdict(&input, "unsupported");
+        verdict(&input, expected);
     }
 }
 
 #[test]
 fn definition_let_scope() {
-    let prefix = append(&sorts(), &[binding(8, 7, 0, 1), binding(9, 7, 0, 7)]);
-    verdict(&append(&prefix, &[definition(1, 9, 1)]), "invalid");
+    let prefix = append(&sorts(), &[binding(8, 7, 0, 7)]);
+    verdict(&append(&prefix, &[definition(1, 8, 1)]), "invalid");
+    let prefix = append(&sorts(), &[binding(8, 7, 0, 1)]);
     for (body, expected) in [(0, ""), (2, "invalid")] {
         let input = append(
             &prefix,
-            &[binder(10, "forallE", 8, body), definition(1, 7, 10)],
+            &[binder(9, "forallE", 8, body), definition(1, 7, 9)],
         );
         verdict(&input, expected);
     }
@@ -150,7 +151,7 @@ fn standalone_definitions() {
     verdict(&append(&prefix, &[theorem(1, 7, 0)]), "invalid");
     verdict(
         &append(&prefix, &[app(8, 6, 0), definition(1, 8, 0)]),
-        "unsupported",
+        "invalid",
     );
 }
 
@@ -332,12 +333,12 @@ fn checked_definition_references() {
 }
 
 #[test]
-fn validate_constants_before_declining_type_aliases() {
+fn validate_constants_before_unfolding_type_aliases() {
     let mut source = definition(1, 7, 0);
     source["def"]["levelParams"] = json!([2]);
     let prefix = append(&sorts(), &[json!({"il":2,"param":2}), source]);
     for (name, levels, expected) in [
-        (1, json!([0]), "unsupported"),
+        (1, json!([0]), ""),
         (1, json!([]), "invalid"),
         (1, json!([2]), "invalid"),
         (3, json!([0]), "invalid"),

@@ -10,20 +10,20 @@ theorems over propositions, including `theorem propId (P : Prop) (h : P) : P := 
 It supports universe-polymorphic theorems with `Sort` levels built from
 zero, parameters, successor, `max` and `imax`, dependent products including
 [scoped product domains](docs/products.md), annotated lambdas, bound variables
-and restricted dependent application. With simple domains, 3.2.0 also supports
-ordinary lets binding sorts or variables.
+and dependent applications, including applications in types. The shared
+[inference path](docs/products.md) also checks ordinary lets and infers
+[projections](docs/projections.md) from verified structure signatures.
 Theorem conclusions must be propositions. [Standalone definitions](docs/definitions.md)
 can also have non-propositional types, for example `def propAtType : Type := Prop`.
-In 3.2.0 the simple checker can reference earlier checked theorems and safe definitions
-at exactly their declared universe arity. It also checks [field-bearing structures](docs/structures.md),
-[empty types and enumerations](docs/enumerations.md) and
-[indexed reflexivity families](docs/indexed.md). Recursor use is restricted
-to the unary structure, enumeration and reflexivity fragments.
-For [closed zero-field singletons](docs/singletons.md) and a bounded fragment
-of [directly recursive families](docs/recursive.md),
-it checks recursor signatures and computation rules without executing them.
-The scoped product fallback still declines constant references. Other indexed families,
-nested and mutual groups, general unfolding and Mathlib remain unsupported.
+In 3.2.0 both paths can reference earlier checked theorems and safe definitions
+at exactly their declared universe arity. The [inductive checker](docs/inductives.md)
+validates [parameterized structures](docs/structures.md), [closed singletons](docs/singletons.md),
+[enumerations](docs/enumerations.md), [indexed](docs/indexed.md) and mutual families,
+including [recursive arguments](docs/recursive.md) under functions.
+The [shared conversion engine](docs/conversion.md) handles dependent applications,
+local lets, checked definition unfolding, validated recursor computation,
+projections, typed eta and proof irrelevance. Nested inductives and full
+Mathlib checking remain unsupported.
 
 From the repository root on x86-64 Linux, use Rust 1.100.0 with Cargo,
 rustfmt and Clippy, Bash and the default Cargo target directory:
@@ -46,11 +46,10 @@ empty. No Lean installation, solver or external verdict is used by the checker.
 See [fixture provenance](tests/fixtures/README.md) for optional regeneration.
 
 The machine-checked results cover **bounded context lookup, lifting, argument
-type comparison, codomain substitution, universe argument pairing, let binding
-and substitution, guarded level operations, definition signature comparison,
-product formation steps, product universe folding, selected structure and
-enumeration rules, singleton elimination flags, motive universe selection
-and indexed reflexivity schema steps**.
+type comparison, codomain substitution, universe argument pairing, guarded
+level operations, definition signature comparison, product formation steps,
+product universe folding, motive universe selection, binder relocation,
+large elimination permissions, singleton flags and selected specialized schema steps**.
 For the separate proof check,
 with rustup, `flock`, GNU `timeout` and Cargo's bin directory on `PATH`:
 

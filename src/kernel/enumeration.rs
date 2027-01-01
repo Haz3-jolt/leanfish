@@ -76,20 +76,22 @@ pub(super) fn reduce(
     scope: &mut Scope,
     recursor: &EnumerationRecursor,
     levels: &[LevelId],
-    pending: &mut Vec<Frame>,
+    pending: &[Frame],
 ) -> Result<ExprId, CheckError> {
     let argument = |frame: &Frame| match frame {
-        Frame::Function(id, 0) => Ok(*id),
-        Frame::Function(..) => Err(Unsupported("enumeration argument under let")),
+        Frame::Function { argument: id, .. } => Ok(*id),
         _ => Err(PARTIAL),
     };
     let count = recursor.constructors.len();
     let (motive, minors, major) = arguments(pending, count).ok_or(PARTIAL)?;
+    if !minors
+        .iter()
+        .all(|frame| matches!(frame, Frame::Function { .. }))
+    {
+        return Err(PARTIAL);
+    }
     let motive = argument(motive)?;
     let major = argument(major)?;
-    for minor in minors {
-        argument(minor)?;
-    }
     let [target] = levels else {
         return Err(Unsupported("small enumeration elimination"));
     };
@@ -120,18 +122,17 @@ pub(super) fn reduce(
         _ => return Err(Unsupported("dependent or computed enumeration motive")),
     };
     if universe != scope.sort(*target)? {
-        return Err(Invalid("enumeration elimination universe"));
+        return Err(Invalid("product type mismatch"));
     }
     for minor in minors {
         let Expr::BVar(index) = *arena.get(argument(minor)?) else {
             return Err(Unsupported("computed enumeration minor"));
         };
         if infer_variable(context, index)? != expected {
-            return Err(Invalid("enumeration minor type"));
+            return Err(Invalid("product type mismatch"));
         }
     }
     let result = argument(selected)?;
-    pending.truncate(pending.len() - count - 2);
     Ok(result)
 }
 

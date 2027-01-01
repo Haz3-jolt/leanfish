@@ -24,7 +24,7 @@ fn renamed_groups_and_computations() {
         &format!("{group}{}", group.lines().last().unwrap()),
         "invalid",
     );
-    verdict(EXPORT, "unsupported");
+    verdict(EXPORT, "");
 }
 
 #[test]
@@ -97,9 +97,9 @@ fn indexed_rules_and_computations_do_not_skip_lets() {
             r#"{"inductive""#,
             "/inductive/recs/0/rules/0/rhs",
             42,
-            "inductive semantics",
+            "inductive eliminator or rule",
         ),
-        (r#"{"def""#, "/def/type", 64, "indexed computation"),
+        (r#"{"def""#, "/def/type", 64, "unbound variable"),
     ] {
         let (prefix, last) = through(marker).trim_end().rsplit_once('\n').unwrap();
         let mut record: Value = serde_json::from_str(last).unwrap();
@@ -108,7 +108,7 @@ fn indexed_rules_and_computations_do_not_skip_lets() {
         *term = json!(index);
         let binding = super::lets::binding(index, 0, 1, body);
         let wrapped = append(&format!("{prefix}\n"), &[binding, record]);
-        assert!(verdict(&wrapped, "unsupported").contains(reason));
+        assert!(verdict(&wrapped, "invalid").contains(reason));
     }
 }
 
@@ -116,10 +116,7 @@ fn indexed_rules_and_computations_do_not_skip_lets() {
 fn computation_checks_index_witness_and_minor() {
     let call = through(r#"{"def""#);
     let bare = call.replace(r#""type":52,"value":63"#, r#""type":0,"value":53"#);
-    assert_eq!(
-        verdict(&bare, "unsupported"),
-        "unsupported: indexed recursor\n"
-    );
+    verdict(&bare, "invalid");
     for (before, after) in [
         (r#""arg":13,"fn":57"#, r#""arg":2,"fn":57"#),
         (r#""arg":47,"fn":58"#, r#""arg":13,"fn":58"#),

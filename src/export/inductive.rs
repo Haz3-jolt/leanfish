@@ -6,7 +6,10 @@ use std::collections::{HashMap, HashSet};
 use std::io::BufRead;
 
 mod arity;
-pub(super) mod enumeration;
+#[cfg(test)]
+mod enumeration;
+mod formation;
+mod schema;
 
 pub(crate) fn motive_target(
     family: &[NameId],
@@ -98,7 +101,7 @@ fn check_arity(arena: &Arena, ty: u32, expected: u64) -> Result<(), CheckError> 
 pub(super) fn needs_reduction(expr: &Expr) -> bool {
     matches!(
         expr,
-        Expr::App { .. } | Expr::Const { .. } | Expr::Let { .. }
+        Expr::App { .. } | Expr::Const { .. } | Expr::Let { .. } | Expr::Proj { .. }
     )
 }
 

@@ -3,14 +3,17 @@
 **Target, not a proved theorem:** exit 0 implies a completely decoded stream
 and a derivation for every declaration, in its actual context, with no imported
 axioms. Only the [bounded export profile checks](export31.md), the bounded
-lookup, application, parameter pairing, level, prefix and let lemmas below,
+lookup, application, parameter pairing, level and prefix lemmas below,
 the [definition lemmas](definitions.md), [scoped product steps](products.md),
-the [inductive telescope lemma](inductives.md), selected [structure](structures.md)
-and [enumeration rules](enumerations.md), [singleton elimination and motive
-universe checks](singletons.md) and [bounded indexed schema checks](indexed.md)
+the [inductive telescope, binder and eligibility lemmas](inductives.md), selected [structure](structures.md)
+and [enumeration rules](enumerations.md), [singleton elimination](singletons.md)
+and [bounded indexed schema checks](indexed.md)
 are machine-checked.
 Separate bounded proofs cover [recursive fields and operands](recursive.md)
-in production and [function eta](eta.md) in the test/Kani-only module.
+and [function eta](eta.md). Earlier shape-specific harnesses are not proofs
+of the shared inductive validator.
+See [release conversion](conversion.md) for the bounded conversion steps
+and the distinction between older models and the release path.
 The rest of this document describes the implementation and its test obligations.
 
 ## From bytes to declarations
@@ -46,24 +49,22 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    `Arena::get` uses IDs from the same append-only arena. An `app` object
    requires exactly `fn` and `arg`, both earlier expression IDs. `lam` and `forallE`
    validate the binder's name and one of `default`, `implicit`, `strictImplicit`,
-   `instImplicit` before discarding both. In 3.2.0, `letE` requires a known `name`,
-   earlier `type`, `value` and `body` IDs, and boolean `nondep`. Only `false`
-   is supported. The 3.1.0 profile declines `letE`. `bvar` stores a relative index, not
+   `instImplicit` before discarding both. `bvar` stores a relative index, not
    a typing judgment. Even unused nodes must decode; open syntax need not be
    closed in isolation. Each use must be checked in its context, including
-   the exact prefix match described below for theorems only.
+   the exact prefix match described below for theorems only. Ordinary lets
+   bind only in their bodies. Lets require successful typing; projections
+   require a successful [typing or recursor-copy check](projections.md).
+   Either kind still pending at EOF causes a decline.
 5. For `thm` and `def`, name zero denotes the anonymous name. `type` and `value` already exist,
    `levelParams` lists distinct non-anonymous names and `all` contains
    exactly the declaration's own name.
    `check_export` rejects repeated canonical names across all kinds. It adds
    a theorem or definition signature to the shared environment **only after**
-   `check_declaration` succeeds. Polymorphic 3.1.0 declarations use only the
-   simple checker, without product retry. A 3.2.0 inductive must independently pass
-   structural validation and one of the [field-bearing structure](structures.md),
-   [closed singleton](singletons.md), [enumeration](enumerations.md),
-   [indexed](indexed.md) or [direct recursion](recursive.md) schemas.
-   `CheckedGroup::publish` preflights the family, all constructors and the
-   recursor before inserting any signature. Metadata,
+   `check_declaration` succeeds. A 3.2.0 inductive must independently pass
+   structural validation and [group formation and recursor reconstruction](inductives.md).
+   `CheckedGroup::publish` preflights every family, constructor and recursor
+   before inserting any signature. Metadata,
    names and expressions never count as declarations. Success requires clean
    EOF and a nonempty declaration set. Any error propagates immediately;
    there is no second route to exit 0. Tests include multiple theorems, an
@@ -78,6 +79,10 @@ substitution takes exactly one normal form per formal; actual arguments are
 not recursively resubstituted. The iterative walk memoizes raw
 level IDs only inside that substitution. Both operands must be in scope
 even for `imax u 0`. No unused open syntax acquires a global meaning.
+When the right operand normalizes to zero, `Scope::check_discarded` checks
+the left DAG for bound parameters without constructing its atom sets.
+It records a scope-only entry (`None`) after checking the children. A later
+use that needs the value must still normalize that node; `None` is not zero.
 
 A normal form is a sorted maximum of guarded atoms, empty for zero. Guards
 are sets of parameters required to be positive. An atom is zero if inactive;
@@ -88,6 +93,10 @@ in its guard. Thus activation and positive value coincide.
   to every offset and includes unconditional one, even when all atoms vanish.
 - `max` takes the union. `imax u v` is zero when `v` is zero and `max u v`
   otherwise. Keep `v` and conjoin each guard in `u` with each guard in `v`.
+  `Normal::insert` returns the retained atom covering each candidate. If
+  it also covers the original left atom, stop processing that atom: further
+  conjunctions can only restrict its guard. Covering just the current
+  conjunction does not suffice, as another right guard may be active alone.
 - Discard an atom only if another requires a subset of its guard and covers
   its value: the same variable at least as high, or a constant covered by
   the other's minimum active value. Sorting then gives structural comparison.
@@ -97,8 +106,10 @@ in its guard. Thus activation and positive value coincide.
 - Intern equal forms as one sort identifier within this declaration; zero is
   reserved for `Prop`. This identifier is **not** a numeric universe height.
   More than 128 formal parameters, checked offset overflow or exhaustion of
-  4,000,000 work units (one plus current atom count per insertion attempt
-  or memoized result) declines rather than guessing equality.
+  4,000,000 work units declines rather than guessing equality. Charge one
+  plus the current atom count per insertion attempt. A memoized node costs
+  one visit plus the size of its normal form; a scope-only entry pays the
+  visit first and the atom cost only if the value is later computed.
 
 `small_levels_match_natural_numbers` compares all depth-two expressions on
 two parameters with direct evaluation on 25 assignments, including equality
@@ -117,16 +128,15 @@ constants after these checks. In 3.2.0, declaration order is checked
 at **use**: allocating syntax does not introduce a declaration. In `infer`,
 the current declaration and all later ones are absent from the environment.
 Only signatures of checked theorems, safe definitions and complete inductive
-groups are available, never an axiom, opaque declaration or a provisional member.
-The table stores no bodies. For a verified safe definition syntactically
-`fun (x : Sort u) => x`, the signature records `u` for the structure
-parameter check only. There is no general unfolding path. Checked recursor
-descriptors authorize only [unary structure elimination](structures.md#publication-and-downstream-use)
-in a definition,
-[restricted enumeration use](enumerations.md#downstream-use) or
-[reflexivity computation](indexed.md) in a definition. Closed singleton
-recursors carry no descriptor. General structure and direct recursion markers
-do not authorize reduction.
+groups are available. Only constructor checking sees an additional local
+table of the current group's well-formed family types. Only checked safe
+definitions publish a body. Shared conversion instantiates that body at the
+caller's actual levels, charging for lowering and reduction. The product
+checker recognizes `fun (x : Sort u) => x` from the body, not a name or
+signature alone. The family and recursor carry matching checked metadata.
+Computing with the recursor requires the relevant checked rule and its
+spine layout. A small eliminator has no rules. Neither a bare signature,
+a `Direct` marker nor a reducibility hint licenses a computation step.
 
 `Scope::with_arguments` checks exact arity and normalizes every actual in
 the caller, including arguments for unused parameters. `bind` pairs results
@@ -136,11 +146,10 @@ a fresh level memo but the caller's sort interner and work budget. Thus
 identically spelled parameters cannot capture actuals, unrelated sort IDs
 cannot compare equal, and the caller's substitution and memo are restored
 before checking the next operand. No body is rechecked or assumed valid
-from its type alone. The result is reversed into inference order. At a constant
-type head, `type_head` uses the same lookup and argument checks. After
-checking any leading lets in a fresh stack, a closed signature here is
-either a product (not a sort) or a sort. Reject the former
-as a type and decline the latter because type aliases are not represented.
+from its type alone. The result is reversed into inference order. A constant
+in a type goes through [shared inference](products.md) instead. `enter_sorts`
+binds normalized arguments with the same arity and simultaneous substitution
+rule; `Store::instantiate_signature` restores caller bindings even when lowering fails.
 
 `constant_matches_inline_proof_under_simultaneous_substitution` compares a
 reference at `(v, succ u)` with the explicit lambda on matching and mismatched
@@ -149,7 +158,7 @@ invalid suffixes. `checked_constant_proposition_argument` checks the type of
 the identity applied to `P → P` and rejects both ill-scoped endpoints.
 `callback_error_restores_caller_scope_and_memo` checks the saved memo and
 an uncached parameter after a callee fails under a nonidentity substitution.
-`checked_definition_references` and `validate_constants_before_declining_type_aliases`
+`checked_definition_references` and `validate_constants_before_unfolding_type_aliases`
 exercise mixed declarations, non-propositional signatures and type positions.
 
 AC-1: Check differential and adversarial cases, complete streams and bounded
@@ -166,18 +175,18 @@ self, arity and scope errors. Test: `bash scripts/check-release.sh target/releas
 
 ## Typing rules in `src/kernel.rs`
 
-The rules below describe `check_simple`. A product-domain decline from
+The rules below describe `check_simple`. An `Unsupported` result from
 this walk or [simple definition typing](definitions.md) restarts the entire
-judgment under the [scoped product rules](products.md). `Simple::binder`
-remembers a product domain even when the compact proposition-arrow rule
-succeeds, so a later decline also triggers the restart. Neither successful
+judgment under the [scoped product rules](products.md). Neither successful
 checks nor invalid judgments are retried.
 For [polymorphic 3.1.0 declarations](export31.md), the simple walk's
 decline is final: the retry could introduce an incompatible implicit `imax`.
 The scoped retry does not reuse the prefix cache or a partial typing result.
-It validates constant lookups and universe arguments but declines rather than
-interning a constant. A product used only as a theorem term does not by
-itself trigger this fallback.
+It checks both operands before [conversion](conversion.md), including
+unselected recursor minors and arguments discarded by beta reduction.
+It checks applications, constant lookups and universe arguments even in
+annotations, interning the name and normalized arguments. Checked sort aliases use their declared type for
+inference and defer body normalization to sort exposure or comparison.
 
 Contexts list binder types oldest first; `#0` is the newest variable. A
 stored type is relative to the context **before** its binder. The context is
@@ -185,7 +194,7 @@ well formed if each entry is a scoped `Sort`, a `Var(j)` referring in that
 prefix to a variable of some sort, or an `Arrow` as defined below. The empty
 context is well formed.
 
-- **Domains.** `check_simple_domain` admits `Sort u` or `#j` when `type_universe`
+- **Domains.** `check_domain` admits `Sort u` or `#j` when `type_universe`
   finds a sort by lookup. Inference gives `Sort u : Sort (succ u)`.
   Neither a proof variable nor a lambda is a type here.
 - **Proposition arrows.** As a domain or type argument, a product of two
@@ -228,76 +237,14 @@ or an overflowing index. A failed substitution discards the whole inference.
 independent of names or `ExprId`. Both traversals are iterative; `infer`
 uses frames to return from lambda bodies and to visit both operands of an
 application in order. There is no judgment cache,
-conversion oracle or implicit axiom. For example expression 1 in
+conversion oracle, reduction or implicit axiom. For example expression 1 in
 the fixture denotes `P` in the inner annotation but `h` in the body. The type
 of `h` was stored as `Var(0)` and becomes `Var(1)` in the body.
-
-### Checked lets (LEAN-20)
-
-For `let x : A := v; b`, `Lets::head` in `src/kernel/lets.rs` substitutes
-outer bindings into `A` and `v` first. Check `A` as a simple domain and
-require `v` to be a sort or variable of exactly that type, even if `b`
-ignores `x`. Neither can refer to `x`. More complex values and lets inside
-the annotation decline. The body is checked as `b[v/x]` (zeta), not as
-an unchecked replacement for the original term.
-
-The substitution stack stores only already substituted `Atom` values (sorts
-and variables) with the number of ordinary binders at insertion. Other heads,
-including constants and their universe arguments, are borrowed from the arena.
-At each variable, visit bindings newest first.
-With `d` intervening ordinary binders, preserve indices below `d`, lower
-larger ones by one and continue, or replace `#d` by the stored sort or by
-the stored variable lifted by `d`. Stop at replacement: outer lets have
-already been removed from it. No let enters the ordinary context or prefix
-cache. A shared let domain ends the paired walk. Domain-local bindings end
-before the body; an application restores the enclosing stack before its
-argument and uses the reduced argument for dependent substitution.
-Definitions reduce the declared type and infer the value with separate let
-stacks. A product in the value is checked at its reduced head with the
-enclosing bindings, not by restarting at the root of the value.
-The compact proposition-arrow rule reads the two variable indices directly,
-so it declines under active let bindings. Otherwise `let X : Type := Prop; X → X`
-could be mistaken for `P → P` under `P : Prop` (`proposition_arrow_cannot_capture_a_let`).
-The direct recursion schema matches syntax without zeta reduction. Both
-the checker and pinned Lean reject a let wrapped around `Tally.start`'s
-result or the `Tally.tick` computation rule
-(`recursive_schema_rejects_let_wrapped_results_and_rules`).
-For closed singletons, a let around the family sort requires reduction and
-is declined. The constructor result and computation rule must still match
-the exact schema (`singleton_declarations` and `singleton_reference`).
-Structure field formation and schema matching decline let nodes rather than
-substituting unchecked bindings. One-field structure elimination also reads
-raw argument indices, so all four argument frames must have been saved at
-let depth zero (`structure_rules_do_not_skip_let_bindings`).
-Enumeration reduction likewise requires zero saved let depth for the motive,
-every minor and the major. A let local to the recursor head ends before
-resuming inference at the selected minor (`enumeration_argument_scopes`).
-The indexed schema and computation check also decline let nodes rather
-than reading their bodies without checking the bindings
-(`indexed_rules_and_computations_do_not_skip_lets`).
-`let_and_constant_scopes` checks
-that a referenced declaration gets its own let stack and that a let cannot
-hide a self-reference, wrong universe arity or unsupported type alias.
-The separate scoped product retry starts from the original declaration
-without this stack. It declines any let it encounters, even if the body
-ignores the binding (`scoped_product_does_not_skip_let_checks`).
-
-`let_sort_and_dependent_identity` checks the three tutorial judgments:
-`let X : Type := Prop; X` has type `Type`, `let X : Type := Prop; fun y : X => y`
-has type `Prop → Prop`, and the former let reduces to `Prop` in a type.
-`let_matches_lambda_application` compares variable lets with explicit lambda
-applications under up to five binders. `tests/cli/lets.rs` exercises theorem
-uses and invalid companions, including unused values and trailing input.
-`tests/cli/definitions.rs` pairs the three judgments with invalid definitions
-and checks a product under a let against both the right and wrong universe.
-
-AC-1: Require the paired positive and negative stdin checks, differential
-tests and implementation proofs. Test: `cargo test --locked --workspace && bash scripts/check-proof.sh`
 
 ### Paired binders (LEAN-5)
 
 The two walks would start empty. While the next product and lambda have
-the same non-let domain ID, `check_simple` validates or reuses that domain once before extending
+the same domain ID, `check_simple` validates or reuses that domain once before extending
 their common context. Inductively, both separate walks would see the same
 arena node in exactly this context and push the same entry. A failure here
 is the type walk's own error. No proof-only check moves ahead of formation.
@@ -319,9 +266,10 @@ and stream validation. Test: `cargo test --locked --workspace`
 
 ### Binder-prefix reuse (LEAN-10)
 
-`check_export` creates one append-only chain for this stream. Every theorem
-still creates a fresh `Scope` before using it. Only the empty universe binding
-list is eligible, and the only keys are literal `Sort 0` and `BVar(j)` with
+`check_export` creates one append-only chain for this stream. An eligible
+prefix with two variable tails needs no `Scope`; fallback creates a fresh
+one before continuing. Only the empty universe binding list is eligible,
+and the only keys are literal `Sort 0` and `BVar(j)` with
 the exact index. Even a nonzero level ID normalizing to zero falls back:
 the checker must validate all parameter references and charge the usual
 normalization budget. `Scope::sort` on literal zero returns zero without
@@ -389,29 +337,32 @@ Test: `bash scripts/test-kani-setup.sh`
 
 `scripts/check-proof.sh` checks the Kani version and runs harnesses sequentially with
 `kani` on inductive arity, enumeration rules, context, level atoms, universe
-bindings, structure schema and recursive fields, and with `cargo kani` on
-the library including indexed and structure checks, enumeration use and
-the shared recursor universe check (4 GiB virtual memory per
+bindings, the standalone structure model and recursive fields, and with
+`cargo kani` on the library including indexed checks, two-field structures
+and shared recursor universe selection (4 GiB virtual memory per
 process, GNU `timeout` at 120 s per harness).
 The [eta harnesses](eta.md) exercise a test/Kani-only module; the recursive
 field checks (`only_uniform_direct_fields`, `recursive_calls_in_field_order`)
 exercise `src/export/recursive/field.rs`; `direct_call_operand` exercises
 the production matcher for a recursive argument.
 Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
-failed checks and four satisfied covers for lookup and each prefix and let harness,
+failed checks and four satisfied covers for lookup and each prefix harness,
 five for application, three each for `guarded_level_rules`,
 `exact_simultaneous_bindings` and `complete_signature`, and two each
 for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
-The five [scoped product harnesses](products.md) have fifteen covers in total.
-The six [structure harnesses](structures.md) have fifteen covers;
-the shared `motive_universes` harness has three more.
-The two test-only [projection harnesses](projections.md) have six covers.
+The eight [shared inference harnesses](products.md) also check let and projection
+cutoffs, conversion-dependent application and projection selection.
+The four [conversion harnesses](conversion.md) have twelve covers.
+The seven [structure harnesses](structures.md) have seventeen covers.
 The four [enumeration harnesses](enumerations.md) have eleven covers.
 The two eta harnesses have seven covers and the two recursive-field
 harnesses have three. The operand harness has three more.
 The two [export profile harnesses](export31.md) have five.
 The three [indexed harnesses](indexed.md) have eight covers.
-The [singleton elimination harness](singletons.md) has four covers.
+The five shared inductive harnesses have thirteen covers: three for motive
+universe selection, two for binder relocation, two for [prefix application
+comparison](inductives.md), two for large elimination
+and four for [singleton elimination](singletons.md).
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
@@ -472,7 +423,9 @@ For two well-formed atoms over two parameters, arbitrary `u32` offsets and
 parameter values, Kani checks that dominance implies pointwise inequality,
 that increment with unconditional one gives successor or detects overflow,
 and that guarding the left atom by the right and keeping the right gives
-natural-number `imax`. The evaluation specification uses `u64`. This does
+natural-number `imax`. It also checks that dominance survives strengthening
+the dominated atom's guard by an arbitrary third atom, the local implication
+used to stop a live join. The evaluation specification uses `u64`. This does
 not verify entire normal forms, set minimization, substitution, interning,
 or completeness of equality.
 
@@ -496,18 +449,6 @@ unbound proof, a wrong type and a matching proof with an invalid goal.
 Neither lemma proves the traversal maintains the parent invariant, cache
 lifetime, eligibility dispatch or allocation behavior.
 
-### `binding_requires_matching_type` and `nested_zeta`
-
-For 0–8 arbitrary context entries, a supplied declared type, and either an
-arbitrary variable or a sort with a modeled successor result, Kani checks
-that `checked_binding` returns exactly the current depth and value iff the
-lifted lookup or successor succeeds and matches the declaration. For two
-ordered let depths and an arbitrary variable, `nested_zeta` compares
-`substitute` against the two original variable positions, counting removed
-binders and computing lifts in `u128`, including overflow. Sort replacements
-use level zero. These lemmas do not prove annotation formation, universe
-normalization, stack traversal and restoration, or arbitrary-length composition.
-
 ## Limits and trust
 
 The proof assumes valid Rust slices and enum representations and trusts Kani's
@@ -522,12 +463,11 @@ sufficient memory. No consistency, resource bound or full Lean result follows.
 
 Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
-mutual groups, axioms, unsafe or partial definitions, opaque declarations,
-quotients, inductives outside the [supported schemas](inductives.md), recursive
-reduction, type aliases, lets outside the fragment above, projections,
-literals and expression metadata. Outside the scoped product fragment the
-checker also declines applications in types, general products as theorem terms and
-computed types as `Sort` arguments. Before declining a recognized 3.2.0 record,
+mutual definitions, axioms, unsafe or partial definitions, opaque declarations,
+quotients, inductives outside the [supported schemas](inductives.md), unchecked
+lets and projections, literals and expression metadata. Shared conversion
+does not replace exact checks on generated recursor and rule annotations.
+Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the
 tables so far, including nested inductive declarations and recursor rules.
 See [inductive structure and its bounded telescope proof](inductives.md) for
@@ -535,10 +475,8 @@ the common checks that precede the separate semantic judgment.
 `bad_references` mutates these fields independently. A decline does not imply
 that non-reference fields, group semantics or typing were validated. Unknown
 record shapes in 3.2.0 are malformed; out-of-profile 3.1.0 tags decline.
-There is no support yet for general term substitution, reduction or general
-definitional equality.
-The [typed function eta step](eta.md) is a tested prerequisite, not a
-release conversion path.
+The release checker implements a bounded subset of [definitional equality](conversion.md),
+not a decision procedure for all Lean terms.
 
 ## Paired Arena replay (LEAN-9)
 
@@ -586,48 +524,6 @@ invalid) and 3 were `letE`. Separately, full Mathlib still declined: prefix
 checks moved the first blocker from a universe parameter on line 4 to the
 constant `Zero.{u}` on line 12, before Zero on line 43 and Add on line 81.
 This is prerequisite progress, not a new completed proof.
-
-### Local let replay (LEAN-20)
-
-With general structure admission on `eef75463ee49` as `BASE`, adding checked lets
-changes only three verdicts on `cb9adefe`: the following valid definitions
-move from expression declines to acceptance. Valid accepts rise from 64 to
-67 of 258, rejections stay at 69 of 235 (41 invalid and 28 malformed) and
-declines fall from 360 to 357. There were no wrong or lost decisions or
-errors. Both builds accept `066_PBox` and `044_natDef`, reject `014_selfProof`
-as an unknown constant and report inconsistent recursor parameters on
-`116_reflOccLeft` and `117_reflOccInIndex`. The largest remaining decline
-reasons are `expression` (36 valid, 35 invalid) and `structure formation or
-field` (46 valid, 14 invalid).
-Independent paired measurement and full Mathlib are
-separate operator checks.
-
-```sh
-set -euo pipefail
-let_replay() {
-    python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD"
-    tar xOzf "$ARCHIVE" good/renovation/066_PBox.ndjson | "$HEAD"
-    tar xOzf "$ARCHIVE" good/tutorial/044_natDef.ndjson | "$HEAD"
-    for case in 116_reflOccLeft 117_reflOccInIndex; do
-        status=0
-        reason=$(tar xOzf "$ARCHIVE" "bad/tutorial/$case.ndjson" | "$HEAD" 2>&1) || status=$?
-        [[ $status == 1 && $reason == 'malformed: inconsistent recursor parameters' ]]
-    done
-    for case in 033_letType 034_letTypeDep 035_letRed; do
-        status=0
-        reason=$(tar xOzf "$ARCHIVE" "good/tutorial/$case.ndjson" | "$BASE" 2>&1) || status=$?
-        [[ $status == 2 && $reason == 'unsupported: expression' ]]
-        tar xOzf "$ARCHIVE" "good/tutorial/$case.ndjson" | "$HEAD"
-    done
-    status=0
-    reason=$(tar xOzf "$ARCHIVE" bad/tutorial/014_selfProof.ndjson | "$HEAD" 2>&1) || status=$?
-    [[ $status == 1 && $reason == 'invalid: unknown constant' ]]
-}
-let_replay
-```
-
-AC-2: Require all three acceptances, rejection of the negative control,
-and no lost or incorrect decisions or errors in the paired suite. Test: `let_replay`
 
 ## Release stdin: dependent application
 

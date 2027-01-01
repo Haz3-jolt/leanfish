@@ -241,7 +241,7 @@ fn weakening_respects_nested_scopes_and_limits() {
     });
     assert_eq!(
         lift(&mut ctx, application, 0, &mut 128),
-        Err(Unsupported("eta lift of let"))
+        Err(Unsupported("eta lift"))
     );
     let overflow = ctx.term(Expr::BVar(usize::MAX));
     assert!(matches!(
