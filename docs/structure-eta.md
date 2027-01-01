@@ -1,7 +1,7 @@
 # Constructor eta: isolated conversion step
 
 `src/kernel/structure_eta.rs` is compiled only for tests and Kani. Base
-`b24bf52a696d` checks [one-field structures](structures.md) and
+`8de7d1f07ad4` checks [parameterized, multi-field structures](structures.md) and
 [singletons](singletons.md) and validates projection payloads, but
 `term::Expr` cannot represent projections. The
 projection routine in `src/export/projection.rs` is also test/Kani-only.
@@ -27,10 +27,11 @@ metadata from input flags. Before activation:
   group shape and eligibility, not just the structure recursor's field arity.
   `instance` returns `Some` only with this evidence. Counts,
   `hasEta`, or a successful structural parse alone cannot supply it.
-- LEAN-19 must adapt `field(instance, receiver, index)` to substitute parameters
-  and earlier projections into the ordered field domains. Return the type and
-  reduced term, **or a typed neutral projection** when `project` has no
-  reduction. A missing term is not a successful comparison.
+- Adapt LEAN-19's projection rule through LEAN-60's shared typing interface.
+  `field(instance, receiver, index)` must substitute parameters and earlier
+  projections into the ordered field domains. Return the type and reduced
+  term, **or a typed neutral projection** when `project` has no reduction.
+  A missing term is not a successful comparison.
 - The shared conversion engine (LEAN-61) must check both terms at the supplied type,
   share a finite budget and active obligations across callbacks, and provide
   terminating head inspection and receiver inference. Known nonconstructors
@@ -38,8 +39,8 @@ metadata from input flags. Before activation:
   Repeated pairs in either order and exhausted fuel also decline. A bare
   constructor at a function alias is not a record; function eta is LEAN-28.
 
-The adapter handoff is recorded on LEAN-30 (P-914, P-1123). Neither the test
-model nor the proof model is a production implementation of those callbacks.
+The adapter handoff is recorded on LEAN-30 (P-914, P-1123, P-7072). Neither
+the test model nor the proof model implements those callbacks for release.
 
 ## Evidence and limits
 
@@ -57,6 +58,8 @@ conversion soundness, unbounded termination or the release checker.
 With the [pinned Lean distribution](../tests/fixtures/README.md) on `PATH`,
 run `bash scripts/check-structure-eta.sh [archive]`. It generates `rebuild`,
 checks the negative source diagnostics and runs the isolated Rust tests.
+For each export below it checks the accepted inductive prefixes and the
+first unsupported record's position, variant and reason.
 Lean and the Rust step agree on `Parcel.mk x.value = x` (yes), a different
 field (no), and `IndexedParcel.mk (unpack x) = x` (no). The alias comparison
 also terminates without eta success. These are corresponding typed examples,
@@ -76,15 +79,20 @@ eta comparison. Record numbers are one-based, from
 | Export | Lean | First release blocker |
 | --- | --- | --- |
 | Generated `rebuild` | accept | `proj` (96), expression after `Parcel` (43) and `Eq` (91) |
-| `good/tutorial/111_structEta.ndjson` | accept | `Prod` (64), structure shape |
+| `good/tutorial/111_structEta.ndjson` | accept | `And` (104), structure formation or field after `Prod` (64) |
 | `bad/tutorial/112_indexedStructEta.ndjson` | type mismatch | `IndexedSingleton` (83), structure shape after `Bool` (35) and `True` (52) |
-| `bad/bugs/eta-ctor-alias.ndjson` | type mismatch | `Box` (57), structure shape after `Bool` (35) |
-| `good/renovation/136_etaCtor.ndjson` | accept | `CtorEtaT` (78), structure shape after `True` (24) and `Bool` (52) |
+| `bad/bugs/eta-ctor-alias.ndjson` | type mismatch | `BoxFn` (59), constant in a type after `Bool` (35) and `Box` (57) |
+| `good/renovation/136_etaCtor.ndjson` | accept | `proj` (131), expression after `True` (24), `Bool` (52), `CtorEtaT` (78) and `Eq` (127) |
 
 Local `python3 scripts/check-arena.py "$archive" "$base" "$head"` against
-`b24bf52a696d` preserved all 493 public outcomes: 53 accepted, 68 rejected,
-372 unsupported. No wrong or lost decisions, errors, earlier-blocker movement,
-new fully checked exports or new checked declarations. This is **not** an
-independent integrated replay. Require fresh paired public and full Mathlib
-results against the current base on the published head, CI and independent
-review before merge.
+`8de7d1f07ad4` preserved all 493 public outcomes: 64 accepted, 69 rejected,
+360 unsupported. `structures::frozen_progress` matched on both builds:
+43,948 records parsed, 2,631 declarations verified and 757 groups published
+across the streams. No wrong or lost decisions, errors, new fully checked
+exports or new checked declarations. The additional prefixes through `Prod`,
+`Box` and `CtorEtaT` relative to `b24bf52a696d` are already checked by
+LEAN-55, not gains from eta.
+
+This is **not** an independent integrated replay. Require fresh paired public
+and full Mathlib results against the current base on the published head, CI
+and independent review before merge.
