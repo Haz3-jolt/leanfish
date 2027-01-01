@@ -346,7 +346,7 @@ fn reduction_checks_every_minor_and_substitutes_the_selected_type() {
         (
             r#""fn":30,"arg":3"#,
             r#""fn":30,"arg":2"#,
-            Invalid("product type mismatch"),
+            Invalid("argument type mismatch"),
         ),
         (
             r#""fn":28,"arg":24"#,
