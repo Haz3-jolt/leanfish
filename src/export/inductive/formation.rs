@@ -58,6 +58,18 @@ pub(super) struct Group {
     pub families: Vec<Family>,
 }
 
+impl Group {
+    fn push_parameters(&self, checker: &mut Checker, domains: &[ExprId]) -> Check<()> {
+        let prefix = domains
+            .get(..self.parameters.len())
+            .ok_or(Invalid("missing inductive parameters"))?;
+        for (&expected, &actual) in self.parameters.iter().zip(prefix) {
+            checker.push_parameter(expected, actual)?;
+        }
+        Ok(())
+    }
+}
+
 struct Formation<'a> {
     terms: Terms<'a>,
     declarations: &'a Declarations,
@@ -220,14 +232,12 @@ impl Formation<'_> {
         impredicative: bool,
     ) -> Check<Branch> {
         let arena = self.terms.arena;
-        let (domains, output) = self.terms.telescope(signature.ty, false)?;
-        let fields = self.terms.uniform(&self.group.parameters, domains)?;
+        let (mut domains, output) = self.terms.telescope(signature.ty, false)?;
         let mut checker = Checker::new(arena, self.declarations, &self.group.levels)?;
+        self.group.push_parameters(&mut checker, &domains)?;
+        let fields = domains.split_off(self.group.parameters.len());
         checker.families = Some(&self.overlay);
         let universe = checker.scope.sort(self.result)?;
-        for &domain in &self.group.parameters {
-            checker.push_type(domain)?;
-        }
         let mut recursive = Vec::new();
         for (field, &domain) in fields.iter().enumerate() {
             if self.terms.mentions(domain, &self.overlay)? {
@@ -357,8 +367,7 @@ impl Inductive {
             {
                 return Err(Invalid("mixed mutual elimination"));
             }
-            let (domains, end) = terms.telescope(signature.ty, false)?;
-            let indices = terms.uniform(&group.parameters, domains)?;
+            let (mut domains, end) = terms.telescope(signature.ty, false)?;
             let Expr::Sort(level) = *arena.get(end) else {
                 return Err(Unsupported("mixed mutual universes"));
             };
@@ -368,7 +377,12 @@ impl Inductive {
                     Invalid(_) => Unsupported("mixed mutual universes"),
                     _ => error,
                 })?;
-            Checker::new(arena, declarations, &group.levels)?.ensure_sort(signature.ty)?;
+            let mut checker = Checker::new(arena, declarations, &group.levels)?;
+            checker.ensure_sort(signature.ty)?;
+            if !domains.starts_with(&group.parameters) {
+                group.push_parameters(&mut checker, &domains)?;
+            }
+            let indices = domains.split_off(group.parameters.len());
             let rec_sig = rec.decl.signature(decoder, arena)?;
             group.target =
                 decoder.recursor_target(&group.levels, &rec_sig.params, ty.has_large_elim)?;

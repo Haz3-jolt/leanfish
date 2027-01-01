@@ -350,16 +350,34 @@ impl<'a> Checker<'a> {
         })
     }
 
-    pub(crate) fn push_type(&mut self, domain: ExprId) -> Checked<usize> {
+    fn infer_type(&mut self, domain: ExprId) -> Checked<(Id, usize)> {
         let (term, ty) = self.infer(domain, DEPTH)?;
-        let sort = self.store.nodes[ty].universe()?;
+        Ok((term, self.store.nodes[ty].universe()?))
+    }
+
+    pub(crate) fn push_parameter(&mut self, expected: ExprId, actual: ExprId) -> Checked<()> {
+        let (term, _) = self.infer_type(expected)?;
+        if expected != actual {
+            let (other, _) = self.infer_type(actual)?;
+            if other != term {
+                return Err(match self.store.mismatch(other, term) {
+                    CONVERSION => Unsupported("parameter requires conversion"),
+                    error => error,
+                });
+            }
+        }
+        self.context.push(term);
+        Ok(())
+    }
+
+    pub(crate) fn push_type(&mut self, domain: ExprId) -> Checked<usize> {
+        let (term, sort) = self.infer_type(domain)?;
         self.context.push(term);
         Ok(sort)
     }
 
     pub(crate) fn ensure_sort(&mut self, expr: ExprId) -> Checked<usize> {
-        let (_, ty) = self.infer(expr, DEPTH)?;
-        self.store.nodes[ty].universe()
+        Ok(self.infer_type(expr)?.1)
     }
 
     fn product(&mut self, mut expr: ExprId, fuel: usize) -> Checked<(Id, Id)> {

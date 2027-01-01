@@ -41,8 +41,13 @@ shape before enforcing the ordinary recursor correspondence.
    declarations only. Require a common parameter telescope and result sort.
    Each family has its own index telescope. A temporary table contains only
    these family signatures, not constructors, recursors or bodies.
-2. Split each constructor at the uniform prefix. Check each field type under
-   all earlier binders with `push_type`. For predicative declarations require
+2. Split each constructor at the uniform prefix. Before exposing the family
+   signatures, `Checker::push_parameter` checks both parameter domains as
+   types under earlier parameters and compares their scoped terms. This
+   admits normalized levels and checked sort aliases, but declines unresolved
+   conversion. The same comparison applies to differing mutual prefixes.
+   Check each field type under all earlier binders with `push_type`.
+   For predicative declarations require
    `max(field, result) = result` on normalized levels. Using `imax` here would
    lose the constraint at zero. Impredicative declarations must live in Prop
    and cannot grant projections, eta or large elimination. The fieldless
@@ -89,9 +94,10 @@ shape before enforcing the ordinary recursor correspondence.
 Nested auxiliaries (including the isolated LEAN-41/44 work), noncanonical
 telescopes requiring conversion, and excess work are not generalized here.
 The schema traversal budget is two million steps per group, in addition to
-the [product](products.md) and level limits. A rule visits every lambda,
-but a domain shared with the validated prefix at the identical binder
-positions needs no second traversal. Other domains are compared after
+the [product](products.md) and level limits. Every rule checks its own
+lambda telescope and body. At each prefix position, the recursor domain
+and one structurally checked copy can be reused within that recursor.
+Other generated domains are compared after
 relocation, including the structure of sort levels and constant universe
 arguments, not their table IDs. Matching is syntactic, not a
 complete decision procedure for conversion. The checker does not certify
@@ -105,11 +111,17 @@ still declines. The declaration-only differential does not claim that theorem.
 
 `scripts/check-structures.sh` also runs `check-inductive-boundaries.py` on
 pinned exports. It checks duplicated `Mixer` and `Parcel` records, changed
-universes, an unresolved conversion, function fields and wide and dependent
-parameters at 127, 128 and 256 binders, and an 800-constructor enumeration.
+universes, nested sort identities, function fields and wide and dependent
+parameters at 127, 128 and 256 binders, and an 800-constructor enumeration
+with shared and separately encoded minor domains.
 Both checkers reject the substituted last rule; `large_enumeration_rollback`
 checks that no declaration from that group was published. `Certificate`
 exercises a checked constant alias for Prop.
+
+`bash scripts/check-indexed.sh` compares `TraceAt` constructor domains
+using a checked alias, `Sort (max u u)`, an unequal successor and a loose
+variable. The equivalent level is rejected in generated recursor and rule
+annotations. An alias of the alias still requires unsupported conversion.
 
 Kani checks `motive_universes` for two family levels and three possible fresh
 names, `schema::binder_relocation` for up to four source slots, eight local

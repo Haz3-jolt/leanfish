@@ -15,6 +15,39 @@ pub(super) struct Terms<'a> {
     remaining: Cell<usize>,
 }
 
+struct Prefix<'a> {
+    domains: &'a [ExprId],
+    copies: Vec<ExprId>,
+}
+
+impl<'a> Prefix<'a> {
+    fn new(domains: &'a [ExprId]) -> Self {
+        Self {
+            domains,
+            copies: Vec::new(),
+        }
+    }
+
+    fn check(&mut self, terms: &Terms, actual: &[ExprId]) -> Check<()> {
+        require(self.domains.len() == actual.len())?;
+        if self.domains == actual || self.copies == actual {
+            return Ok(());
+        }
+        if self.copies.is_empty() {
+            self.copies.extend_from_slice(self.domains);
+        }
+        let mut slots = Vec::with_capacity(actual.len());
+        for (depth, &other) in actual.iter().enumerate() {
+            if other != self.domains[depth] && other != self.copies[depth] {
+                terms.copy(self.domains[depth], other, &slots, depth)?;
+                self.copies[depth] = other;
+            }
+            slots.push(depth);
+        }
+        Ok(())
+    }
+}
+
 fn require(condition: bool) -> Check<()> {
     condition.then_some(()).ok_or(MISMATCH)
 }
@@ -240,33 +273,6 @@ impl<'a> Terms<'a> {
         Ok(slots)
     }
 
-    fn prefix(&self, source: &[ExprId], actual: &[ExprId], uniform: bool) -> Check<()> {
-        require(source.len() == actual.len())?;
-        if source == actual {
-            return Ok(());
-        }
-        let mut slots = Vec::with_capacity(source.len());
-        for (depth, (&domain, &other)) in source.iter().zip(actual).enumerate() {
-            if domain != other
-                && let Err(error) = self.copy(domain, other, &slots, depth)
-            {
-                if uniform && error == MISMATCH && matches!(self.arena.get(other), Expr::App { .. })
-                {
-                    return Err(Unsupported("parameter requires conversion"));
-                }
-                return Err(error);
-            }
-            slots.push(depth);
-        }
-        Ok(())
-    }
-
-    pub fn uniform(&self, params: &[ExprId], mut domains: Vec<ExprId>) -> Check<Vec<ExprId>> {
-        let prefix = domains.get(..params.len()).ok_or(MISMATCH)?;
-        self.prefix(params, prefix, true)?;
-        Ok(domains.split_off(params.len()))
-    }
-
     fn variables(
         &self,
         args: &[ExprId],
@@ -402,16 +408,17 @@ impl<'a> Terms<'a> {
         group: &Group,
         branch: &Branch,
         minor: usize,
-        prefix: &[ExprId],
+        prefix: &mut Prefix,
         rhs: ExprId,
     ) -> Check<()> {
         let (domains, body) = self.telescope(rhs, true)?;
-        let (common, fields) = domains.split_at_checked(prefix.len()).ok_or(MISMATCH)?;
-        self.prefix(prefix, common, false)?;
-        let slots = self.domains(&branch.fields, fields, group.slots(), prefix.len())?;
+        let start = prefix.domains.len();
+        let (common, fields) = domains.split_at_checked(start).ok_or(MISMATCH)?;
+        prefix.check(self, common)?;
+        let slots = self.domains(&branch.fields, fields, group.slots(), start)?;
         let depth = domains.len();
         let (head, args) = self.spine(body)?;
-        let calls = self.rule_application(head, &args, minor, prefix.len(), depth)?;
+        let calls = self.rule_application(head, &args, minor, start, depth)?;
         require(calls.len() == branch.recursive.len())?;
         for (occ, &call) in branch.recursive.iter().zip(calls) {
             self.hypothesis(group, occ, call, &slots, depth, true)?;
@@ -439,20 +446,21 @@ impl<'a> Terms<'a> {
         for (owner, family) in group.families.iter().enumerate() {
             let (domains, result) = self.telescope(family.rec.ty, false)?;
             let (prefix, tail) = domains.split_at_checked(group.prefix()).ok_or(MISMATCH)?;
-            self.prefix(&group.parameters, &prefix[..params], false)?;
+            Prefix::new(&group.parameters).check(self, &prefix[..params])?;
             for index in 0..group.families.len() {
                 let slot = params + index;
                 let (indices, target) = self.telescope(prefix[slot], false)?;
                 self.motive(group, index, &indices, target, slot, false)?;
             }
             let mut slot = first_minor(params, group.families.len());
+            let mut rule_prefix = Prefix::new(prefix);
             for (index, member) in group.families.iter().enumerate() {
                 for branch in &member.branches {
                     self.minor(group, index, branch, prefix[slot], slot)?;
                     if index == owner
                         && let Some(rhs) = branch.rhs
                     {
-                        self.rule(group, branch, slot, prefix, rhs)?;
+                        self.rule(group, branch, slot, &mut rule_prefix, rhs)?;
                     }
                     slot += 1;
                 }

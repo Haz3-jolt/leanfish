@@ -8,7 +8,7 @@ directory = Path(sys.argv[1])
 binary = sys.argv[2]
 
 
-def check(path, valid=True, conversion=False):
+def check(path, valid=True):
     reference = subprocess.run(["leanchecker", "--from-export", path], capture_output=True)
     with path.open("rb") as stream:
         actual = subprocess.run([binary], stdin=stream, capture_output=True, env={}, timeout=30)
@@ -18,9 +18,6 @@ def check(path, valid=True, conversion=False):
     ):
         raise SystemExit(f"{path}: unexpected Lean result {reference}")
     diagnostic = b"" if valid else b"invalid: inductive eliminator or rule\n"
-    if conversion:
-        status = 2
-        diagnostic = b"unsupported: parameter requires conversion\n"
     if (actual.returncode, actual.stdout, actual.stderr) != (status, b"", diagnostic):
         raise SystemExit(f"{path}: unexpected release result {actual}")
 
@@ -41,6 +38,11 @@ def duplicate(family, target, valid=True):
         records.extend([{"il": 4, "param": 2 if valid else 7}, {"il": 5, "succ": 4}])
         rule = group["inductive"]["recs"][0]["rules"][0]
         rule["rhs"] = append(lam=dict(expressions[rule["rhs"]]["lam"], type=append(sort=5)))
+    elif family == "Stem":
+        records.append({"il": 4, "max": [2, 2]})
+        second = group["inductive"]["types"][1]
+        binder = expressions[second["type"]]["forallE"]
+        second["type"] = append(forallE=dict(binder, type=append(sort=4)))
     else:
         application = expressions[8]["app"].copy()
         if target == "constant":
@@ -63,9 +65,12 @@ def duplicate(family, target, valid=True):
             rule["rhs"] = body
     path = directory / f"{target}-{valid}.ndjson"
     path.write_text("".join(json.dumps(row) + "\n" for row in [*records, group]))
-    check(path, valid, target == "conversion")
+    check(path, valid)
 
 
+with (directory / "Stem.ndjson").open("wb") as output:
+    subprocess.run(["leanexport", "Combined", "--", "Stem", "Twigs"], stdout=output, check=True)
+duplicate("Stem", "mutual")
 duplicate("Mixer", "app")
 duplicate("Mixer", "conversion")
 for valid in (True, False):
@@ -92,8 +97,35 @@ for name in [*families, "Many"]:
         subprocess.run(["leanexport", "Boundaries", "--", name], stdout=output, check=True)
     check(path)
 
+separate = directory / "separate-minors.ndjson"
+with (directory / "Many.ndjson").open("rb") as stream, separate.open("wb") as output:
+    prefix = []
+    for line in stream:
+        if line.startswith(b'{"inductive"'):
+            record = json.loads(line)
+            break
+        if line.startswith((b'{"app"', b'{"forallE"')):
+            prefix.append(json.loads(line))
+        output.write(line)
+    rec = record["inductive"]["recs"][0]
+    assert sum("app" in node for node in prefix) == rec["numMinors"] + 1
+    next_id = rec["rules"][-1]["rhs"] + 1
+    copies = {}
+    for node in prefix:
+        if "forallE" in node:
+            binder = node["forallE"]
+            for key in ("type", "body"):
+                binder[key] = copies.get(binder[key], binder[key])
+        copies[node["ie"]] = next_id
+        node["ie"] = next_id
+        next_id += 1
+        output.write(json.dumps(node).encode() + b"\n")
+    rec["type"] = copies[rec["type"]]
+    output.write(json.dumps(record).encode() + b"\n")
+check(separate)
+
 forged = directory / "forged-last.ndjson"
-with (directory / "Many.ndjson").open("rb") as stream, forged.open("wb") as output:
+with separate.open("rb") as stream, forged.open("wb") as output:
     for line in stream:
         if line.startswith(b'{"inductive"'):
             group = json.loads(line)
