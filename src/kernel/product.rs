@@ -134,9 +134,11 @@ pub(crate) struct Checker<'a> {
     lowered: HashMap<(u32, Instance), Id>,
     projections: Vec<ExprId>,
     nodes: Vec<Node>,
+    rigid: Vec<bool>,
     ids: HashMap<Node, Id>,
     context: Vec<Id>,
     remaining: usize,
+    prepaid_inference: usize,
 }
 
 impl<'a> Checker<'a> {
@@ -155,9 +157,11 @@ impl<'a> Checker<'a> {
             lowered: HashMap::new(),
             projections: Vec::new(),
             nodes: Vec::new(),
+            rigid: Vec::new(),
             ids: HashMap::new(),
             context: Vec::new(),
             remaining: 100_000,
+            prepaid_inference: 0,
         })
     }
 
@@ -171,6 +175,11 @@ impl<'a> Checker<'a> {
     fn intern(&mut self, node: Node) -> Id {
         *self.ids.entry(node).or_insert_with(|| {
             let id = self.nodes.len();
+            self.rigid.push(match node {
+                Node::Sort(_) | Node::Var(_) => true,
+                Node::Pi(domain, body) => self.rigid[domain] && self.rigid[body],
+                _ => false,
+            });
             self.nodes.push(node);
             id
         })
@@ -184,6 +193,22 @@ impl<'a> Checker<'a> {
     fn step(&mut self, fuel: usize) -> Checked<usize> {
         self.charge(1)?;
         fuel.checked_sub(1).ok_or(LIMIT)
+    }
+
+    fn charge_lowering(&mut self, instance: Instance) -> Checked<()> {
+        self.charge(1)?;
+        if instance.is_none() {
+            self.prepaid_inference += 1;
+        }
+        Ok(())
+    }
+
+    fn charge_inference(&mut self) -> Checked<()> {
+        if self.prepaid_inference == 0 {
+            return self.charge(1);
+        }
+        self.prepaid_inference -= 1;
+        Ok(())
     }
 
     fn rewrite(&mut self, id: Id, edit: Edit, depth: usize, fuel: usize) -> Checked<Id> {
@@ -210,11 +235,13 @@ impl<'a> Checker<'a> {
     }
 
     pub(crate) fn lower(&mut self, expr: ExprId, fuel: usize) -> Checked<Id> {
+        self.prepaid_inference = 0;
         self.lower_in(expr, fuel, None)
     }
 
     fn lower_in(&mut self, expr: ExprId, fuel: usize, instance: Instance) -> Checked<Id> {
-        let fuel = self.step(fuel)?;
+        self.charge_lowering(instance)?;
+        let fuel = fuel.checked_sub(1).ok_or(LIMIT)?;
         let key = (expr.index(), instance);
         if let Some(&id) = self.lowered.get(&key) {
             return Ok(id);
@@ -243,7 +270,7 @@ impl<'a> Checker<'a> {
                 while let Expr::Pi { domain, body: rest } = *self.arena.get(body)
                     && !self.lowered.contains_key(&(body.index(), instance))
                 {
-                    self.charge(1)?;
+                    self.charge_lowering(instance)?;
                     tail.push((body.index(), self.lower_in(domain, fuel, instance)?));
                     body = rest;
                 }
@@ -318,6 +345,9 @@ impl<'a> Checker<'a> {
         if left == right {
             return Ok(true);
         }
+        if self.rigid[left] && self.rigid[right] {
+            return Ok(false);
+        }
         let fuel = self.step(fuel)?;
         let left = self.whnf(left, fuel)?;
         let right = self.whnf(right, fuel)?;
@@ -348,7 +378,8 @@ impl<'a> Checker<'a> {
     }
 
     pub(crate) fn infer(&mut self, term: Id, fuel: usize) -> Checked<Id> {
-        let fuel = self.step(fuel)?;
+        self.charge_inference()?;
+        let fuel = fuel.checked_sub(1).ok_or(LIMIT)?;
         match self.nodes[term] {
             Node::Sort(sort) => {
                 let successor = self.scope.successor(sort)?;
@@ -395,7 +426,7 @@ impl<'a> Checker<'a> {
     fn infer_product(&mut self, domain: Id, mut body: Id, fuel: usize) -> Checked<Id> {
         let mut levels = vec![self.bind(domain, fuel)?];
         while let Node::Pi(domain, rest) = self.nodes[body] {
-            self.charge(1)?;
+            self.charge_inference()?;
             levels.push(self.bind(domain, fuel)?);
             body = rest;
         }

@@ -22,7 +22,12 @@ bindings and level memo; all instances share the normal form interner.
 Within a check, reuse lowered syntax by arena index and substitution: the
 caller or a signature name (fixing the parameter order) paired with its
 interned level vector. Clear that cache with pending projections before the
-next check. A cache hit still costs a step and never skips inference.
+next check. Each initial lowering step (including a cache hit) reserves one
+inference step for that root. Each use consumes a reservation or charges the
+remaining budget, including each binder in an iterative product walk. Unused
+reservations expire at the next root. Instantiating verified signatures and
+bodies, universe arguments, rewrites and reductions never draw on or create
+these reservations.
 
 * Infer `Sort u : Sort (succ u)`. Look up `#i` in the prefix before its
   binder, lifting the stored type by `i + 1` when using it here.
@@ -51,7 +56,10 @@ next check. A cache hit still costs a step and never skips inference.
   The conservative `whnf`/`defeq` interface here handles identical interned
   nodes, products, let substitution, bare checked definitions instantiated
   in the caller's universe scope, and applied checked definitions of the
-  form `fun (X : Sort u) => X`. It is not general conversion. Unresolved
+  form `fun (X : Sort u) => X`. Types built solely from normalized sorts,
+  variables and products are rigid: none of these reductions can change
+  them, so distinct interned IDs suffice to reject a mismatch without a
+  second traversal. This is not general conversion. Unresolved
   applications, projections or constants decline rather than being assumed
   equal. The shared conversion workstream owns broader reduction, eta and
   proof irrelevance. Depth 128 and 100,000 work units bound each checker's
@@ -97,9 +105,12 @@ Test: `cargo test --locked --workspace && bash scripts/check-release.sh target/r
 
 LEAN-60 AC-2: `paired_binders_match_separate_walks` compares the compact
 decisions with shared checking on 4,096 generated type/value pairs in each
-declaration mode. `shared_product_signature_is_formed_once` accepts both
-shared product DAGs in both modes; doubling the larger domain again exceeds
-the work limit. `shared_signature_uses_each_universe_instance` distinguishes
+declaration mode. `shared_product_signature_is_formed_once` checks both dense
+DAGs and balanced trees shared between a declared binder and a lambda in both
+modes. The valid and incorrect bodies cost `4 * leaves + 14` and
+`4 * leaves + 8` units respectively on the balanced trees. At 24,996 leaves
+both decisions fit; at 24,998 only the rejection fits; at 25,000 both decline.
+`shared_signature_uses_each_universe_instance` distinguishes
 two instantiations of the same signature. `wide_enumeration_telescopes`
 accepts 124, 125 and 128 constructors and rejects a forged last branch at
 each width. `wide_product_rechecks_open_domains_and_restores_the_prefix`
@@ -117,6 +128,15 @@ pair and forged companions (including changing just the return field type). Set
 Test: `bash scripts/check-inference.sh` and, on the integrated release, `bash scripts/check-inference.sh --combined`
 
 ### LEAN-60 AC-3: local review replay
+
+R-1191, before publication: `eef75463ee49` and the corrected release match
+on all 32 shared-signature controls. `83e11784` lost both decisions at
+20,000 and 24,996 balanced leaves in each mode. All 493 `cb9adefe` verdicts
+match `83e11784` (147 correct, 346 declines). Pinned `leanchecker-paranoid`
+accepted all 14 gains over `eef75463ee49` listed below. In 12 paired rounds
+against that base all five local controls matched; peak RSS in KiB was
+8,436 → 8,456 (`projections`) and 8,632 → 8,648 (`shared`). Retired
+instruction counters and full Mathlib were unavailable locally.
 
 R-1159, before publication: both new CLI regressions pass with `eef75463ee49`
 and the corrected release, but `ae7a8704` declines the 125-constructor and

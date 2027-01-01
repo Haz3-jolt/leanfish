@@ -3,6 +3,21 @@ use crate::level::LevelId;
 use crate::term::NameId;
 
 #[test]
+fn initial_lowering_pays_for_one_inference_per_visit() {
+    let mut arena = Arena::default();
+    let prop = arena.push(0, Expr::Sort(LevelId::ZERO)).unwrap();
+    let declarations = Declarations::new();
+    let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
+    checker.remaining = 2;
+    let term = checker.lower(prop, DEPTH).unwrap();
+    assert_eq!(checker.remaining, 1);
+    checker.infer(term, DEPTH).unwrap();
+    checker.infer(term, DEPTH).unwrap();
+    assert_eq!(checker.infer(term, DEPTH), Err(LIMIT));
+    assert_eq!(checker.lower(prop, DEPTH), Err(LIMIT));
+}
+
+#[test]
 fn wide_product_rechecks_open_domains_and_restores_the_prefix() {
     let mut arena = Arena::default();
     let prop = arena.push(0, Expr::Sort(LevelId::ZERO)).unwrap();

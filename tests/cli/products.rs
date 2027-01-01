@@ -1,28 +1,62 @@
-use super::{app, append, binder, definitions::definition, json, primitives, theorem, verdict};
+use super::{
+    Value, app, append, binder, definitions::definition, json, primitives, theorem, verdict,
+};
 
 #[test]
 fn shared_product_signature_is_formed_once() {
-    for (last, extra, expected) in [(19, 17, ""), (19, 19, ""), (20, 20, "unsupported")] {
+    fn check(terms: &[Value], domain: u32, expected: [&str; 2]) {
+        let prefix = append(primitives(), terms);
+        for (body, expected) in [6, 0].into_iter().zip(expected) {
+            let binders = [
+                binder(domain + 1, "forallE", domain, 4),
+                binder(domain + 2, "lam", domain, body),
+            ];
+            let prefix = append(&prefix, &binders);
+            for declare in [definition, theorem] {
+                let declaration = declare(1, domain + 1, domain + 2);
+                let message = verdict(&append(&prefix, &[declaration]), expected);
+                if expected == "unsupported" {
+                    assert!(message.contains("scoped product limit"));
+                }
+            }
+        }
+    }
+
+    fn balanced(terms: &mut Vec<Value>, leaves: u32) -> u32 {
+        if leaves == 1 {
+            return 0;
+        }
+        let domain = balanced(terms, leaves / 2);
+        let body = balanced(terms, leaves - leaves / 2);
+        let index = 7 + terms.len() as u32;
+        terms.push(binder(index, "forallE", domain, body));
+        index
+    }
+
+    let decisive = ["", "invalid"];
+    let over_budget = ["unsupported"; 2];
+    for (last, extra, expected) in [
+        (19, 17, decisive),
+        (19, 19, decisive),
+        (20, 20, over_budget),
+    ] {
         let mut terms = vec![binder(7, "forallE", 0, 0)];
         for index in 8..=last {
             terms.push(binder(index, "forallE", index - 1, index - 1));
         }
-        let domain = last + 1;
-        let prefix = append(
-            &append(primitives(), &terms),
-            &[
-                binder(domain, "forallE", last, extra),
-                binder(domain + 1, "forallE", domain, 4),
-                binder(domain + 2, "lam", domain, 6),
-            ],
-        );
-        for declare in [definition, theorem] {
-            let declaration = declare(1, domain + 1, domain + 2);
-            let message = verdict(&append(&prefix, &[declaration]), expected);
-            if expected == "unsupported" {
-                assert!(message.contains("scoped product limit"));
-            }
-        }
+        terms.push(binder(last + 1, "forallE", last, extra));
+        check(&terms, last + 1, expected);
+    }
+    for (leaves, expected) in [
+        (16_384, decisive),
+        (20_000, decisive),
+        (24_996, decisive),
+        (24_998, ["unsupported", "invalid"]),
+        (25_000, over_budget),
+    ] {
+        let mut terms = Vec::new();
+        let domain = balanced(&mut terms, leaves);
+        check(&terms, domain, expected);
     }
 }
 
