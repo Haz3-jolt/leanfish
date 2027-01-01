@@ -31,7 +31,7 @@ done
 compare useProduct 0 0
 compare underProduct 0 0
 compare productLevel 0 0
-compare proofConversion 0 2 unsupported
+compare proofConversion 0 0
 compare keepPredicate 0 0
 sed 's/"body":1,"name":2/"body":0,"name":2/' "$work/keepPredicate.ndjson" > "$work/wrongResult.ndjson"
 compare wrongResult 1 1 invalid
