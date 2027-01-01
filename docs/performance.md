@@ -213,13 +213,41 @@ a VF-8 retired-instruction reduction beyond noise and no material VF-9
 regression. Hold for missing evidence or a changed pair.
 Test: LEAN-74 matched-head VF-8/VF-9 instruction guard and VF-6 arithmetic guard
 
-AC-2: Parent and candidate matched status and output on all 493 frozen cases
+AC-2: In R-1308 only, `eef75463` and `3545acea` matched exit status and
+byte-for-byte stdout and stderr on all 493 frozen cases
 (64 good accepted, 41 bad invalid, 28 bad malformed, 360 unsupported) and
 accepted 576 identity binder permutations including noncanonical whitespace.
 Separately, `mathlib-11260.ndjson` matched: 196 records accepted, record 197
 and the full prefix returned `unsupported: expression` (2); no claim about
 later records. All 41 Kani harnesses passed with 117/117 covers; parsing
-remains outside the proof boundary. Require unchanged decisions, diagnostics
-and proof coverage. Test: `cargo test --locked --lib binder_tests`,
-`python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD"`, paired Mathlib
-prefix replay and `bash scripts/check-proof.sh`
+remains outside the proof boundary. Repeat on each pinned pair; require
+unchanged decisions, diagnostics and proof coverage. Test:
+`cargo test --locked --lib binder_tests`, separate paired Mathlib prefix
+and full Mathlib replays, `bash scripts/check-proof.sh` and both checks below.
+
+Use the frozen `cb9adefe` archive and the two locked release binaries.
+`check-arena.py` checks verdicts, not byte equality: it ignores stdout and
+reduces invalid and malformed diagnostics to categories. The second replay
+compares the exit code and both unmodified byte streams for each input.
+
+```sh
+python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD" &&
+python3 - "$ARCHIVE" "$BASE" "$HEAD" <<'PY'
+import subprocess, sys, tarfile
+
+def observe(binary, data):
+    run = subprocess.run([binary], input=data, capture_output=True, timeout=30, env={})
+    return run.returncode, run.stdout, run.stderr
+
+archive, base, head = sys.argv[1:]
+count = 0
+with tarfile.open(archive, 'r|gz') as cases:
+    for case in cases:
+        data = cases.extractfile(case).read()
+        if observe(base, data) != observe(head, data):
+            raise SystemExit(f'{case.name}: status or output mismatch')
+        count += 1
+if count != 493:
+    raise SystemExit(f'expected 493 cases, got {count}')
+PY
+```
