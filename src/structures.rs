@@ -41,6 +41,9 @@ fn large_structure_rollback() {
         ("UnusedAnnotated14286", 4),
         ("WideAnnotated4096", 4),
         ("WideAnnotated31250", 4),
+        ("DistinctLevels", 4),
+        ("AliasMaximum5", 4),
+        ("AliasMaximum800", 4),
         ("Maximum96", 3),
         ("DistinctMaximum96", 3),
         ("Wide225000", 3),
@@ -69,6 +72,14 @@ fn large_structure_rollback() {
                     "inductive eliminator or rule",
                 );
             }
+        } else if matches!(
+            family,
+            "DistinctLevels" | "AliasMaximum5" | "AliasMaximum800"
+        ) {
+            rollback(
+                &format!("{family}-level.ndjson"),
+                "constructor field universe",
+            );
         } else if !matches!(family, "Maximum96" | "Wide225000" | "Wide250000") {
             rollback(&format!("{family}-domain.ndjson"), "product type mismatch");
         }
@@ -78,8 +89,17 @@ fn large_structure_rollback() {
         "WideAnnotated4096",
         "WideAnnotated31250",
     ] {
+        rollback(&format!("{family}-level.ndjson"), "product type mismatch");
+    }
+    for family in [
+        "UnusedAnnotated14286",
+        "WideAnnotated4096",
+        "WideAnnotated31250",
+        "DistinctLevels",
+        "AliasMaximum5",
+        "AliasMaximum800",
+    ] {
         for (fault, reason) in [
-            ("level", "product type mismatch"),
             ("scope", "unbound universe parameter"),
             ("arity", "universe arity mismatch"),
         ] {
@@ -94,13 +114,6 @@ fn large_structure_rollback() {
         ("Repeated-level.ndjson", "constructor field universe"),
         ("FreshLevels-forged.ndjson", "inductive eliminator or rule"),
         ("FreshLevels-level.ndjson", "constructor field universe"),
-        (
-            "DistinctLevels-forged.ndjson",
-            "inductive eliminator or rule",
-        ),
-        ("DistinctLevels-level.ndjson", "constructor field universe"),
-        ("DistinctLevels-scope.ndjson", "unbound universe parameter"),
-        ("DistinctLevels-arity.ndjson", "universe arity mismatch"),
         ("DepIndex-forged.ndjson", "product type mismatch"),
     ] {
         rollback(file, reason);

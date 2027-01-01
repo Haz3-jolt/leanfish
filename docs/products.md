@@ -27,7 +27,14 @@ family overlay during constructor checking. A constant node carries its name
 and an interned list of normalized universe arguments. `Scope::with_arguments`
 checks arity and caller scope before lowering the closed signature in that
 instance. A checked definition whose body is a sort exposes that sort under
-the same universe substitution. Other definition heads that obstruct a sort,
+the same universe substitution. Separately from the full judgment, the store
+reuses a successfully normalized sort body by declaration name and the
+normalized arguments at all formal slots occurring in its level. The slot
+walk follows both operands of `max` and `imax`. Even under a temporary
+substitution, sort IDs belong to the same checker, and lookup uses the
+current caller's arguments, not raw level IDs. This does not skip arity or
+scope checks on unused arguments or change the key for the declared type.
+Other definition heads that obstruct a sort,
 function or equality judgment require conversion, unlike rigid constants.
 Applications of a checked definition `fun x : Sort u => x` can
 use the argument itself, after the ordinary argument check.

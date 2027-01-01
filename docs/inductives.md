@@ -169,7 +169,11 @@ domain in a separate negative control.
 `Repeated` shares level IDs; `FreshLevels` encodes `max(0, 0)` separately
 for each field; `DistinctLevels` varies unused arguments. Both 800-instance
 cases also change the relevant universe argument of field 800. `DistinctLevels`
-also tests an unbound or missing unused argument. `large_structure_rollback`
+also tests an unbound or missing unused argument. `AliasMaximum5` and
+`AliasMaximum800` combine those checks with a sort alias whose nested
+`imax` uses a shared maximum of 96 parameters. The pinned differential
+checks the valid group, a forged final rule argument, a changed relevant
+level and both unused-argument faults at each width. `large_structure_rollback`
 checks that none of these forgeries or the mistyped dependent index in
 `DepIndex` publishes a group or alters prior declarations.
 

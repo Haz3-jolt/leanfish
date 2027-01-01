@@ -150,7 +150,13 @@ struct Store {
     loose: Vec<usize>,
     ids: HashMap<Node, Id>,
     instances: HashMap<Vec<usize>, usize>,
+    aliases: HashMap<NameId, SortAlias>,
     remaining: usize,
+}
+
+struct SortAlias {
+    slots: Vec<usize>,
+    sorts: HashMap<Vec<usize>, usize>,
 }
 
 impl Store {
@@ -219,9 +225,30 @@ impl Store {
             && let Some(body) = decl.body
             && let Expr::Sort(level) = *arena.get(body)
         {
-            return scope.with_arguments(&decl.params, levels, |scope| {
-                scope.sort(level).map(Node::Sort)
-            });
+            if levels.len() != decl.params.len() {
+                return Err(Invalid("universe arity mismatch"));
+            }
+            let alias = match self.aliases.entry(name) {
+                Entry::Occupied(entry) => entry.into_mut(),
+                Entry::Vacant(entry) => entry.insert(SortAlias {
+                    slots: scope.parameter_slots(level, &decl.params)?,
+                    sorts: HashMap::new(),
+                }),
+            };
+            let arguments = alias
+                .slots
+                .iter()
+                .map(|&slot| scope.sort(levels[slot]))
+                .collect::<Checked<Vec<_>>>()?;
+            let sort = match alias.sorts.entry(arguments) {
+                Entry::Occupied(entry) => *entry.get(),
+                Entry::Vacant(entry) => {
+                    let sort =
+                        scope.with_arguments(&decl.params, levels, |scope| scope.sort(level))?;
+                    *entry.insert(sort)
+                }
+            };
+            return Ok(Node::Sort(sort));
         }
         Ok(if declaration.is_some_and(|decl| decl.body.is_some()) {
             Node::Definition(name.0, instance)
@@ -373,6 +400,7 @@ impl<'a> Checker<'a> {
                 loose: Vec::new(),
                 ids: HashMap::new(),
                 instances: HashMap::new(),
+                aliases: HashMap::new(),
                 remaining: 100_000,
             },
         })

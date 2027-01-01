@@ -62,7 +62,8 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
             records.append(dict(il=index, max=[root, level]))
             root = index
         records.append(dict(il=root + 1, succ=root))
-        type_sort = add(sort=root + 1)
+        if parameters:
+            type_sort = add(sort=root + 1)
         family["levelParams"] = constructor["levelParams"] = names
         recursor["levelParams"].extend(names)
         family_head = add(const=dict(name=family["name"], us=levels))
@@ -116,12 +117,22 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
             ctor_params = params.copy()
             ctor_params[-1] = add(sort=expressions[params[-1]]["sort"])
     if not parameters:
-        levels = list(range(11, 139))
-        for index in [10, *levels]:
+        alias = 10 + maximum
+        levels = list(range(alias + 1, alias + 129))
+        for index in [alias, *levels]:
             records.append({"in": index, "str": dict(pre=0, str=f"Alias{index}")})
-        records.extend([dict(il=3, param=levels[-1]), dict(il=4, succ=3)])
-        records.append({"def": dict(all=[10], levelParams=levels, name=10, type=add(sort=4),
-                                    value=add(sort=3), safety="safe", hints="opaque")})
+        param = root + 2 if maximum else 3
+        records.extend([dict(il=param, param=levels[-1]), dict(il=param + 1, succ=param)])
+        value = param
+        if maximum:
+            wide = param + 2
+            records.extend([dict(il=wide, param=levels[-2]),
+                            dict(il=wide + 1, imax=[wide, wide]),
+                            dict(il=wide + 2, imax=[wide + 1, 0]),
+                            dict(il=wide + 3, max=[wide + 2, param])])
+            value = wide + 3
+        records.append({"def": dict(all=[alias], levelParams=levels, name=alias, type=add(sort=param + 1),
+                                    value=add(sort=value), safety="safe", hints="opaque")})
         aliases = []
         for index in range(fields if fresh or distinct else 2):
             arguments = [0] * len(levels)
@@ -132,7 +143,9 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
             if distinct:
                 for bit in range(index.bit_length()):
                     arguments[bit] = (index >> bit) & 1
-            aliases.append(add(const=dict(name=10, us=arguments)))
+            if maximum:
+                arguments[-2] = root
+            aliases.append(add(const=dict(name=alias, us=arguments)))
 
     def domains(shift):
         if parameters:
@@ -205,7 +218,7 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
         check(write("level"), False, error, b"constructor field universe")
         if distinct:
             arguments[-1] = 0
-            arguments[0] = 3
+            arguments[0] = param
             check(write("scope"), False, b"undefined universe level parameter", b"unbound universe parameter")
             arguments.pop(0)
             check(write("arity"), False, b"incorrect number of universe levels", b"universe arity mismatch")
@@ -235,6 +248,8 @@ large_structure("Wide100000", 100000, 1, verify=check_release)
 large_structure("Repeated", 0, 800)
 large_structure("FreshLevels", 0, 800, fresh=True)
 large_structure("DistinctLevels", 0, 800, distinct=True)
+for fields in (5, 800):
+    large_structure(f"AliasMaximum{fields}", 0, fields, distinct=True, maximum=96)
 
 
 def duplicate(family, target, valid=True):
