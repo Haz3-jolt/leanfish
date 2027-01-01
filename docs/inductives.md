@@ -8,13 +8,11 @@ a separate semantic check for [field-bearing structures](structures.md),
 [indexed reflexivity families](indexed.md) or [direct recursion](recursive.md),
 followed by `CheckedGroup::publish`.
 
-- AC-1: Check nonempty, non-nested groups, including mutual groups, by canonical
-  name, not raw index. Test: `cargo test --locked --test cli inductives`
-- AC-2: Compare independent Lean examples and adversarial variants, including
-  negative recursion, with the boundary below. Test: `tests/cli/inductives.rs`
-- AC-3: No structural result authorizes a constant or counts as acceptance.
-  Compare real stdin decisions separately on the published draft.
-  Test: `cargo test --locked --test cli inductives::recursive_sprout_requires_semantic_validation -- --exact`
+For example, a mutual group can pass the name and arity checks, but
+[`check_semantics`](../src/export/structure.rs) requires a single type
+and a single recursor. It declines rather than making those names available
+to later proofs. See the [stdin regressions](../tests/cli/inductives.rs),
+especially `recursive_sprout_requires_semantic_validation`.
 
 ## What is checked
 
@@ -73,58 +71,16 @@ field from `Sprout α` to `Sprout α → Sprout α` preserves the outer binder
 count. Even lying about `isRec` cannot make this pass the checker. The
 structural pass alone does **not** detect the negative occurrence.
 
-## Frozen replay (LEAN-11, R-59)
+## Reading failures
 
-Local paired **unmodified** stdin runs: `a2d52e80` vs this worktree on that
-base (Rust 1.100.0, locked release, 10 s limit per file). This is not a
-measurement of the later universe or constants integration. Public `cb9adefe`
-archive SHA256 `724fa9f521ab5dfe29cae682312253dbb7eb2a58fb99bf2445771cd2145e5d6a`.
+Earlier structural experiments replaced levels and constants to reach a
+group before the decoder could handle those expressions. Such a transformed
+input can expose an arity error, but cannot establish a verdict for the
+original stream. Likewise, rejecting a placeholder recursor with inconsistent
+counts does not demonstrate a positivity check. Compare unmodified files
+using the [release replay](performance.md#local-arena-replay).
 
-| Public exports | Base | With structural checks |
-|---|---:|---:|
-| Valid accepted / declined | 0 / 258 | 0 / 258 |
-| Invalid rejected / declined | 5 / 230 | 7 / 228 |
-| Wrong answers / crashes / timeouts | 0 / 0 / 0 | 0 / 0 / 0 |
-
-Only `047_inductBadNonSort2` and `049_inductTooFewParams` changed, both
-from declaration decline to invalid telescope arity. The seven rejections
-are four invalid and three malformed. First declines: 420 universe level,
-57 expression, 6 declaration, 2 format, 1 product domain. No checked groups.
-
-For the targeted replay use the release binary from each checkout. The
-second invocation is a **test-only projection** to reach the group before
-levels and forward constants are supported. It keeps name and expression
-indices and Pi edges, not typing. Never count its results as Arena verdicts.
-
-```bash
-archive=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
-mkdir -p target/arena
-tar -xzf "$archive" -C target/arena
-bin="${CARGO_TARGET_DIR:-target}/release/leanfish"
-for file in target/arena/{good/tutorial/{036_empty,062_emptyRec},bad/tutorial/{048_inductLevelParam,049_inductTooFewParams,054_indNeg}}.ndjson; do
-  echo "$file"
-  "$bin" < "$file" || echo "raw: $?"
-  jq -c 'select(has("il")|not) | if has("sort") then .sort=0 elif has("const") then {ie,bvar:0} else . end' "$file" |
-    "$bin" || echo "projected: $?"
-done
-```
-
-On this base with the patch, raw `049` exits 1; the other four exit 2 on
-levels. Projected `036` and `062` reach the semantics decline; `048` and
-`049` fail level uniqueness and arity respectively. Projected `054` has a
-placeholder recursor with zero motives and minors: its rejection is **not**
-a positivity check. In a separate structural cross-check of all public good
-groups, retaining canonical names and Pi spines, 1,925 reached the semantics
-decline and 17 declined nested recursors. These are group occurrences, not
-completed files.
-
-**Independent draft measurements pending:** the public archive does not
-include full Mathlib or the nine large valid inputs. Request paired raw
-verdicts, first blockers and fully checked declaration counts from the
-operator on the published revision; no Mathlib gain is claimed here.
-`Empty` occurs at line 10 before its group at 18 and a later definition;
-the operator reports `Zero.{u}` at line 12 before line 81 in Mathlib.
-For additional fragments, the inductives owner must check scoped references, parameter
+To support another fragment, check scoped references, parameter
 and index typing, constructor results, universes, recursive occurrences and
 strict positivity, elimination restrictions, generated recursors and their
 computation rules together. Only then publish the entire group atomically.

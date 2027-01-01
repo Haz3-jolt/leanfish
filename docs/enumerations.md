@@ -1,23 +1,18 @@
 # Empty types and enumerations in 3.2.0
 
-After structural
-validation, `src/export/inductive/enumeration.rs` derives signatures from the
+After structural validation, [the enumeration checker](../src/export/inductive/enumeration.rs)
+derives signatures from the
 shared decoder and arena. Only a complete validation returns a `CheckedGroup`
 in family, constructor-tag, recursor order. Publication uses the same atomic
 preflight and declaration table as [structures](structures.md).
 
-- AC-1: Validate canonical empty and multi-constructor groups, recursor types
-  and each computation rule. Test: `cargo test --locked --lib enumeration`
-- AC-2: Check the implementation lemmas and compare positive and adversarial
-  cases with pinned Lean, keeping unsupported prerequisites explicit.
-  Test: `bash scripts/check-proof.sh && bash scripts/check-enumerations.sh`
-- AC-3: Require independent paired public and full Mathlib runs on the
-  integrated draft, no wrong or lost decisions or errors, CI and review.
-  Test: `python3 scripts/check-arena.py "$archive" "$base" "$head"` and the paired Mathlib check below
+An enumeration here has at least two constructors, none taking fields.
+The empty case has no constructors at all. A single nullary constructor
+has a [separate rule](singletons.md).
 
 ## Rule
 
-First run [LEAN-11 structural checks](inductives.md), including canonical
+First run [structural checks](inductives.md), including canonical
 identity, constructor ownership, tag positions, exact recursor name, arities,
 and rule membership. Require a single closed `T : Sort s` with zero or `n ≥ 2`
 nullary constructors. No term or universe parameters, indices, fields, mutual
@@ -31,11 +26,11 @@ fragment there is no recursive argument to justify by positivity.
 Use the normalized closed sort and constructor count to bound the permitted
 elimination. `hasLargeElim` can restrict that permission, never extend it:
 
-| Group | Motive | Recursor universe parameters | Rules |
-| --- | --- | --- | --- |
-| Large, empty (including an empty proposition) | `T → Sort u` | `u` | none |
-| Large, nonempty data outside `Prop` | `T → Sort u` | `u` | one per constructor |
-| Small, any supported group (mandatory for nonempty `Prop`) | `T → Prop` | none | none |
+- Large elimination uses `T → Sort u` with recursor parameter `u`. Empty
+  groups, including empty propositions, have no rules. Nonempty data
+  outside `Prop` needs one rule per constructor.
+- Small elimination uses `T → Prop` with no universe parameters and no
+  rules. It is mandatory for nonempty propositions in this fragment.
 
 Check `Π (M : T → Sort u) (b₀ : M c₀) … (bₙ₋₁ : M cₙ₋₁) (t : T), M t`
 with `Sort u` replaced by `Prop` for small elimination. At minor `i`, `M` is
@@ -109,13 +104,12 @@ type with that value and derive the minor count from the candidate telescope
 assign the `off` rule's RHS to the `on` rule, keeping the same motive and minors.
 Run the locked release on each resulting stream.
 
-| Source check | Expected Lean result | Required release result |
-| --- | --- | --- |
-| `EmptySignature`, `SwitchSignature`, generated groups and true selections | success | complete batch |
-| `MissingBranch` | `Switch.rec` type mismatch | inconsistent recursor parameters |
-| `SwappedTags`, `WrongMotive` | `Switch.rec` type mismatch | incorrect motive or minor |
-| `LargeChoice` | `ChoiceProof.rec` type mismatch | incorrect motive or minor |
-| `selectedOn` used to claim `off` | equation type mismatch | incorrect branch |
+Lean accepts `EmptySignature`, `SwitchSignature` and true selections;
+the release checker must accept the complete corresponding batches.
+`MissingBranch` fails at the recursor parameter count. `SwappedTags`,
+`WrongMotive` and `LargeChoice` fail at the motive or minor, and using
+`selectedOn` to claim `off` fails at the branch. On the Lean side these
+are type mismatches, not errors parsing the module.
 
 CI checks both `bash scripts/check-enumerations.sh --fixtures` and the
 required Lean 4.38.0-rc1 (`4b0b4e960f459d46bcc702df65fcda065cba602f`)
@@ -127,17 +121,6 @@ exercise a bare and a lambda-wrapped recursor. No Lean tools run in leanfish.
 
 ## Public replay
 
-The integrated release build was replayed against indexed revision
-`a30e594765e7` on the frozen `cb9adefe` cases. Nine large inputs are outside
-the downloadable suite. Mathlib stops at `HAdd` (record 190) in both builds.
-
-| Metric | Base | Integrated |
-| --- | ---: | ---: |
-| Accepted valid / 258 | 35 | 43 |
-| Rejected invalid / 235 | 45 | 55 |
-| Declined | 413 | 395 |
-| Wrong, lost or errored decisions | 0 | 0 |
-
 The combined checker reaches definitions using anonymous names. Rejecting
 the name alone would reject a valid definition. The decoder now resolves
 name zero through the checked signature table. A pinned Lean differential
@@ -145,18 +128,17 @@ tests an anonymous declaration and its use. Separate Rust tests cover
 missing, duplicate and self references. Both anonymous examples with
 unsupported types decline before computation.
 
-The tutorial results below compare the pinned reference with the enumeration path.
+On `eef75463ee4932f5950d07bb4b23786732f87c82` with the frozen `cb9adefe`
+archive and pinned Lean toolchain, both accept tutorials 036–038, 062 and
+063. Lean also accepts 064; the release checker declines at a constant in
+a scoped product, not at the earlier two-field structure. Both reject 073:
+Lean reports universe arity, Leanfish malformed recursor parameters.
 
-| Tutorial | Pinned `leanchecker-paranoid` | Integrated release |
-| --- | --- | --- |
-| 036, 037, 062, 063 | accept | accept |
-| 038, 064 | accept | decline at record 63: field-bearing structure, four signatures published |
-| 073 | reject at recursor universe arity | reject earlier: inconsistent recursor parameters |
+Set `ARCHIVE` to the [downloaded archive](performance.md#local-arena-replay).
 
 ```bash
-archive=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
 mkdir -p target/arena
-tar -xzf "$archive" -C target/arena
+tar -xzf "$ARCHIVE" -C target/arena
 cargo build --locked --release
 head="${CARGO_TARGET_DIR:-target}/release/leanfish"
 for file in target/arena/{good/tutorial/{03[678],06[234]},bad/tutorial/073}_*.ndjson; do
@@ -167,27 +149,6 @@ done
 find "$PWD/target/arena" -type f | sort | cargo test --release --locked --lib structures::frozen_progress -- --ignored --exact --nocapture
 ```
 
-## Integration gate
-
-After integration, have the independent runner set `base` and `head` to the paired locked binaries,
-`archive` as above and `mathlib` to the full valid export. Report the SHAs,
-verified declarations and first stops separately from stream verdicts. Retain
-CI and independent review even with unchanged decisions.
-
-```bash
-set -eu
-python3 scripts/check-arena.py "$archive" "$base" "$head"
-previous=2
-for binary in "$base" "$head"; do
-    status=0
-    timeout 1h "$binary" <"$mathlib" 2>target/mathlib-stderr || status=$?
-    echo "$binary: $status"
-    cat target/mathlib-stderr
-    case "$status" in
-        0) test ! -s target/mathlib-stderr ;;
-        2) test "$previous" = 2 && grep -q '^unsupported:' target/mathlib-stderr || exit 1 ;;
-        *) exit 1 ;;
-    esac
-    previous=$status
-done
-```
+These examples cover selected combinations of rules. For a broader
+comparison, [replay complete streams](performance.md#local-arena-replay)
+and measure [Mathlib separately](structures.md#independent-operator-replay).

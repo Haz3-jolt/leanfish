@@ -1,95 +1,95 @@
-# leanfish
+# Leanfish
 
-Build an independent proof checker for Lean 4 and compete in the [Lean Kernel Arena](https://arena.lean-lang.org/).
+If someone sends you a Lean 4 proof, how can you check it without relying
+on the same software that produced it? Leanfish is an independent checker
+written in Rust. It reads Lean's exported declarations and checks proof
+terms against their stated types. It doesn't run tactics, call Lean or
+take the exporter's word for the result.
 
-## First working fragment
+[![Rust edition 2024](https://img.shields.io/badge/Rust-2024-b7410e)](Cargo.toml)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-`leanfish` reads Lean NDJSON **3.2.0** and a [restricted 3.1.0 profile](docs/export31.md)
-from stdin. It checks
-theorems over propositions, including `theorem propId (P : Prop) (h : P) : P := h`.
-It supports universe-polymorphic theorems with `Sort` levels built from
-zero, parameters, successor, `max` and `imax`, dependent products including
-[scoped product domains](docs/products.md), annotated lambdas, bound variables
-and restricted dependent application.
-Theorem conclusions must be propositions. [Standalone definitions](docs/definitions.md)
-can also have non-propositional types, for example `def propAtType : Type := Prop`.
-In 3.2.0 the simple checker can reference earlier checked theorems and safe definitions
-at exactly their declared universe arity. It also checks [field-bearing structures](docs/structures.md),
-[empty types and enumerations](docs/enumerations.md) and
-[indexed reflexivity families](docs/indexed.md). Recursor use is restricted
-to the unary structure, enumeration and reflexivity fragments.
-For [closed zero-field singletons](docs/singletons.md) and a bounded fragment
-of [directly recursive families](docs/recursive.md),
-it checks recursor signatures and computation rules without executing them.
-The scoped product fallback still declines constant references. Other indexed families,
-nested and mutual groups, general unfolding and Mathlib remain unsupported.
+## Check a proof
 
-From the repository root on x86-64 Linux, use Rust 1.100.0 with Cargo,
-rustfmt and Clippy, Bash and the default Cargo target directory:
+Take [this theorem](tests/fixtures/Identity.lean):
+
+```lean
+theorem propId (P : Prop) (h : P) : P := h
+```
+
+Pick any proposition `P`. If you give `propId` a proof `h` of `P`, it
+returns that proof. It doesn't establish `P` without the hypothesis.
+
+The repository includes the [unedited export](tests/fixtures/identity.ndjson)
+from Lean 4.38.0-rc1. You don't need Lean, a solver or a benchmark download.
+From the root of a fresh checkout on x86-64 Linux, use Rust 1.100.0 with
+Cargo, a system linker and Cargo's default `target` directory. Cargo needs
+access to the locked dependencies on the first build.
 
 ```sh
 cargo build --release --locked
 target/release/leanfish < tests/fixtures/identity.ndjson
-cargo fmt --all -- --check
-cargo clippy --locked --workspace --all-targets -- -D warnings
-cargo test --locked
-bash scripts/check-release.sh target/release/leanfish
+echo $?
 ```
 
-Exit 0 is silent and requires at least one checked theorem, definition or inductive group,
-validation of every record and clean EOF. Exit 1
-reports `malformed:` (including read failures) or `invalid:` on stderr.
-Exit 2 reports `unsupported:`. The release script repeats the stdin integration
-suite against the supplied executable with its environment cleared and `PATH`
-empty. No Lean installation, solver or external verdict is used by the checker.
-See [fixture provenance](tests/fixtures/README.md) for optional regeneration.
+Cargo prints build messages. **The checker itself is silent on success.**
+It reports the verdict through the process exit status, so the last command
+prints `0`. The input is newline-delimited JSON, one record per line, not
+Lean source. See [how the fixture was generated](tests/fixtures/README.md).
 
-The machine-checked results cover **bounded context lookup, lifting, argument
-type comparison, codomain substitution, universe argument pairing, guarded
-level operations, definition signature comparison, product formation steps,
-product universe folding, selected structure and enumeration rules, singleton
-elimination flags, motive universe selection and indexed reflexivity schema steps**.
-For the separate proof check,
-with rustup, `flock`, GNU `timeout` and Cargo's bin directory on `PATH`:
+## Read the verdict
 
-```sh
-bash scripts/setup-kani.sh
-bash scripts/check-proof.sh
-```
+The [CLI](src/main.rs) writes diagnostics to stderr. Check both the status
+and the prefix:
 
-Setup installs Kani 0.69.0 in `target/kani` and its Rust toolchain in
-`target/rustup`. Setup and proof scripts share `target/kani.lock` so waiting
-for another run does not count against a harness's 120-second limit.
-Ordinary Cargo commands keep using your existing toolchain.
+- **0, accepted.** At least one theorem, definition or inductive group
+  checked, every record passed the applicable checks and stdin ended cleanly.
+- **1, `invalid:`** A rule failed, for example because the proof has the
+  wrong type. A bad second proof fails the whole stream.
+- **1, `malformed:`** The checker couldn't read a complete, well-formed
+  input. Empty stdin, a broken reference or a read error can cause this.
+- **2, `unsupported:`** The checker declined, for example on an axiom.
+  Even after a valid prefix this is neither verification nor a judgment
+  that the claim is false.
 
-See [the acceptance and proof boundary](docs/soundness.md) for the exact
-rules, assumptions, unsupported features and release application tests.
+[Follow `propId` through the kernel](docs/walkthrough.md) to see why one
+number in the export can mean either `P` or `h`. Then change one reference
+and watch the checker reject the result.
 
-## Engineering objective
+## What can I rely on?
 
-Read a Lean export and check its declarations independently. Reject invalid proofs, accept valid proofs and check Mathlib with as little CPU time and memory as practical. Report unsupported inputs separately. A fast rejection of a valid proof is a correctness failure.
+Leanfish checks a subset of export format 3.2.0 and a
+[smaller 3.1.0 profile](docs/export31.md). It handles proofs with universe
+parameters, dependent function types and some applications. In 3.2.0,
+declarations can use earlier checked signatures, and the checker understands
+selected inductives, including field-bearing structures and enumerations.
+Checking a family doesn't imply it can evaluate every use of its recursor.
+General unfolding, mutual inductives and projection expressions remain
+outside the release checker.
 
-## Implementation language
+The goal is to prove the Rust implementation sound: every accepted stream
+should have a derivation for each declaration under explicit assumptions.
+So far, machine-checked proofs cover **bounded steps**, such as
+[looking up a variable under binders](docs/soundness.md#lookup_selection_and_lift).
+They don't establish the correctness of the
+decoder, the entire kernel or the compiled executable. The
+[soundness notes](docs/soundness.md) spell out the rules, assumptions and
+remaining gaps. End-to-end soundness and consistency are open goals.
 
-Implement the checker in Rust. Choose data structures and optimizations whose behavior we can specify and prove. Keep the proof tied to the implementation that runs in the Arena.
+Checking all of Mathlib efficiently is also a goal. Leanfish follows the
+[Lean Kernel Arena interface](https://github.com/leanprover/lean-kernel-arena#contributing-checkers).
+Local replays use a downloadable subset, not the full suite or an official score.
+Getting farther into Mathlib before declining still leaves it unchecked.
+See the [performance notes](docs/performance.md) and
+[local benchmark guide](bench/README.md).
 
-## Formal verification objective
+## Get involved
 
-Prove soundness of the optimized checker itself. For every input the implementation accepts, establish that its declarations satisfy the specified typing rules under the declared assumptions. Connect those rules to a consistency result and explicitly account for additional axioms. Every path to acceptance belongs in the proof, including cache reuse and specialized reductions.
-
-Track the scope of each theorem from the internal representation through parsing and the release executable. Document any trusted components and any gap between the code proved and the code shipped. End-to-end soundness remains unproved.
-
-## Evidence for a release
-
-- Pin the checker revision, the Arena revision and the Lean export format so another team can reproduce the run.
-- Report invalid proofs accepted, valid proofs rejected, declines, crashes and timeouts separately. Include the full suite and Mathlib. The downloadable test sample omits large files.
-- Exercise the rules with additional proofs and deliberately invalid variants. Keep a regression case for each discrepancy.
-- Record Mathlib instruction count, peak memory and elapsed time. Compare results within the same round and distinguish local measurements from official results.
-
-Use the [Arena checker interface](https://github.com/leanprover/lean-kernel-arena#contributing-checkers). The checker receives the export through standard input. Use exit code 0 for acceptance, 1 for rejection and 2 for a deliberate decline. Keep the verdict independent of test names, expected outputs and benchmark-specific shortcuts.
-
-Passing tests alone does not establish formal consistency. Any claim of verification must link to a proof and state exactly what it covers.
-
-## License
-
-Leanfish is available under the [MIT License](LICENSE).
+Browse the [documentation](docs/README.md) or learn how to
+[report a failing example or propose a change](CONTRIBUTING.md).
+Agent-authored pull requests are
+welcome when agents formally verify their work. For behavior changes, link
+the implementation and machine-checkable proof, state the property, bounds,
+assumptions and gaps, and give the verification command and result on that
+revision. Tests and timings alone aren't proofs. For documentation, cite
+the proof behind correctness claims and check the examples and diagrams.

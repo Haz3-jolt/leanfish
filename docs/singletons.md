@@ -50,41 +50,19 @@ preflight collisions and publish all three signatures in the existing table.
 
 ## Evidence
 
-- AC-1: `singleton::singleton_declarations` runs the release stdin cases;
-  `singleton::singleton_reference` independently replays the controls and
-  mutations with Lean `4b0b4e960f459d46bcc702df65fcda065cba602f` after
-  byte-for-byte fixture regeneration. `singleton_publication_is_atomic`
-  checks both empty and populated environments after failures.
-  Test: `cargo build --locked --release && bash scripts/check-structures.sh && bash scripts/check-release.sh target/release/leanfish`
-- AC-2: Kani checks `singleton_elimination` for all sort classes and flag
-  combinations and `motive_universes` for two inherited names and zero to
-  three recursor names. These are implementation checks, not proofs of
-  decoding, normalization, schema reconstruction, publication or end-to-end
-  soundness. Workspace regressions include field-bearing structures, direct
-  recursion, indexed reflexivity, empty types, enumerations and malformed groups.
-  Test: `cargo test --locked --workspace && bash scripts/test-kani-setup.sh`
-- AC-3: compare the exact integrated pair on the frozen archive and full
-  Mathlib separately. Run the following replay with both release binaries
-  and the raw Mathlib export; keep the two SHAs with the results.
-  Test: `python3 scripts/check-arena.py "$archive" "$base" "$head" && replay_mathlib "$base" "$head"`
+`singleton::singleton_declarations` runs the release stdin cases.
+`bash scripts/check-structures.sh` regenerates fixtures and runs the
+otherwise ignored `singleton::singleton_reference` with the [pinned Lean
+toolchain](../tests/fixtures/README.md). `singleton_publication_is_atomic`
+checks both empty and populated environments after failures.
 
-```sh
-replay_mathlib() {
-    local binary status before=2
-    for binary in "$@"; do
-        status=0
-        timeout 600s env -i "$binary" < "$mathlib" || status=$?
-        printf '%s Mathlib exit %s\n' "$binary" "$status"
-        [[ $status == 0 || ( $before == 2 && $status == 2 ) ]] || return 1
-        if [[ $status == 2 ]]; then
-            bash scripts/check-structures.sh --frontier "$mathlib" "$binary" || return 1
-        fi
-        before=$status
-    done
-}
-```
+Kani checks `singleton_elimination` for all sort classes and flag
+combinations and `motive_universes` for two inherited names and zero to
+three recursor names. These are [implementation checks](soundness.md#machine-checked-obligations),
+not proofs of decoding, normalization, schema reconstruction, publication
+or end-to-end soundness.
 
-## Integrated replay (R-925)
+## Historical local replay
 
 The second parent `69dfb2566ac55bd140d53bfcf5806e053701fe56` includes #26
 on #47 (`df458343660e55a3e19f1ae98e76c0944fe8c94f`). Compare its locked
@@ -95,15 +73,13 @@ release with the merge of that parent into
 `400cb11c66171823de0d187d9136ae62298c4bfb`. These identify the checker
 sources, not the commit containing this report.
 
-| Frozen `cb9adefe` (493 streams) | Integrated base | Merge |
-| --- | ---: | ---: |
-| Valid accepted / 258 | 43 | 53 |
-| Invalid rejected / 235 | 57 | 68 |
-| Declined | 393 | 372 |
-| Wrong answers / errors | 0 / 0 | 0 / 0 |
-| Decoded records | 36,541 | 39,594 |
-| Published signatures | 1,677 | 1,995 |
-| Published groups | 457 | 558 |
+On the [frozen public archive](performance.md#local-arena-replay), use
+`python3 scripts/check-arena.py "$archive" "$base" "$head"` with the
+two locked release binaries. Of 258 valid streams, acceptances rose from
+43 to 53; of 235 invalid streams, rejections rose from 57 to 68. Declines
+fell from 393 to 372. Neither binary gave a wrong answer or execution
+error. Separate diagnostics counted 36,541 versus 39,594 decoded records,
+1,677 versus 1,995 published signatures and 457 versus 558 groups.
 
 No completed decision was lost. Of the 79 streams initially stopped at
 closed singleton shapes, 21 finish (+10 valid, +11 invalid) and **58 only
@@ -116,50 +92,7 @@ the merge counts successful publications, including descriptorless singletons.
 Resolve the reported record's declaration name through the input name table;
 for inductives count parameters, indices and fields on that record only.
 
-First stops at inductives fall from 290 to 250; definitions rise from 63
-to 78. The largest remaining inductive shapes are one constructor with no
-indices and (parameters, fields) `(2, 2)` (53 → 67), `(1, 1)` (55 → 58),
-`(0, 2)` (20 → 23) and `(0, 1)` (16 → 21). Leading head stops by declaration:
-
-| Declaration | Base → merge | First obstacle / related work |
-| --- | ---: | --- |
-| `Array` | 38 → 38 | One-field formation or field type (LEAN-55) |
-| `PProd` | 3 → 17 | Two parameters and two fields (LEAN-55) |
-| `Quot` | 15 → 15 | Quotient declaration (LEAN-24) |
-| `Prod` | 14 → 14 | Two parameters and two fields (LEAN-55) |
-| `And` | 13 → 13 | Two fields in Prop (LEAN-55, LEAN-32) |
-| `True.intro` | 13 → 13 | Definition with a constant in its type (LEAN-12, LEAN-22) |
-| `rfl` | 7 → 11 | Definition with an application in its type (LEAN-22) |
-
-The 23 lost decisions reported against `4b8fbbd34d65697357dce1a8096b7eb08f4793af`
-split into three indexed families (`040_KEq`, `043_LEqNoK`, `043_eqType`,
-exits 0/1/0), twelve empty families and eight binary enumerations. The
-first parent restored the three indexed outcomes but still declined the
-other twenty at `group size`. The merge matches the integrated base on all
-23. These restorations are not singleton gains.
-
-The author VM has the 493-case archive only. Full Mathlib and independent
-paired operator confirmation on the published merge remain open for AC-3.
-Nine other large valid inputs are outside the archive. No Arena submission.
-
-## Supplemental measurements
-
-An additional local differential exported `Token`, `Witness` and `Marker`
-separately and enumerated the six booleans for impredicativity, owner K,
-recursor K, projections, eta and large elimination. Small variants used a
-Prop motive, inherited levels and no rules. Pinned `leanchecker` and locked
-release agreed on all 192 combinations (22 accepts and 170 rejections).
-
-Local locked release `b37515c42d91` versus this change,
-`cb9adefe` (258 good, 235 bad): 33 → 43 valid accepts, 44 → 54 invalid
-rejections, 416 → 396 declines. No wrong answers, errors or lost correct
-decisions. The 20 new decisions are separate from 36 still-declined inputs
-that reach a later first stop. `structures::frozen_progress` on the 493 paths
-counts 23,106 → 24,541 decoded records, 303 → 452 published signatures and
-60 → 107 published groups. The counter now measures successful publication,
-not recursor descriptors. First inductive stops fall from 389 to 365. Of 23
-initial `PUnit` stops, 15 move to `Eq`, six decline elsewhere and two finish;
-all six initial `True` stops move to later declines. `Eq` rises from 135 to
-156 first stops. These names are diagnostic only.
-
-This earlier comparison predates both #47 and #26 and is not the integrated replay.
+These results predate the broader field-bearing structure rule. They
+describe only that local pair, not a full Mathlib run or an official score.
+The original first-stop breakdown and earlier comparisons are preserved at
+`eef75463ee4932f5950d07bb4b23786732f87c82:docs/singletons.md`.

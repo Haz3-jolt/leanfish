@@ -1,4 +1,4 @@
-# Scoped product domains (LEAN-22)
+# Scoped product domains
 
 When the [format profile](export31.md) permits it, `check_declaration` restarts
 both walks on `product::DOMAIN` or a later `Unsupported` after a product binder.
@@ -45,7 +45,7 @@ even a valid reference then declines because `Node` cannot represent it.
   or an error.
 * `formation`: arbitrary domain and body types must both be sorts; using a
   numeric `imax` callback yields zero exactly for a zero body. The shared
-  LEAN-14 `level::product_universes` checks the fold up to four domains over
+  `level::product_universes` checks the fold up to four domains over
   three numeric levels. Actual sort IDs are **not** numbers to maximize:
   production uses the guarded level join, not the proof callback.
 * `application`: arbitrary inputs select the codomain and substitution of
@@ -60,31 +60,24 @@ They assume correct subjudgments, interning, scoped sort IDs, callback
 implementations and context construction. They do not verify the whole
 normalizer, recursion, parser, dispatch, final comparison or executable.
 
-## Verification and integration
+## Verification
 
-AC-1: Accept nested and dependent products; reject escaped variables,
-non-sort components, wrong arguments, wrong universes and forward references.
-Test: `cargo test --locked --test cli products::`
+Run `cargo test --locked --test cli products::` for nested and dependent
+products, escaped variables, non-sort components, wrong arguments,
+universe errors and forward references. With the [pinned Lean distribution](../tests/fixtures/README.md)
+on `PATH`, run `bash scripts/check-products.sh` after the release build.
+It compares independent theorems, the definition `keepPredicate` and
+malformed and ill-typed mutations via `leanchecker --from-export` and
+release stdin. `proofConversion` is a valid Lean input deliberately
+declined, not a checked result. The external tools are test-only.
 
-AC-2: With Lean v4.38.0-rc1 (`lean`, `leanexport`, `leanchecker`) on `PATH`,
-compare independent theorems, the definition `keepPredicate` and malformed
-and ill-typed mutations via
-`leanchecker --from-export` and release stdin. `proofConversion` is a valid
-Lean input deliberately declined, not a checked result. The external tools
-are test-only. Test: `cargo build --locked --release && bash scripts/check-products.sh && bash scripts/check-proof.sh`
-
-`safe_product_definition` exercises the LEAN-14 dispatch boundary: the identity
+`safe_product_definition` exercises the definition boundary: the identity
 on `Prop → Prop` checks as a definition, not as a theorem. Changing its result
 to `Prop` is invalid; a forward value reference is malformed and partial
 definitions still decline. Both walks share `Scope::product_sort`.
 
-Local locked release replay against `f12a9b2ba103` on the 493 public cases:
-`029_defEqLambda` now checks and `bad/bugs/open-term-cache-context` is
-rejected, both matching Lean. No wrong or lost decisions or errors occurred.
-Four other changes are **only** later declines: `106_proofIrrelevanceUnderBinder`
-requires conversion and `030`–`032` reach unsupported expressions.
-
-AC-3: Require independent
-paired cb9adefe and full Mathlib replay on the integrated revision, no wrong
-or lost decisions or errors, CI and review before claiming gains. The local
-493-case script does not include Mathlib. Test: `python3 scripts/check-arena.py "$archive" "$base" "$head"` and Factory paired Mathlib replay
+To see the boundary in the [public archive](performance.md#local-arena-replay),
+feed the original files to the locked release at `eef75463ee4932f5950d07bb4b23786732f87c82`.
+Tutorial `029_defEqLambda` checks and `bad/bugs/open-term-cache-context`
+is rejected. Tutorial 106 requires conversion and 030–032 stop at a constant
+in a type. Those declines are not completed checks.

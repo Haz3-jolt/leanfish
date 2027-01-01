@@ -1,8 +1,9 @@
 # Indexed reflexivity in the release checker
 
-- AC-1: Validate a renamed family, constructor, recursor and computation before use in the 3.2.0 stream. Test: `bash scripts/check-release.sh target/release/leanfish`
-- AC-2: Compare positive and forged inputs with pinned Lean, exercise atomic registration and check the bounded implementation lemmas. Test: `bash scripts/check-indexed.sh && cargo test --locked --lib indexed_registration_is_atomic && bash scripts/test-kani-setup.sh`
-- AC-3: Replay a fresh minimal export and compare both locked binaries on all 493 frozen inputs, failing on wrong verdicts or lost decisions. Test: `bash scripts/check-indexed.sh && python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD"`
+Leanfish checks a specific pattern: an equality-like family whose only
+constructor relates a point to itself. This includes the generated recursor
+and a restricted computation, not general indexed induction. The family
+need not be named `Eq`.
 
 ## Judgment
 
@@ -106,28 +107,8 @@ beta-equivalent point `(fun x => x) a`; leanfish declines all three.
 `BadIndexed.lean` also exercises Lean kernel declarations and term diagnostics.
 Only tests invoke Lean.
 
-Local `cb9adefe` replay with `ARCHIVE` set to the frozen
-`lean-arena-tests.tar.gz`, `BASE` the locked release executable at
-`b37515c42d91e0429aa40bd0c4c8094259c0a54d` and `HEAD` the R-858 generated
-universe fix on `a30e594765e709ec30c78e7e2207a408809dc5fd`:
-
-| Binary | Valid accepted / 258 | Invalid rejected / 235 | Declined | Wrong | Errors |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Base | 33 | 44 | 416 | 0 | 0 |
-| Head | 35 | 45 | 413 | 0 | 0 |
-
-Two valid accepts and one invalid rejection gained, none lost.
-The mixed Zero/Add/Eq fixture now checks all
-nine signatures through record 122. Both minimal 60-record exports changed
-from `unsupported: structure shape`
-(exit 2) to silent exit 0 on the same binaries with cleared environments.
-
-Separately, the earlier [diagnostic replay](structures.md#independent-operator-replay)
-counts 372 first stops at `inductive`, 18 `def`, 14 `quot`, 3 `letE`,
-2 each `axiom`, `const`, `proj` and `thm`, and 1 `natVal`. Of the inductive
-stops, 240 decline group size, including many two-constructor recursive
-families. These counts are not release verdicts or a Mathlib measurement.
-Operator replay P-5249 on `a30e5947` passed Eq and stopped at HAdd (record 190).
-That result predates this fix. Independent paired replay and full Mathlib are
-still required on publication. Nine other large valid inputs remain unverified.
-Hosted CI, review, integration and release gates remain open.
+For a mixed example, `bash scripts/check-structures.sh --fixtures` checks
+the Zero/Add/Eq prefixes and the complete fixture. `cargo test --locked
+--lib indexed_registration_is_atomic` exercises failure without publication.
+Passing the Eq group doesn't say how the next declaration will fare. See
+[how to separate prefix diagnostics from file verdicts](structures.md#independent-operator-replay).

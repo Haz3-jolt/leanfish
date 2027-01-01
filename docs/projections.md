@@ -1,4 +1,4 @@
-# Projection boundary (LEAN-19)
+# Projection boundary
 
 **Prerequisite only.** Release builds decode exactly `typeName`, `idx` and
 `struct` as unsigned 32-bit indices, resolving the name and the earlier
@@ -7,17 +7,16 @@ a valid theorem still returns `Unsupported`. The semantic module is compiled
 only for tests and Kani. There is no projection registration or second
 declaration environment.
 
-**AC-1.** Check the instantiated receiver, select an existing field, substitute
-the receiver's parameters, and reduce only on a matching, fully applied and
-type-checked constructor. Decline unsupported dependencies and opaque types.
-Test: `cargo test --locked projection`
+`cargo test --locked projection` exercises the isolated rule and the CLI
+boundary. In particular, `checked_structure_does_not_enable_projections`
+guards against mistaking a checked declaration for a projection rule.
 
 ## Conditional rule
 
 `DataStructure` is a private borrowed view constructed **only by the fixtures
-and proof**, not a verifier for declarations. Activation requires LEAN-15's
-verified nonrecursive, unindexed, single-constructor **data** group in LEAN-12's
-shared environment. Exclude `Prop` and possibly-`Prop` structures. Derive the
+and proof**, not a verifier for declarations. Activation requires connecting
+it to a verified nonrecursive, unindexed, single-constructor **data** group
+in the shared environment. Exclude `Prop` and possibly-`Prop` structures. Derive the
 canonical heads, instantiated parameter sorts and ordered field domains from
 the checked type and constructor signatures, in the caller's universe scope.
 Never derive permission from `hasProjections`, counts or the exporter's flags.
@@ -81,31 +80,29 @@ three separate mutations of `reduceRight`: field 2, a `CargoPair` receiver,
 and a forged `CargoPair` owner on a `RenamedPair`. The script also checks the
 three kernel errors in `BadProjections.lean` (including a `Nat` receiver).
 `Packed.value` is valid in Lean but its earlier-field dependency remains outside
-the fragment. No Lean result is used for authorization. With LEAN-55 the
+the fragment. No Lean result is used for authorization. The
 locked release accepts the two-field structure prefix and stops at the first
 `proj` with `unsupported: expression` (exit 2). The differential probes the
 regenerated export; the CLI regression checks the frozen `Prod` export.
 
 ## Paired replay
 
-Provider replay P-632 compared `f12a9b2ba103` with `7b8261fb37b3` on frozen
-`cb9adefe`. P-758 repeated the comparison against `e795b0b76a86` with the
-same results. To repeat the downloadable subset with locked releases via stdin:
+An earlier replay compared `f12a9b2ba103` with `7b8261fb37b3` on frozen
+`cb9adefe`. To repeat the downloadable subset, set `ARCHIVE` to the
+[public tarball](performance.md#local-arena-replay) and `BASE_BINARY` and
+`HEAD_BINARY` to the respective locked release binaries:
 
 ```bash
-python3 scripts/check-arena.py /opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz \
-  "$BASE_BINARY" "${CARGO_TARGET_DIR:-target}/release/leanfish"
+python3 scripts/check-arena.py "$ARCHIVE" "$BASE_BINARY" "$HEAD_BINARY"
 ```
 
-In those runs all 493 outcomes were unchanged: 28/258 valid accepted, 19/235 invalid
+In that comparison all 493 outcomes were unchanged: 28/258 valid accepted, 19/235 invalid
 rejected (47 correct decisions), 446 declines, no wrong answers, lost
-decisions or errors. Both full Mathlib runs declined on expressions. Nine
-omitted large valid cases remain unassessed. Projections added zero verified
-declarations and zero decisions.
+decisions or errors. The separate Mathlib comparison also ended in declines.
+The downloadable subset alone cannot reproduce that comparison.
 
-With LEAN-15 (`f95da56cb891`), both `084` and the regenerated pair export
-decline at `structure shape` on line 64, before the first projection on
-line 70. Both have two parameters and two fields; the checked fragment
-requires one of each. The CLI accepts the `NBox` group but declines a
-subsequent `proj` as `unsupported: expression`. Mathlib record 197 is still
-a target, not measured progress.
+The older one-field validator at `f95da56cb891` declined the two-field
+group in tutorial 084 before reaching a projection. At
+`eef75463ee4932f5950d07bb4b23786732f87c82`, running the release binary on
+`tests/fixtures/prod-snd.ndjson` reaches `unsupported: expression` instead.
+Both statuses are 2. Neither run verified the projection.
