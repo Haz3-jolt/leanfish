@@ -1,23 +1,25 @@
-# One-field structures in 3.2.0
+# Field-bearing structures in 3.2.0
 
 **Release authorization remains disabled pending independent verification.**
 The integrated draft uses LEAN-12's production constant decoder and scoped
 substitution. The CLI and tests run the same group checks and publication
 path. No flag, input metadata or environment setting selects the rule.
 
-- AC-1: `cargo test --locked --lib structures::` exercises the typed decoder,
-  semantic checks, shared declaration table, rollback and clean EOF.
-- AC-2: `bash scripts/check-structures.sh` regenerates the Lean differentials.
-  `bash scripts/check-proof.sh` runs all implementation harnesses.
-- AC-3: `cargo test --locked --test structures` checks the release boundary.
-  The paired executable replay and prefix counters below measure coverage.
+- AC-1: Accept renamed multi-universe, multi-field and checked-application
+  structures, reject forged results, signatures and rules, decline unresolved
+  conversion. Test: `bash scripts/check-structures.sh`
+- AC-2: Check production formation, universes, annotations and argument order, retain all proof
+  gates and verify rollback against the entire prior map. Test: `bash scripts/test-kani-setup.sh` and `structures::general_groups` in `bash scripts/check-structures.sh`
+- AC-3: Compare all frozen decisions and the separate Mathlib first stop on
+  both locked releases, with diagnostic counts as described under independent
+  operator replay. Test: `python3 scripts/check-arena.py "$archive" "$base" "$head"` and `bash scripts/check-structures.sh --frontier "$mathlib" "$binary"` for each binary
 
 ## Rule
 
 The 3.2 decoder requires the complete group, type, constructor, recursor and
 rule objects. Missing, null, duplicate, unknown or mistyped fields are malformed.
-`hasEta` and `hasProjections` are required booleans, not evidence of formation
-or elimination. The rollback test mutates each object of the second group and
+`hasEta` requires `hasProjections`; neither flag authorizes computation.
+The rollback test mutates each object of the second group and
 compares the entire declaration table with the first group's checked prefix.
 The CLI tests exercise both unmodified exports and malformed variants.
 
@@ -26,29 +28,51 @@ nonanonymous canonical names, telescope lengths, level lists, rule count and
 references. Require one type, one constructor, one recursor and one rule.
 Reject unsafe modes, recursion, indices, nesting, Prop and K elimination from
 this fragment. No use of eta, projection metadata, or recursor code as evidence.
-The projection to `Node` distinguishes `Type 0` (no level argument) from
-`Type u` (exactly one declared level parameter); `Sort v` uses the fresh
-leading recursor level. Other levels or terms have no matching view.
-
-For a parameter `A : Type u`, define `F₀(A) = A` and
-`Fₙ₊₁(A) = A → Fₙ(A)`. The constructor determines `n`. Require exactly:
+Require at least one field. Write `P` for the ordered type parameters and
+`X` for the ordered constructor fields. The family fixes the parameter
+domains and final sort; its constructor repeats these parameters. The
+constructor fixes the field types. In the following schema, each use of
+`P` or `X` denotes the entire telescope or its variables, in order:
 
 ```text
-T    : (A : Type u) → Type u
-make : (A : Type u) → Fₙ(A) → T A
-M    := (t : T A) → Sort v
-B    := (x : Fₙ(A)) → motive (make A x)
-rec  : (A : Type u) → (motive : M) → B → (t : T A) → motive t
-rhs  := fun (A : Type u) (motive : M) (minor : B) (x : Fₙ(A)) => minor x
+T    : P → Sort r
+make : P → X → T P
+M    := (t : T P) → Sort v
+B    := X → motive (make P X)
+rec  : P → (motive : M) → B → (t : T P) → motive t
+rhs  := fun P (motive : M) (minor : B) X => minor X
 ```
 
-`Fₙ` stays in `Type u` by product formation. Each arrow raises the required
-de Bruijn index of `A` by one. The three starting offsets are 0 (constructor),
-1 (minor) and 2 (rule). No constant is permitted anywhere in the field,
-including negative positions. The two group-local references are matched by
-name, level and argument in their exact positions. No general forward lookup
-is needed. The RHS is checked down to its annotations and final application,
-then discarded. It cannot install arbitrary reduction code.
+`formation.rs` normalizes levels in the declared scope. A parameter domain
+must be a sort, or a sort passed to a previously checked safe definition
+whose body is exactly `fun (x : Sort u) => x`. Instantiate `u` in the
+caller's scope and require that the argument's type has that level. Only
+then may the recursor repeat the wrapped annotation or use its argument.
+A matching name or signature alone cannot justify this conversion.
+
+Field types may be parameters, sorts, nondependent products or previously
+checked constants applied to type arguments. Instantiate the earlier
+signature at exactly its declared universe arity, checking each argument's
+inferred sort against a literal sort domain, and require a final sort.
+No current member is provisionally available. Variable lookup skips earlier
+fields and intervening products, so it cannot depend on their values.
+The field traversal declines beyond depth 64 or 4,096 inference visits
+per group. Product formation uses `imax`; require `imax r 1 = r` (hence
+`r ≥ 1`) and `imax fieldSort r = r` for every field. Inconclusive level
+comparisons decline. This excludes potentially propositional families.
+
+For large elimination, `Decoder::recursor_target` derives `v` from the
+family's universe parameters: take the first unused root string name in
+`u`, `u_1`, `u_2`, … and require the recursor list to be exactly `v`
+followed by the family list. An absent canonical name is not permission to
+skip to a later suffix. A fresh but different target is invalid even if
+both motives use it consistently. `schema.rs` checks each family and
+constructor occurrence at the exact ordered formal universes. It checks
+both copies of the motive and minor, the major and result, and the rule down
+to its final application. The constructor's field annotations must reappear
+with every parameter occurrence shifted by one under the motive and two
+under the motive and minor. This uniform shift is valid because formation
+excludes field-local dependencies. The rule is discarded after validation.
 
 ## Publication and downstream use
 
@@ -69,9 +93,10 @@ descriptor before taking arguments. An enumeration descriptor stores its
 constructors in tag order, including an empty sequence for an empty family.
 The [enumeration path](enumerations.md) takes a motive, one minor per
 constructor and a major. [Indexed computation](indexed.md) runs before
-ordinary definition inference. Ordinary inference declines indexed and
+ordinary definition inference. Ordinary inference declines indexed, general structure and
 [direct recursive elimination](recursive.md) without consuming frames.
-The structure path, with one constructor and a checked field arity, consumes exactly four
+Only the original single parameter, single field fragment, with a checked
+field arity for `A → … → A`, consumes exactly four
 arguments for the following restricted application, with `A` and `B` local
 type variables, `A : Type u`, `B : Sort v`, and a **direct** field (`n = 0`):
 
@@ -120,15 +145,146 @@ differential.
 signatures. The Magma prefix stops on `Exists` at 54; a separate synthetic
 test removes that record to mutate the binary field. The checker never skips it.
 
-Kani checks `lifted_field` (0–4 arrows at offsets 0–2), `structure_rule`
-(fixed shared direct-field graph, six name/level and twelve variable slots,
-optionally swapped computation) and `kernel::structure::structure_application`
+R-873 ran the pinned differential and locked release on NBox (`u`), Parcel,
+Mixer and Couplet (`u_1`), and Collision (`u_2`, since the family binds both
+`u` and `u_1`). Both accepted every control and rejected all five changes of
+the root target name to `freshTarget`, leaving all references consistent.
+`generated_structure_targets` checks no publication on the first group;
+`general_groups` checks that the Mixer mutation preserves the prior definition.
+
+Kani checks `motive_universes` (two family levels, zero to three supplied
+levels, arbitrary name IDs and presence of each candidate),
+`field_parameters` (0–4 parameters, 0–6 intervening binders,
+arbitrary indices) and `telescope_arguments` (0–4 arguments at offsets 0–5),
+`lifted_field` (0–4 arrows at offsets 0–2), `structure_formation` (production
+telescope and sort checks for two direct fields, using ranks 0–2 and numeric
+`imax` rather than testing normalization), `structure_rule` (two fields,
+five name/level slots, sixteen variable slots, parameter mismatch and swapped
+computation) and `kernel::structure::structure_application`
 (arbitrary indices, minor signatures up to length three and payload signatures
-up to length two, exact comparison and result lowering). These are bounded
+up to length two, exact comparison and result lowering). `structure_rule`
+uses the production constant universe comparison and annotation traversal;
+its covers include isolated bad lifts on the second minor and rule binders.
+The graph supplies already resolved names and shares the motive and minor.
+These are bounded
 implementation checks, not proofs of decoding, map publication, full inference,
 arbitrary graph shapes or consistency. All earlier proof gates remain required.
 
-## Frozen comparison and hold
+## LEAN-55 enumeration refresh
+
+R-915 compared locked release builds of `69dfb2566ac55bd140d53bfcf5806e053701fe56`
+and its scratch merge into `2449d6a7e6ceeaece850224ec2636e62d9e661e2`.
+Empty types and enumerations, indexed reflexivity and field-bearing structures
+share the generated motive universe check. The pinned Lean differentials
+retain the consistent target rename rejections for all three paths.
+
+| cb9adefe | Valid accepted / 258 | Invalid rejected / 235 | Declines | Parsed | Verified declarations | Groups |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Enumeration base | 43 | 57 | 393 | 36,541 | 1,677 | 457 |
+| Scratch merge | 52 | 58 | 383 | 40,059 | 2,205 | 620 |
+
+**Complete decisions:** 100 → 110 across 493 pairs, no losses, wrong decisions
+or errors. New accepts: renovation 055, 057, 072, 116 and 125; tutorial 038,
+040, 059 and 060. New rejection: renovation 074. Both builds accept KEq and
+eqType and reject LEqNoK.
+
+**Prefix only:** `frozen_progress` reports 76 continuing declines advanced
+in parsed records, verified declarations and first stop position. The other
+307 were unchanged on those measures. First stops at `inductive` fell from
+290 to 207; `proj` rose from 3 to 61, `def` from 63 to 74 and `thm` from 6
+to 10. The private Mathlib input was not mounted. AC-3 remains on hold for
+independent replay of both locked revisions, including real Mathlib first
+blockers and parsed and verified counts.
+
+## LEAN-55 indexed refresh
+
+R-896 compared locked release builds of `df458343660e55a3e19f1ae98e76c0944fe8c94f`
+and the scratch merge of that revision into `df717dbfb7b64e9190e2405f754a6fe9aa18148c`.
+Both run the indexed validator before the nonindexed structure guard. The merge
+uses one generated target check for both schemas.
+
+| cb9adefe | Valid accepted / 258 | Invalid rejected / 235 | Declines | Parsed | Verified declarations | Groups |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Indexed base | 35 | 45 | 413 | 31,491 | 1,112 | 296 |
+| Scratch merge | 40 | 46 | 407 | 34,175 | 1,520 | 423 |
+
+**Complete decisions:** 80 → 86, no losses, wrong decisions or errors in
+493 pairs. New accepts: renovation 116 and 125, tutorial 040, 059 and 060.
+New rejection: renovation 074. Both builds accept KEq and eqType and reject
+LEqNoK, restoring the three decisions lost on the stale head below.
+
+**Prefix only:** the last three columns are separate `frozen_progress`
+diagnostics. Of 407 continuing declines, 61 advanced in parsed records,
+verified declarations and first stop position; the other 346 were unchanged
+on those measures. First stops at `inductive` fell from 349 to 291, while
+`proj` rose from 3 to 52, `def` from 30 to 32 and `thm` from 2 to 3.
+The private Mathlib stream was not mounted. AC-3 remains on hold for the
+independent locked replay of both published revisions on all 493 cases and
+real Mathlib, including first blockers and diagnostic counts.
+
+## LEAN-55 preliminary local comparison
+
+R-830 compared `cargo build --release --locked` at assigned base
+`b37515c42d91e0429aa40bd0c4c8094259c0a54d` and the unstaged implementation
+on that base. R-873 repeated this comparison on the corrected worktree and
+also compared against `63544268a2e4e7f2e3dacbbdf3881c4913ee335d`:
+all 493 verdicts and decline reasons were unchanged from that reviewed head.
+The pinned differential regenerated Mixer, Couplet, Crate,
+HAdd, Prod and Array. All six passed both checkers; Lean accepted Delayed
+while Rust declined the extra conversion. Both rejected five Couplet
+forgeries (eta without projections, nonuniform result parameter, duplicated
+argument, wrong rule binder and wrong minor domain).
+
+| cb9adefe | Valid accepted / 258 | Invalid rejected / 235 | Declines | Parsed | Verified declarations | Groups |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Base | 33 | 44 | 416 | 23,106 | 303 | 60 |
+| Local head | 38 | 45 | 410 | 23,349 | 345 | 73 |
+
+**Complete decisions:** six gains, zero lost, wrong or errors in 493 pairs.
+New accepts: renovation 116 and 125, tutorial 040, 059 and 060. New rejection:
+renovation 074. Nine other large valid cases were not in the archive.
+
+**Prefix only:** the last three columns are separate `frozen_progress`
+measurements, not full decisions. First inductive stops fell from 389 to
+379. Other head stops were 13 `def`, five `proj`, five `natVal`, three
+`letE`, two `axiom`, two `const` and one `thm`.
+Eight still-declined inputs advanced. The three additional expression stops
+are all `proj`: `good/perf/app-lam.ndjson` moved from HAdd at 132 (five
+checked signatures) to 139 (eight), `good/perf/proj-app-lazy-delta.ndjson`
+from 119 to 125 (five to eight), and `good/tutorial/084_Prod.snd.ndjson`
+from 64 to 70 (zero to three). Both builds stop
+at indexed Eq at 122 in the regenerated Zero/Add/Eq fixture (six checked).
+The assigned base predates indexed dispatch. Neither input is full Mathlib;
+its private stream was unavailable locally. Per P-5222, after the indexed
+checker lands, the operator must repeat the 493 pairs and both private
+Mathlib measurements on the refreshed base and published integrated head.
+These local results do not satisfy that gate. Per P-5601, AC-3 remains open:
+neither the moved-base measurements nor the scratch integration identifies
+the required post-refresh pair. The provider publishes the corrected SHA
+after handoff; the private operator must lock both revisions before replay.
+
+### Moved-base hold
+
+P-5654 compared the newer indexed base
+`df458343660e55a3e19f1ae98e76c0944fe8c94f` with the stale reviewed head
+`63544268a2e4e7f2e3dacbbdf3881c4913ee335d`. Across 493 inputs this was
+80 → 83 correct (six gains, **three losses**, no wrong decisions or errors).
+Neither the R-873 base nor its corrected worktree contained `src/export/indexed.rs`.
+The release prefix probe and separate local counter runs found these same
+stops on both local trees:
+
+| Lost decision | First blocker | Parsed | Verified |
+| --- | --- | ---: | ---: |
+| `renovation/040_KEq` (accept) | 60 `inductive` KEq, structure shape | 60 | 0 |
+| `renovation/043_LEqNoK` (reject) | 60 `inductive` LEqNoK, structure shape | 60 | 0 |
+| `tutorial/043_eqType` (accept) | 60 `inductive` Eq, structure shape | 60 | 0 |
+
+All three groups have an index and no fields. P-5693 reports that indexed
+dispatch restored all three in a scratch integration. The provider refresh
+must retain indexed dispatch ahead of structures and independently verify
+these decisions; this is not evidence of zero losses against the live base.
+
+## Historical one-field comparison and hold
 
 R-625 compared locked release builds of pinned `7a013c839447beb596f80df88437d1ad099d280f`
 and its integration into `773207b16a36` in the scratch merge. These are local
@@ -178,17 +334,26 @@ prior entries unchanged. No benchmark names or positions enter the checker.
 
 Record both published SHAs. Use their separate locked release binaries as
 `base` and `head`, the frozen archive as `archive` and the full Mathlib
-NDJSON as `mathlib`. Run the counter diagnostics from the integrated revision.
+NDJSON as `mathlib`. Use absolute paths for the archive, binaries and
+Mathlib stream. Run the counter diagnostics in **each** corresponding
+checkout (`base_tree`, `head_tree`), not twice in the head checkout.
 
 ```sh
 python3 scripts/check-arena.py "$archive" "$base" "$head"
-bash scripts/check-structures.sh --frontier "$mathlib" "$base"
-bash scripts/check-structures.sh --frontier "$mathlib" "$head"
+for binary in "$base" "$head"; do
+    status=0
+    "$binary" < "$mathlib" || status=$?
+    printf '%s full Mathlib exit=%s\n' "$binary" "$status"
+    bash scripts/check-structures.sh --frontier "$mathlib" "$binary"
+done
 mkdir -p target/frozen
 tar xzf "$archive" -C target/frozen
-counts() { cargo test --release --locked --lib structures::frozen_progress -- --ignored --exact --nocapture; }
-find target/frozen -name '*.ndjson' -type f | counts
-printf '%s\n' "$mathlib" | counts
+counts() { cargo test --manifest-path "$1/Cargo.toml" --release --locked --lib structures::frozen_progress -- --ignored --exact --nocapture; }
+for tree in "$base_tree" "$head_tree"; do
+    git -C "$tree" rev-parse HEAD
+    find "$PWD/target/frozen" -name '*.ndjson' -type f | counts "$tree"
+    printf '%s\n' "$mathlib" | counts "$tree"
+done
 ```
 
 `--frontier` runs only the supplied executable on successive physical prefixes.

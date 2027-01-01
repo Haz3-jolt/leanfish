@@ -18,6 +18,11 @@ pub(crate) fn model_expr_id(index: u32) -> ExprId {
     ExprId(index)
 }
 
+#[cfg(kani)]
+pub(crate) fn model_index(id: ExprId) -> usize {
+    id.0 as usize
+}
+
 #[cfg_attr(test, derive(Clone))]
 #[derive(Debug, Eq, PartialEq)]
 pub enum Expr {
@@ -54,12 +59,14 @@ pub struct Signature {
     pub name: NameId,
     pub params: Vec<NameId>,
     pub ty: ExprId,
+    pub identity_domain: Option<LevelId>,
     pub recursor: Option<Recursor>,
 }
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum Recursor {
     Structure(StructureRecursor),
+    GeneralStructure,
     Direct,
     Indexed(crate::indexed::Eliminator),
     Enumeration(EnumerationRecursor),
