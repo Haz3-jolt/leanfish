@@ -228,3 +228,41 @@ fn singleton_reference() {
         );
     });
 }
+
+#[test]
+fn singleton_recursor_computes_a_sort() {
+    use super::{app, append, binder, definitions::definition, json};
+    // A : Token.rec (fun _ => Type) Prop Token.mint := Token.{0}
+    // The recursor reduces to Prop, so A can be a binder domain.
+    let prefix = append(
+        &isolated(1),
+        &[
+            json!({"in":9,"str":{"pre":0,"str":"A"}}),
+            json!({"in":10,"str":{"pre":0,"str":"identity"}}),
+            json!({"il":3,"succ":0}),
+            json!({"il":4,"succ":3}),
+            json!({"ie":14,"const":{"name":1,"us":[3]}}),
+            json!({"ie":15,"sort":3}),
+            binder(16, "lam", 14, 15),
+            json!({"ie":17,"sort":0}),
+            json!({"ie":18,"const":{"name":3,"us":[3]}}),
+            json!({"ie":19,"const":{"name":4,"us":[4,3]}}),
+            app(20, 19, 16),
+            app(21, 20, 17),
+            app(22, 21, 18),
+            json!({"ie":23,"const":{"name":1,"us":[0]}}),
+            definition(9, 22, 23),
+            json!({"ie":24,"const":{"name":9,"us":[]}}),
+            binder(25, "forallE", 24, 24),
+        ],
+    );
+    for (body, expected) in [(4, ""), (18, "invalid")] {
+        verdict(
+            &append(
+                &prefix,
+                &[binder(26, "lam", 24, body), definition(10, 25, 26)],
+            ),
+            expected,
+        );
+    }
+}

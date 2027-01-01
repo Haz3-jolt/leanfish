@@ -297,7 +297,7 @@ fn type_head<'a>(
             Expr::Const { name, .. }
                 if declarations
                     .get(name)
-                    .is_some_and(|d| d.body.is_none() && d.recursor.is_none()) =>
+                    .is_some_and(|d| d.body.is_none() && d.recursor_info().is_none()) =>
             {
                 Err(Invalid("expected a type"))
             }

@@ -183,7 +183,7 @@ impl Checker<'_> {
         fuel: usize,
     ) -> Checked<Option<Id>> {
         let decl = self.lookup(name)?;
-        let Some(info) = decl.inductive.as_deref().filter(|info| info.family != name) else {
+        let Some(info) = decl.recursor_info() else {
             return Ok(None);
         };
         let major = major_position(
