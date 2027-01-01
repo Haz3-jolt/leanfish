@@ -87,18 +87,18 @@ extract with `tar -xOzf "$archive" "$member" > target/case.ndjson`, then run
 | Member | Lean (exit 1) | leanfish |
 | --- | --- | --- |
 | `bad/tutorial/014_selfProof.ndjson` | unknown constant `selfProof` | 1, invalid: unknown constant (theorem, not opaque) |
-| `bad/other/opaque-unread-arg.ndjson` | type mismatch in `bad`, `o 1 2` vs `o 1 3` | 2, unsupported: expression (`natVal` at line 112) |
+| `bad/other/opaque-unread-arg.ndjson` | type mismatch in `bad`, `o 1 2` vs `o 1 3` | 1, invalid: product type mismatch (line 123) |
 | `bad/other/opaque-unread-arg-def.ndjson` | type mismatch in `bad_def`, `f x y` vs `f x z` | 1, invalid: product type mismatch (line 136) |
 
-The pinned base declines both opaque records at line 107. Both now check.
-The literal case checks through line 111 only. In the other case the prefix
-including the wrapper `f` checks through line 135; only the theorem fails.
+The pinned base declines both opaque records at line 107. With opaque checking
+and [checked Nat literals](naturals.md), the prefixes through line 122 in the
+literal case and line 135 in the wrapper case pass. Only the final theorems
+fail: the second arguments differ even though `o` ignores them.
 The local locked `scripts/check-arena.py` comparison against
-`33c54438ad98691354c79accf37a49d319593d74` preserves all 310 decisions and
-adds one checked rejection: 166/258 valid accepted, 145/235 invalid inputs
-rejected (116 invalid, 29 malformed), 182 declined. No losses, wrong decisions
-or errors on these 493 inputs. The changed literal decline is only prefix
-progress. This is not an independent result.
+`61faa1a5388083e8221919538f86070d2e0d1b76` preserves all 329 decisions and
+adds these two checked rejections: 172/258 valid accepted, 159/235 invalid
+inputs rejected (130 invalid, 29 malformed), 162 declined. No losses, wrong
+decisions or errors on these 493 inputs. This is not an independent result.
 Nine omitted cases are unmeasured.
 Require separate revision-pinned operator comparisons on the published integrated
 revision for cb9adefe and full Mathlib, plus CI and independent review.

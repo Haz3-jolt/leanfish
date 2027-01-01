@@ -12,6 +12,8 @@ mod indexed;
 mod inductives;
 #[path = "cli/lets.rs"]
 mod lets;
+#[path = "cli/naturals.rs"]
+mod naturals;
 #[path = "cli/opaque.rs"]
 mod opaque;
 #[path = "cli/products.rs"]
@@ -139,7 +141,7 @@ fn record_keys_and_order() {
         verdict(&format!("{stream}{suffix}"), "");
     }
     for suffix in [
-        r#"{"natVal":0,"ie":7}"#,
+        r#"{"natVal":"0","ie":7}"#,
         r#"{"ie":7,"strVal":"text"}"#,
         r#"{"byteArrayVal":[],"ie":7}"#,
     ] {
@@ -174,6 +176,7 @@ fn exactly_one_payload_and_matching_index() {
 #[test]
 fn malformed_values_in_unsupported_records() {
     for suffix in [
+        r#"{"natVal":0,"ie":7}"#,
         r#"{"ie":7,"natVal":1e500}"#,
         r#"{"ie":7,"const":{"name":1,"us":[],"extra":1e500}}"#,
         r#"{"ie":7,"mdata":{"expr":3,"data":"\ud800"}}"#,

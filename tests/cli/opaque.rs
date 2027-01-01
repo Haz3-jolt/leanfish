@@ -210,9 +210,11 @@ fn unsupported_prerequisites() {
         &valid.replace(r#""all":[1]"#, r#""all":[1,2]"#),
         "unsupported",
     );
-    verdict(
-        &append(&valid, &[json!({"ie":7,"natVal":0})]),
-        "unsupported",
+    verdict(&append(&valid, &[json!({"ie":7,"natVal":0})]), "malformed");
+    let missing_nat = append(&valid, &[json!({"ie":7,"natVal":"0"})]);
+    assert_eq!(
+        verdict(&missing_nat, "unsupported"),
+        "unsupported: unchecked natural type\n"
     );
 }
 
