@@ -1,3 +1,4 @@
+{
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/kani-lock.sh
@@ -48,3 +49,5 @@ done
 for harness in strictly_positive_function_fields occurrence::higher_order_ih_preserves_bindings; do
     RUSTFLAGS=--edition=2024 timeout -k 10s 120s kani examples/recursive/proofs.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
+exit
+}
