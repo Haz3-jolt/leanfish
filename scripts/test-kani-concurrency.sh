@@ -49,11 +49,11 @@ for pid in "${pids[@]}"; do
 done
 [[ $status == 0 && ! -e target/kani/kani-release.tar.gz ]]
 for pid in "${pids[@]:2}"; do
-    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 44 ]]
+    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 45 ]]
     for harness in kernel::structure::structure_application lifted_field structure_rule \
                    export::inductive::formation::singleton_elimination \
                    field_parameters telescope_arguments \
-                   export::inductive::schema::proofs::{structure_formation,structure_rule} \
+                   export::inductive::schema::proofs::{prefix_application,structure_formation,structure_rule} \
                    enumeration_telescope enumeration_elimination \
                    export::inductive::{motive_universes,schema::binder_relocation,formation::elimination_permissions} \
                    kernel::enumeration::{enumeration_application,enumeration_forwarding} \

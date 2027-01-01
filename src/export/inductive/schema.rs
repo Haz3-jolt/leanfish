@@ -29,6 +29,21 @@ impl<'a> Prefix<'a> {
         }
     }
 
+    fn same_application(arena: &Arena, expected: ExprId, actual: ExprId) -> bool {
+        let same_node = |left, right| {
+            left == right
+                || match arena.get(left) {
+                    Expr::Const { levels, .. } if !levels.is_empty() => false,
+                    node => node == arena.get(right),
+                }
+        };
+        matches!(
+            (arena.get(expected), arena.get(actual)),
+            (Expr::App { function, argument }, Expr::App { function: head, argument: arg })
+                if same_node(*function, *head) && same_node(*argument, *arg)
+        )
+    }
+
     fn check(&mut self, terms: &Terms, actual: &[ExprId]) -> Check<()> {
         require(self.domains.len() == actual.len())?;
         if self.domains == actual {
@@ -36,9 +51,13 @@ impl<'a> Prefix<'a> {
         }
         let mut slots = Vec::with_capacity(actual.len());
         for (depth, &other) in actual.iter().enumerate() {
+            let expected = self.domains[depth];
             let key = (depth, other.index());
-            if other != self.domains[depth] && !self.copies.contains(&key) {
-                terms.copy(self.domains[depth], other, &slots, depth)?;
+            if other != expected
+                && !Self::same_application(terms.arena, expected, other)
+                && !self.copies.contains(&key)
+            {
+                terms.copy(expected, other, &slots, depth)?;
                 self.copies.insert(key);
             }
             slots.push(depth);

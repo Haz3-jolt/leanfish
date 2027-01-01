@@ -2,6 +2,42 @@ use super::*;
 use crate::term::model_expr_id as id;
 
 #[kani::proof]
+#[kani::unwind(7)]
+fn prefix_application() {
+    let indices: [usize; 2] = kani::any();
+    let names: [u32; 2] = kani::any();
+    let extra_level: bool = kani::any();
+    let constant = |name, levels| Expr::Const {
+        name: NameId(name),
+        levels,
+    };
+    let application = |function, argument| Expr::App {
+        function: id(function),
+        argument: id(argument),
+    };
+    let levels: Box<[LevelId]> = if extra_level {
+        Box::new([LevelId::ZERO])
+    } else {
+        Box::new([])
+    };
+    let arena = Arena::model(vec![
+        Expr::BVar(indices[0]),
+        constant(names[0], Box::new([])),
+        application(0, 1),
+        Expr::BVar(indices[1]),
+        constant(names[1], levels),
+        application(3, 4),
+    ]);
+    let matched = Prefix::same_application(&arena, id(2), id(5));
+    assert_eq!(
+        matched,
+        indices[0] == indices[1] && names[0] == names[1] && !extra_level
+    );
+    kani::cover!(matched);
+    kani::cover!(!matched && indices[0] == indices[1] && names[0] != names[1] && !extra_level);
+}
+
+#[kani::proof]
 #[kani::unwind(5)]
 fn structure_formation() {
     let indices: [usize; 2] = kani::any();

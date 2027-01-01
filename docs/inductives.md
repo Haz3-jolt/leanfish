@@ -95,9 +95,12 @@ Nested auxiliaries (including the isolated LEAN-41/44 work), noncanonical
 telescopes requiring conversion, and excess work are not generalized here.
 The schema traversal budget is two million steps per group, in addition to
 the [product](products.md) and level limits. Every rule checks its own
-lambda telescope and body. Each recursor caches successful structural
-comparisons by prefix position and expression ID. A new entry requires a
-budgeted comparison, and reuse never crosses positions or recursors.
+lambda telescope and body. Each charged binder visit can compare a prefix
+application and its two immediate nodes at the same position in constant
+time. This includes fresh variable and universe-free constant records;
+distinct constants with universe arguments require the budgeted traversal.
+Each recursor caches successful fallback comparisons by prefix position
+and expression ID. Reuse never crosses positions or recursors.
 Other generated domains are compared after
 relocation, including the structure of sort levels and constant universe
 arguments, not their table IDs. Matching is syntactic, not a
@@ -114,10 +117,11 @@ still declines. The declaration-only differential does not claim that theorem.
 pinned exports. It checks duplicated `Mixer` and `Parcel` records, changed
 universes, nested sort identities, function fields and wide and dependent
 parameters at 127, 128 and 256 binders, and an 800-constructor enumeration
-with shared, separately encoded and alternating copies of minor domains.
-Both checkers reject a substituted last rule and a final minor copied from
-the wrong position. `large_enumeration_rollback` checks that neither forged
-group publishes any declaration. `Certificate`
+with shared, separately encoded, alternating and fully fresh copies of
+minor domains (including both operands). Both checkers reject a substituted
+last rule, a misplaced minor, a wrong final rule body and a fresh final
+minor with the wrong constructor. `large_enumeration_rollback` checks that
+none of these forged groups publishes any declaration. `Certificate`
 exercises a checked constant alias for Prop.
 
 `bash scripts/check-indexed.sh` compares `TraceAt` constructor domains
@@ -131,7 +135,10 @@ binders and destination depth 32, and `formation::elimination_permissions`
 for arbitrary counts and Boolean premises. The last assumes independently
 validated K, eta, positivity of the sort and impredicativity. For closed
 singletons, `formation::singleton_elimination` also checks the joint flag
-conditions for each of the three sort classes. The two-field [structure
+conditions for each of the three sort classes. `prefix_application` checks
+the shallow comparison on two separately encoded variable/constant
+applications with arbitrary indices and names and an optional spurious
+universe argument on the second constant. The two-field [structure
 harnesses](structures.md) exercise production telescope splitting, scoped
 lookup, field universe admission, slot relocation, minor selection and
 rule application on bounded inputs. These proofs

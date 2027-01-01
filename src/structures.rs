@@ -27,7 +27,12 @@ fn run(input: &str) -> (Result<(), CheckError>, usize, Declarations) {
 #[ignore = "requires pinned exports from scripts/check-structures.sh"]
 fn large_enumeration_rollback() {
     let directory = std::path::PathBuf::from(std::env::var_os("STRUCTURE_EXPORTS").unwrap());
-    for file in ["forged-last.ndjson", "forged-slot.ndjson"] {
+    for file in [
+        "forged-last.ndjson",
+        "forged-slot.ndjson",
+        "fresh-last.ndjson",
+        "fresh-slot.ndjson",
+    ] {
         let input = std::fs::File::open(directory.join(file)).unwrap();
         let (result, decoder, declarations) = measure(std::io::BufReader::new(input));
         assert_eq!(result, Err(Invalid("inductive eliminator or rule")));

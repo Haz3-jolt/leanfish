@@ -24,7 +24,7 @@ for harness in export::inductive::{motive_universes,schema::binder_relocation,fo
                export::v31::proofs::exact_version export::v31::proofs::polymorphic_values \
                export::recursive::direct_call_operand \
                export::inductive::formation::singleton_elimination \
-               export::inductive::schema::proofs::{structure_formation,structure_rule} \
+               export::inductive::schema::proofs::{prefix_application,structure_formation,structure_rule} \
                indexed::schema::proof::indexed_{constructor,elimination,computation} \
                kernel::eta::proofs::fresh_index kernel::eta::proofs::typed_expansion \
                kernel::definition::complete_signature level::product_universes \

@@ -102,6 +102,7 @@ separate = directory / "separate-minors.ndjson"
 with (directory / "Many.ndjson").open("rb") as stream, separate.open("wb") as output:
     prefix = []
     variables = {}
+    leaves = {}
     template = []
     for line in stream:
         if line.startswith(b'{"inductive"'):
@@ -109,9 +110,12 @@ with (directory / "Many.ndjson").open("rb") as stream, separate.open("wb") as ou
             break
         if line.startswith((b'{"app"', b'{"forallE"')):
             prefix.append(json.loads(line))
-        elif line.startswith(b'{"bvar"'):
+        elif line.startswith((b'{"bvar"', b'{"const"')):
             node = json.loads(line)
-            variables[node["bvar"]] = node["ie"]
+            expression = node.pop("ie")
+            leaves[expression] = node
+            if "bvar" in node:
+                variables[node["bvar"]] = expression
         elif len(template) < many_count + 1 and b'"lam":' in line:
             template.append(json.loads(line)["lam"])
         output.write(line)
@@ -133,34 +137,55 @@ with (directory / "Many.ndjson").open("rb") as stream, separate.open("wb") as ou
     output.write(json.dumps(record).encode() + b"\n")
 check(separate)
 
-for fault in (None, "last", "slot"):
-    path = directory / (f"forged-{fault}.ndjson" if fault else "alternating-minors.ndjson")
+
+def check_minors(fresh, fault):
+    if fresh:
+        name = f"fresh-{fault or 'minors'}"
+    else:
+        name = f"forged-{fault}" if fault else "alternating-minors"
+    path = directory / f"{name}.ndjson"
     with separate.open("rb") as stream, path.open("wb") as output:
         for line in stream:
             if line.startswith(b'{"inductive"'):
                 group = json.loads(line)
                 break
             output.write(line)
-        alternate = {}
         current = next_id
-        for original, app in apps.items():
-            alternate[original] = current
-            output.write(json.dumps(dict(ie=current, app=app)).encode() + b"\n")
+
+        def append(**node):
+            nonlocal current
+            output.write(json.dumps(dict(ie=current, **node)).encode() + b"\n")
             current += 1
+            return current - 1
+
+        alternate = {}
+        if not fresh:
+            alternate = {original: append(app=app) for original, app in apps.items()}
         rules = group["inductive"]["recs"][0]["rules"]
         assert len(rules) == many_count
-        for index in range(1, many_count, 2):
+        indices = range(many_count) if fresh else range(1, many_count, 2)
+        for index in indices:
             body = variables[many_count - 1 - index]
+            if fresh and fault == "last" and index == many_count - 1:
+                body = variables[1]
             for offset, binder in enumerate(template):
                 domain = alternate.get(binder["type"], binder["type"])
-                if fault == "slot" and index == many_count - 1 and offset == 0:
+                forged = fault == "slot" and index == many_count - 1 and offset == 0
+                if fresh and domain in apps:
+                    app = apps[domain]
+                    argument = apps[template[1]["type"]]["arg"] if forged else app["arg"]
+                    function = append(**leaves[app["fn"]])
+                    domain = append(app=dict(fn=function, arg=append(**leaves[argument])))
+                elif forged:
                     domain = alternate[template[1]["type"]]
-                node = dict(ie=current, lam=dict(binder, body=body, type=domain))
-                output.write(json.dumps(node).encode() + b"\n")
-                body = current
-                current += 1
+                body = append(lam=dict(binder, body=body, type=domain))
             rules[index]["rhs"] = body
-        if fault == "last":
+        if not fresh and fault == "last":
             rules[-1]["rhs"] = rules[-2]["rhs"]
         output.write(json.dumps(group).encode() + b"\n")
     check(path, fault is None)
+
+
+for fresh in (False, True):
+    for fault in (None, "last", "slot"):
+        check_minors(fresh, fault)

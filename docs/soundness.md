@@ -344,8 +344,9 @@ The two eta harnesses have seven covers and the two recursive-field
 harnesses have three. The operand harness has three more.
 The two [export profile harnesses](export31.md) have five.
 The three [indexed harnesses](indexed.md) have eight covers.
-The four shared inductive harnesses have eleven covers: three for motive
-universe selection, two for binder relocation, two for large elimination
+The five shared inductive harnesses have thirteen covers: three for motive
+universe selection, two for binder relocation, two for [prefix application
+comparison](inductives.md), two for large elimination
 and four for [singleton elimination](singletons.md).
 A failed assertion fails the script.
 
