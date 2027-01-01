@@ -1,6 +1,10 @@
 set -euo pipefail
-binary=${1:?usage: bash scripts/check-beta.sh CHECKER ARCHIVE}
-archive=${2:?expected cb9adefe archive}
+if [[ $# != 2 || -z $1 || -z $2 ]]; then
+    echo 'usage: bash scripts/check-beta.sh CHECKER (ARCHIVE | --fixtures)' >&2
+    exit 1
+fi
+binary=$1
+archive=$2
 checker=$(realpath "$(command -v leanchecker-paranoid)")
 revision=$("${checker%/*}/lean" --githash)
 if [[ $revision != 4b0b4e960f459d46bcc702df65fcda065cba602f ]]; then
@@ -39,6 +43,9 @@ cat tests/fixtures/{enumeration,beta-enumeration}.ndjson >"$work/on.ndjson"
 compare "$work/on.ndjson" 0
 sed 's/"fn":27,"arg":3/"fn":27,"arg":2/' "$work/on.ndjson" >"$work/off.ndjson"
 compare "$work/off.ndjson" 1
+if [[ $archive == --fixtures ]]; then
+    exit 0
+fi
 for name in good/tutorial/{006_betaReduction,007_betaReduction2,008_forallSortWhnf} bad/tutorial/009_forallSortBad; do
     file="$work/${name##*/}.ndjson"
     tar -xOzf "$archive" "$name.ndjson" >"$file"

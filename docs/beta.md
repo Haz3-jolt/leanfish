@@ -66,11 +66,20 @@ hypothesis. Changing both hypothesis annotations from `P` to `Q` would pass
 if substitution captured the first argument. Put the [pinned Lean
 v4.38.0-rc1](../tests/fixtures/README.md) toolchain's `bin` on `PATH`.
 The replay checks the revision of `lean` beside `leanchecker-paranoid`.
-For a replay at the integration merge, set `BASE` to a locked release
-executable built separately from its pinned second parent (`HEAD^2`).
+CI runs both isolated pairs with `--fixtures` on each revision. The archive
+replay runs those pairs first, then tutorials 006–009.
+
+For qualification, use a clean checkout with current `origin/main`. Set
+`BASE_REV` and `HEAD_REV` to the full measured base and published change IDs,
+and `BASE` to a separate locked release executable built from `BASE_REV`.
+Check ancestry rather than assuming the published snapshot is itself a merge.
 
 ```sh
-git rev-parse HEAD HEAD^2
+set -eu
+test "$(git rev-parse origin/main)" = "$BASE_REV"
+test "$(git rev-parse HEAD)" = "$HEAD_REV"
+git merge-base --is-ancestor "$BASE_REV" "$HEAD_REV"
+git diff --quiet HEAD
 cargo build --release --locked
 HEAD_BIN=${CARGO_TARGET_DIR:-target}/release/leanfish
 ARCHIVE=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
@@ -135,5 +144,9 @@ and `cargo test --locked --lib pending_applications_charge_shared_spines_before_
 AC-2: Match Lean on the isolated pair, report blocked tutorials separately
 and verify both substitution steps. Test: `bash scripts/check-beta.sh "$HEAD_BIN" "$ARCHIVE" && bash scripts/check-proof.sh`
 
-AC-3: Require CI, review and independent matched-revision public and Mathlib
-pairs without wrong decisions, losses or errors. Test: `python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD_BIN"` and Factory's independent integrated Mathlib replay
+AC-3: Require CI (including the combined proofs and pinned Lean replay) and
+independent review on `HEAD_REV`. Factory must independently compare both
+cb9adefe and full Mathlib on that same pair without wrong decisions, losses
+or errors. If the base or published head changes, repeat qualification;
+matching local verdicts alone do not qualify a new pair.
+Test: `python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD_BIN"` and Factory's independent full Mathlib replay.

@@ -19,7 +19,7 @@ jobs:
       - run: cargo build --release --locked
       - run: bash scripts/check-enumerations.sh --fixtures
       - run: bash scripts/check-structures.sh --fixtures
-      - name: Compare structures, enumerations, indexed families and negative diagnostics with pinned Lean
+      - name: Compare beta, structures, enumerations, indexed families and negative diagnostics with pinned Lean
         env:
           ELAN_TOOLCHAIN: leanprover/lean4:v4.38.0-rc1
         run: |
@@ -32,6 +32,7 @@ jobs:
           elan toolchain install "$ELAN_TOOLCHAIN"
           prefix=$(elan run "$ELAN_TOOLCHAIN" lean --print-prefix)
           export PATH="$prefix/bin:$PATH"
+          bash scripts/check-beta.sh "${CARGO_TARGET_DIR:-target}/release/leanfish" --fixtures
           bash scripts/check-structures.sh
           init=$ELAN_HOME/init-only
           mkdir -p "$init"/{bin,lib/lean}
