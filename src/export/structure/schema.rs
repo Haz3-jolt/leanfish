@@ -230,3 +230,91 @@ fn telescope_arguments() {
     kani::cover!(count == 3 && start == 2 && result.is_ok());
     kani::cover!(count == 2 && start == 0 && indices[0] == 1 && result.is_err());
 }
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(5)]
+fn structure_rule() {
+    let schema = Schema {
+        family: 1u8,
+        constructor: 2,
+        target: 4,
+        parameters: &[0],
+        fields: &[4],
+    };
+    let vars: [usize; 12] = kani::any();
+    let names: [u8; 6] = kani::any();
+    let nodes: [Node<u8, usize>; 38] = [
+        Sort(names[0]),
+        Const(names[1]),
+        Sort(names[3]),
+        Const(names[4]),
+        Var(vars[0]),
+        Var(vars[1]),
+        Var(vars[2]),
+        Var(vars[3]),
+        Var(vars[4]),
+        Var(vars[5]),
+        Var(vars[6]),
+        Var(vars[7]),
+        Var(vars[8]),
+        Var(vars[9]),
+        Var(vars[10]),
+        Var(vars[11]),
+        Pi(0, 0),
+        App(1, 5),
+        Pi(4, 17),
+        Pi(0, 18),
+        App(1, 6),
+        Pi(20, 2),
+        App(3, 8),
+        App(22, 9),
+        App(10, 23),
+        Pi(7, 24),
+        App(1, 11),
+        App(12, 13),
+        Pi(26, 27),
+        Pi(25, 28),
+        Pi(21, 29),
+        Pi(0, 30),
+        App(15, 9),
+        Lam(14, 32),
+        Lam(25, 33),
+        Lam(21, 34),
+        Lam(0, 35),
+        App(9, 15),
+    ];
+    let swapped: bool = kani::any();
+    let family = constant(names[1], &[3], &[names[2]], Ok);
+    let constructor = constant(names[4], &[3], &[names[5]], Ok);
+    let read = |id: usize| match id {
+        1 => family,
+        3 => constructor,
+        32 if swapped => Ok(nodes[37]),
+        _ => Ok(nodes[id]),
+    };
+    let accepted = read(0) == Ok(Sort(3))
+        && read(4) == Ok(Var(0))
+        && schema.instance(&read, 17, schema.family, 1).is_ok()
+        && schema
+            .elimination(
+                &read,
+                |expected, actual, lift| {
+                    let matches = if lift == 0 {
+                        read(expected)? == read(actual)?
+                    } else {
+                        read(actual)? == Var(lift)
+                    };
+                    matches.then_some(()).ok_or(Invalid)
+                },
+                31,
+                36,
+            )
+            .is_ok();
+    let expected = !swapped
+        && matches!(names, [3, 1, 3, 4, 2, 3])
+        && matches!(vars, [0, 1, 0, 1, 2, 0, 1, 2, 2, 0, 2, 1]);
+    assert_eq!(accepted, expected);
+    kani::cover!(accepted);
+    kani::cover!(swapped && !accepted);
+}

@@ -30,10 +30,7 @@ for name in Token Flag Fork West; do
     "$tools/leanexport" RecursorRules -- "$name" >"$input"
     cmp "tests/fixtures/rule-$name.ndjson" "$input"
     "$tools/leanchecker" --from-export "$input"
-    case $name in
-        Token|Flag|Fork) check_release "$input" 0 '' ;;
-        West) check_release "$input" 2 'unsupported: group size' ;;
-    esac
+    check_release "$input" 0 ''
 done
 "$release/examples/recursive" <"$work/Fork.ndjson"
 LEANFISH_RULE_LEANCHECKER="$tools/leanchecker" cargo test --release --locked --test recursor_rules
@@ -46,15 +43,18 @@ for name in unit-rec-rule rec-rule-wrong-arg rec-rule-ill-founded nested-rec-rul
     [[ $status == 1 ]]
     grep '^Lean default kernel rejects the solution: while replaying declaration' "$work/reference"
     case $name in
-        unit-rec-rule)
-            head -n 26 "$input" >"$work/PUnit.ndjson"
-            check_release "$work/PUnit.ndjson" 1 'invalid: recursor computation rule'
-            check_release "$input" 1 'invalid: recursor computation rule'
-            continue ;;
-        rec-rule-wrong-arg) stop=120; reason='constant in scoped product' ;;
-        rec-rule-ill-founded) stop=137; reason='group size' ;;
-        nested-rec-rule-nfields) stop=139; reason='structure formation or field' ;;
+        unit-rec-rule) stop=26; code=1; reason='invalid: inductive eliminator or rule' ;;
+        rec-rule-wrong-arg) stop=276; code=1; reason='invalid: inductive eliminator or rule' ;;
+        rec-rule-ill-founded) stop=249; code=2; reason='unsupported: axiom' ;;
+        nested-rec-rule-nfields) stop=651; code=2; reason='unsupported: nested inductive recursors' ;;
     esac
-    check_release "$input" 2 "unsupported: $reason"
-    python3 scripts/structure-frontier.py "$input" "$release/leanfish" | grep -F "first_unsupported=$stop "
+    head -n "$((stop - 1))" "$input" >"$work/before.ndjson"
+    if [[ $name == unit-rec-rule ]]; then
+        check_release "$work/before.ndjson" 1 'malformed: no checked declaration'
+    else
+        check_release "$work/before.ndjson" 0 ''
+    fi
+    head -n "$stop" "$input" >"$work/stop.ndjson"
+    check_release "$work/stop.ndjson" "$code" "$reason"
+    check_release "$input" "$code" "$reason"
 done

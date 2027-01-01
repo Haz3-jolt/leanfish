@@ -108,7 +108,7 @@ fn edit(input: &str, changes: &[(usize, &str, usize)]) -> String {
 fn reject_release(input: &str) {
     assert_eq!(
         leanfish::check_export(input.as_bytes()),
-        Err(Invalid("recursor computation rule"))
+        Err(Invalid("inductive eliminator or rule"))
     );
 }
 
@@ -195,10 +195,7 @@ fn ill_founded_call() {
 #[test]
 fn wrong_field_argument() {
     let input = edit(FLAG, &[(34, "/app/arg", 8)]);
-    assert_eq!(
-        leanfish::check_export(input.as_bytes()),
-        Err(Unsupported("structure conversion"))
-    );
+    reject_release(&input);
     reject(&input, single(&input));
 }
 
@@ -298,6 +295,7 @@ fn member_target_identity() {
     group["recs"].as_array_mut().unwrap().reverse();
     assert_eq!(link_equation(&tables, &group), Ok(()));
     let input = edit(WEST, &[(35, "/const/name", 7)]);
+    reject_release(&input);
     let (tables, group) = fixture(&input).unwrap();
     reject(&input, link_equation(&tables, &group));
 }
@@ -324,6 +322,10 @@ fn unresolved_prerequisites() {
     );
     let nested = TOKEN.replace(r#""numNested":0"#, r#""numNested":1"#);
     assert!(matches!(single(&nested), Err(Unsupported(_))));
+    assert_eq!(
+        leanfish::check_export(nested.as_bytes()),
+        Err(Unsupported("nested inductive recursors"))
+    );
     assert!(matches!(
         single(&edit(TOKEN, &[(12, "/lam/body", 12)])),
         Err(Malformed(_))
@@ -335,10 +337,7 @@ fn authorization_boundary() {
     assert_eq!(leanfish::check_export(FORK.as_bytes()), Ok(()));
     assert_eq!(leanfish::check_export(TOKEN.as_bytes()), Ok(()));
     assert_eq!(leanfish::check_export(FLAG.as_bytes()), Ok(()));
+    assert_eq!(leanfish::check_export(WEST.as_bytes()), Ok(()));
     let forged = edit(TOKEN, &[(12, "/lam/body", 5)]);
     reject_release(&forged);
-    assert_eq!(
-        leanfish::check_export(WEST.as_bytes()),
-        Err(Unsupported("group size"))
-    );
 }

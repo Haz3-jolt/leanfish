@@ -3,14 +3,13 @@
 `src/export/inductive/equation.rs` checks one supplied rule, not a declaration.
 Its executable caller is `Family::check_eliminator` in the [direct recursion
 probe](recursive.md). The production library includes this module only for
-Kani. The probe and the release direct-recursion validator share
-`Family::eliminator_type`, which derives the type and ordered binder prefix
-for direct families. If any field is a recursive function, the probe instead
+Kani. The probe uses `Family::eliminator_type` to derive the type and ordered
+binder prefix for direct families. If any field is a recursive function, it instead
 checks the entire family against `Family::function_eliminator` because even
 the other constructors' rules bind the higher-order minors.
-Release builds and compares its own expected RHS terms for direct families
-and [closed singletons](singletons.md) in `src/export/recursive.rs` before
-publication. Small singleton elimination requires no rules. The isolated matcher neither
+Release independently checks the telescope, minor, fields and recursive calls
+in `src/export/inductive/schema.rs` (`rule`, `rule_application` and `hypothesis`)
+before publication. The isolated matcher neither
 authorizes declarations nor changes reduction or release acceptance.
 
 ## Contract
@@ -92,42 +91,38 @@ nullary constructor, `true` instead of the Bool field, swapped `Fork` fields
 and calls, and `West.rec` instead of `East.rec` for `West.link`. The Lean
 comparison is test-only and occurs after checking the Rust result.
 
-The locked release executable accepts `Fork` through the direct schema,
-`Token` through the singleton schema and `Flag` through the general structure
-schema. `check_export` rejects all 12 `Fork` mutations and both `Token` mutations
-at `recursor computation rule`. Substituting `true` for the bound `Flag` field
-is an isolated mismatch, but release declines it (`structure conversion`)
-without authorizing the group. Valid `West` still exits 2 (`group size`).
+The locked release executable accepts `Token`, `Flag`, `Fork` and `West`.
+`check_export` rejects all 16 mutations at `inductive eliminator or rule`,
+including the wrong `Flag` argument and the wrong mutual target. It still
+declines a group marked as nested. These results are inherited from the
+pinned production schema, not new acceptance authority for the probe.
 
 The script also streams unmodified `cb9adefe` `bad/bugs` files from the VM
 archive to locked release `leanfish` and replays them separately with Lean:
 
 | File stem | Lean rejection while replaying | First release stop |
 | --- | --- | --- |
-| `unit-rec-rule` | `badR` | line 26, `PUnit`: `invalid: recursor computation rule` |
-| `rec-rule-wrong-arg` | `bad` | line 120, `Eq.ndrec`: `unsupported: constant in scoped product` |
-| `rec-rule-ill-founded` | `boom` | line 137, `Or`: `unsupported: group size` |
-| `nested-rec-rule-nfields` | `bad` | line 139, `Subsingleton`: `unsupported: structure formation or field` |
+| `unit-rec-rule` | `badR` | line 26, `PUnit`: `invalid: inductive eliminator or rule` |
+| `rec-rule-wrong-arg` | `bad` | line 276, `W`: `invalid: inductive eliminator or rule` |
+| `rec-rule-ill-founded` | `boom` | line 249, `Classical.choice`: `unsupported: axiom` |
+| `nested-rec-rule-nfields` | `bad` | line 651, `T`: `unsupported: nested inductive recursors` |
 
-Both the `PUnit` prefix and the full `unit-rec-rule` stream exit 1. This
-rejection is already present on the LEAN-56 base. The other three exit 2
-after passing `False` and `Eq`;
-the last two also pass `Bool`. The script checks the first unsupported line
-by replaying prefixes, since `Or` and the previously blocking `False` give
-the same `group size` diagnostic on their respective revisions.
-None of these declines verifies a forged RHS.
-Beyond the supported schemas, production needs verified branch layouts for the
-missing single and mutual families (LEAN-15/18 and LEAN-37/40; handoff P-1203).
-Nested and indexed calls need additional metadata and are not handled.
+The script checks the prefix just before each stopping declaration, the prefix
+including it and the full stream. Before `PUnit` there is no checked declaration;
+the other three preceding prefixes pass. Ending at an intermediate projection
+instead can report an unchecked expression before its enclosing declaration.
+Neither exit 2 verifies a forged RHS. The isolated interface needs additional
+metadata for nested and indexed calls (family owners LEAN-15/18 and LEAN-37/40;
+handoff P-1203).
 
-Local `scripts/check-arena.py` replay, `8de7d1f07ad463ab84623f0becc4e5fd3559a87f`
-versus the R-1071 merge (`src` tree `ef5839887d559558c94006db858ff58fe0d2791d`):
-all 493 outcomes unchanged. Both accepted 64 valid files, rejected 69 bad files
-(41 invalid, 28 malformed) and declined 194 good and 166 bad files. No wrong
+Local `scripts/check-arena.py` replay, `33c54438ad98691354c79accf37a49d319593d74`
+versus the R-1376 merge (`src` tree `abb7341f6c9a93b4730f53a1f250e7404e4dd359`):
+all 493 outcomes unchanged. Both accepted 166 valid files, rejected 144 bad files
+(115 invalid, 29 malformed) and declined 92 good and 91 bad files. No wrong
 decisions, losses, crashes, timeouts or other errors. `structures::frozen_progress`
-on the same paths reported 43,948 decoded records, 2,631 published signatures
-and 757 published groups on each side, with identical first stops.
-**Zero new fully checked files or verified declarations.** The 12 decisions
+on the same paths reported 162,218 decoded records, 6,960 published signatures
+and 1,509 published groups on each side, with identical first stops.
+**Zero new fully checked files or verified declarations.** The 177 decisions
 restored relative to the stale head are inherited, not equation-checker gains.
 This is not independent measurement. Factory publication, paired public and
 full Mathlib replay on the exact integrated head and refreshed base, CI and
