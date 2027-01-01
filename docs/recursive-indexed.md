@@ -173,8 +173,9 @@ verify_pair
 
 `test-kani-setup.sh` checks concurrent setup and proof runs with simulated
 tools, then runs the real combined proof suite. Each simulated run must
-include at least 62 distinct invocations, including `uniform_prefix_at_depth`
-and `no_family_in_indices` alongside the existing gates in
+include at least 64 distinct invocations, including `uniform_prefix_at_depth`,
+`no_family_in_indices`, `prop_elimination_scope` and `prop_motive_matches_scope`
+alongside the existing gates in
 `scripts/test-kani-concurrency.sh`. `OLD_BIN` and `NEW_BIN`
 are the Lean 4.37.1 and 4.38.0-rc1 bin directories.
 
