@@ -176,7 +176,12 @@ and `DistinctAliasMaximum5` instead pass successive prefix maxima of 96
 down to 93 or 92 parameters beneath `imax (_, 0)`. The pinned differential
 checks the valid group, a forged final rule argument, a changed relevant
 level, an unbound argument and a missing argument at each width. The distinct
-cases put the unbound argument in the discarded slot. `large_structure_rollback`
+cases put the unbound argument in the discarded slot. `EqualAliasMaximum`
+and `SuccessorAliasMaximum` instead nest five live `imax` joins with the
+96-parameter maximum on the left and either that maximum or its successor
+as the innermost right operand. Each checks a single alias field, including
+raising its universe beyond the family bound. The `Pi` variants also test
+the alias as the domain of a function returning `Prop`. `large_structure_rollback`
 checks that none of these forgeries or the mistyped dependent index in
 `DepIndex` publishes a group or alters prior declarations.
 

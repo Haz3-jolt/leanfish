@@ -78,13 +78,14 @@ impl Normal {
         }
     }
 
-    fn insert(&mut self, atom: Atom, budget: &mut usize) -> Result<(), CheckError> {
+    fn insert(&mut self, atom: Atom, budget: &mut usize) -> Result<Atom, CheckError> {
         *budget = budget.checked_sub(self.0.len() + 1).ok_or(LIMIT)?;
-        if !self.0.iter().any(|old| old.dominates(atom)) {
-            self.0.retain(|old| !atom.dominates(*old));
-            self.0.push(atom);
+        if let Some(cover) = self.0.iter().find(|old| old.dominates(atom)) {
+            return Ok(*cover);
         }
-        Ok(())
+        self.0.retain(|old| !atom.dominates(*old));
+        self.0.push(atom);
+        Ok(atom)
     }
 
     fn successor(&self, budget: &mut usize) -> Result<Self, CheckError> {
@@ -105,7 +106,10 @@ impl Normal {
         for left in &self.0 {
             if imax {
                 for right in &rhs.0 {
-                    result.insert(left.when_positive(*right), budget)?;
+                    let cover = result.insert(left.when_positive(*right), budget)?;
+                    if cover.dominates(*left) {
+                        break;
+                    }
                 }
             } else {
                 result.insert(*left, budget)?;

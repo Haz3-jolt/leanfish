@@ -46,6 +46,10 @@ fn large_structure_rollback() {
         ("AliasMaximum800", 4),
         ("DistinctAliasMaximum4", 4),
         ("DistinctAliasMaximum5", 4),
+        ("EqualAliasMaximum", 4),
+        ("SuccessorAliasMaximum", 4),
+        ("PiEqualAliasMaximum", 4),
+        ("PiSuccessorAliasMaximum", 4),
         ("Maximum96", 3),
         ("DistinctMaximum96", 3),
         ("Wide225000", 3),
@@ -99,6 +103,10 @@ fn large_structure_rollback() {
         "AliasMaximum800",
         "DistinctAliasMaximum4",
         "DistinctAliasMaximum5",
+        "EqualAliasMaximum",
+        "SuccessorAliasMaximum",
+        "PiEqualAliasMaximum",
+        "PiSuccessorAliasMaximum",
     ] {
         for (fault, reason) in [
             ("scope", "unbound universe parameter"),

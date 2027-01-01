@@ -88,6 +88,10 @@ in its guard. Thus activation and positive value coincide.
   to every offset and includes unconditional one, even when all atoms vanish.
 - `max` takes the union. `imax u v` is zero when `v` is zero and `max u v`
   otherwise. Keep `v` and conjoin each guard in `u` with each guard in `v`.
+  `Normal::insert` returns the retained atom covering each candidate. If
+  it also covers the original left atom, stop processing that atom: further
+  conjunctions can only restrict its guard. Covering just the current
+  conjunction does not suffice, as another right guard may be active alone.
 - Discard an atom only if another requires a subset of its guard and covers
   its value: the same variable at least as high, or a constant covered by
   the other's minimum active value. Sorting then gives structural comparison.
@@ -414,7 +418,9 @@ For two well-formed atoms over two parameters, arbitrary `u32` offsets and
 parameter values, Kani checks that dominance implies pointwise inequality,
 that increment with unconditional one gives successor or detects overflow,
 and that guarding the left atom by the right and keeping the right gives
-natural-number `imax`. The evaluation specification uses `u64`. This does
+natural-number `imax`. It also checks that dominance survives strengthening
+the dominated atom's guard by an arbitrary third atom, the local implication
+used to stop a live join. The evaluation specification uses `u64`. This does
 not verify entire normal forms, set minimization, substitution, interning,
 or completeness of equality.
 

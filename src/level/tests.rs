@@ -60,6 +60,29 @@ fn discarded_imax_checks_scope_without_normalizing_or_poisoning_live_uses() {
 }
 
 #[test]
+fn live_imax_stops_only_when_the_original_atom_is_covered() {
+    let left = Atom::parameter(0);
+    let first = Atom::parameter(1);
+    let second = Atom::parameter(2);
+    let lower = Normal(vec![left]);
+    for cover in [left, left.successor().unwrap()] {
+        let upper = Normal(vec![cover, first, second]);
+        let mut budget = upper.0.len() + 1;
+        assert!(lower.join(&upper, true, &mut budget).unwrap() == upper);
+        assert_eq!(budget, 0);
+    }
+
+    let partial = Normal(vec![left.when_positive(first), second]);
+    let mut budget = partial.0.len() + 1;
+    let incomplete = lower.join(&partial, true, &mut budget);
+    assert!(matches!(incomplete, Err(LIMIT)));
+    budget = 2 * (partial.0.len() + 1);
+    let joined = lower.join(&partial, true, &mut budget).unwrap();
+    assert!(joined.0.contains(&left.when_positive(second)));
+    assert!(!joined.0.contains(&left));
+}
+
+#[test]
 fn field_bound_is_not_impredicative_product() {
     let levels = Levels(vec![
         Param(PARAMS[0]),
