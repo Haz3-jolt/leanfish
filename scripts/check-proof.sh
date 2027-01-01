@@ -23,7 +23,8 @@ for harness in export::projection::parameter_selection_and_lift export::projecti
                export::v31::proofs::exact_version export::v31::proofs::polymorphic_values \
                export::recursive::direct_call_operand \
                export::inductive::motive_universes \
-               export::structure::proofs::{structure_formation,structure_rule} \
+               natural::{decimal_and_typing,constructor_offset} \
+               export::structure::proofs::{structure_formation,structure_rule,natural_identity} \
                indexed::schema::proof::indexed_{constructor,elimination,computation} \
                export::structure::singleton::singleton_elimination \
                kernel::eta::proofs::fresh_index kernel::eta::proofs::typed_expansion \

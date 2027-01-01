@@ -167,7 +167,7 @@ pub(super) fn check_declaration(
     };
     if allows_scoped_products
         && let Err(Unsupported(_)) = result
-        && (result == Err(product::DOMAIN) || simple.saw_product_domain)
+        && (matches!(result, Err(product::DOMAIN | product::NAT)) || simple.saw_product_domain)
     {
         return product::check(arena, declaration, declarations, theorem);
     }
@@ -276,6 +276,7 @@ fn check_simple_domain(
         Expr::Const { .. } => Err(Unsupported("constant in a type")),
         Expr::App { .. } => Err(Unsupported("application in a type")),
         Expr::Lam { .. } => Err(Invalid("lambda used as a type")),
+        Expr::Nat(_) => Err(Invalid("natural used as a type")),
     }
 }
 
@@ -300,6 +301,13 @@ fn type_head<'a>(
     let Expr::Const { name, levels } = expr else {
         return Ok(expr);
     };
+    if arena
+        .nat
+        .as_ref()
+        .is_some_and(|nat| nat.constants()[0] == *name)
+    {
+        return Err(product::NAT);
+    }
     with_constant(
         declarations,
         *name,
@@ -461,6 +469,7 @@ fn infer<const DEFINITION: bool>(
     'visit: loop {
         let mut replacement = None;
         let mut ty = match *arena.get(value) {
+            Expr::Nat(_) => return Err(product::NAT),
             Expr::Lam { domain, body } => {
                 let binder = simple.binder(arena, &mut context, domain, scope)?;
                 context.push(binder);

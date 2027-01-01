@@ -1,7 +1,7 @@
 # Scoped product domains (LEAN-22)
 
 When the [format profile](export31.md) permits it, `check_declaration` restarts
-both walks on `product::DOMAIN` or a later `Unsupported` after a product binder.
+both walks on `product::DOMAIN`, `product::NAT` or a later `Unsupported` after a product binder.
 `arrow_binder_then_quantified_argument` exercises a `P → P` binder followed
 by an ignored quantified argument: the argument still has to be a proposition,
 not a product ending in a proof. The retry in `src/kernel/product.rs` starts
@@ -12,7 +12,8 @@ names, binder info and level normalization. They **never** cache typing:
 infer both uses of an open expression in their own contexts.
 The fallback shares only the earlier verified declarations with the simple
 walk. On a constant, `with_constant` checks lookup, arity and caller scope;
-even a valid reference then declines because `Node` cannot represent it.
+only the [authenticated Nat family and constructors](naturals.md) can then
+use their closed verified signatures in this walk.
 `product_fallback_checks_constant_arguments` exercises this boundary.
 
 * Infer `Sort u : Sort (succ u)`. Look up `#i` in the prefix before its
@@ -23,15 +24,17 @@ even a valid reference then declines because `Node` cannot represent it.
   For a lambda with the same domain, infer the body type in that context
   and build the corresponding product. No proposition shortcut skips a
   domain, even when `v = 0`.
-* For `f a`, require a product type of `f` and exact equality of the
-  inferred argument type and domain. Substitute **a**, not its type, in
+* For `f a`, require a product type of `f` and equality of the
+  inferred argument type and domain, including the limited natural index
+  conversion. Substitute **a**, not its type, in
   the codomain. At cutoff `d`, keep smaller indices, replace `#d` by
   `a` lifted by `d`, and lower larger indices by one. Lifting shifts only
   indices at or above the cutoff. Only a binder body increases the cutoff.
 * Require the declared type to inhabit a sort, specifically `Prop` for a
   theorem. For both theorems and safe definitions, compare its whole syntax
   with the inferred type of the value. A mismatch at an
-  application may require conversion, so decline it. There is no rule for
+  application may require further conversion, so decline it unless the
+  natural index comparison decides it. There is no rule for
   proof irrelevance, eta, beta reduction or constant unfolding here. Exceeding
   128 recursive steps per descent or 100,000 combined inference and rewrite
   visits per declaration also declines. The level budget applies separately.
@@ -48,8 +51,8 @@ even a valid reference then declines because `Node` cannot represent it.
   LEAN-14 `level::product_universes` checks the fold up to four domains over
   three numeric levels. Actual sort IDs are **not** numbers to maximize:
   production uses the guarded level join, not the proof callback.
-* `application`: arbitrary inputs select the codomain and substitution of
-  the supplied term exactly for a product and matching domain ID.
+* `application`: with the exact-ID comparator, arbitrary inputs select the
+  codomain and substitution exactly for a product and matching domain ID.
 * `binder_cutoffs` checks child selection, binder depth and reconstruction
   for arbitrary children and all reachable cutoffs. `variable_edits` checks
   the index laws, overflow and replacement callback arguments for arbitrary

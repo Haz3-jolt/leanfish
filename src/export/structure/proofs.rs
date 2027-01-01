@@ -1,6 +1,64 @@
 use super::*;
 
 #[kani::proof]
+#[kani::unwind(8)]
+fn natural_identity() {
+    let mut arena = Arena::default();
+    let one = arena.levels.push(1, Level::Succ(LevelId::ZERO)).unwrap();
+    let type_one: bool = kani::any();
+    let level = if type_one { one } else { LevelId::ZERO };
+    let sort = arena.push(0, Expr::Sort(level)).unwrap();
+    let targets: [NameId; 3] = kani::any();
+    let mut constant = |index, name| {
+        arena
+            .push(
+                index,
+                Expr::Const {
+                    name,
+                    levels: Box::new([]),
+                },
+            )
+            .unwrap()
+    };
+    let zero = constant(1, targets[0]);
+    let domain = constant(2, targets[1]);
+    let body = constant(3, targets[2]);
+    let succ = arena.push(4, Expr::Pi { domain, body }).unwrap();
+    let direct: bool = kani::any();
+    let polymorphic: bool = kani::any();
+    let signature = |name, ty| Signature {
+        name: NameId(name),
+        params: vec![],
+        ty,
+        identity_domain: None,
+        recursor: None,
+    };
+    let mut family = signature(1, sort);
+    if polymorphic {
+        family.params.push(NameId(5));
+    }
+    let mut rec = signature(4, sort);
+    rec.recursor = direct.then_some(Recursor::Direct);
+    let group = CheckedGroup(vec![family, signature(2, zero), signature(3, succ), rec]);
+    let canonical: [Option<NameId>; 3] = kani::any();
+    let found = group.recognize_nat(&arena, |parent, text| match (parent.0, text) {
+        (0, "Nat") => canonical[0],
+        (1, "zero") => canonical[1],
+        (1, "succ") => canonical[2],
+        _ => None,
+    });
+    let names = [NameId(1), NameId(2), NameId(3)];
+    let exact = type_one
+        && !polymorphic
+        && direct
+        && targets == [NameId(1); 3]
+        && canonical == names.map(Some);
+    assert_eq!(found.map(|nat| nat.constants()), exact.then_some(names));
+    kani::cover!(exact);
+    kani::cover!(!exact && canonical == names.map(Some) && targets[1] != NameId(1));
+}
+
+#[kani::proof]
 #[kani::unwind(4)]
 fn structure_formation() {
     use crate::term::{model_expr_id as id, model_index};

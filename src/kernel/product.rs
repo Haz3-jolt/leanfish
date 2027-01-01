@@ -1,7 +1,7 @@
 use super::{Declarations, with_constant};
 use crate::CheckError::{self, Invalid, Unsupported};
 use crate::level::Scope;
-use crate::term::{Arena, Expr, ExprId, Theorem};
+use crate::term::{Arena, Expr, ExprId, NameId, Theorem};
 use std::collections::HashMap;
 
 #[cfg(kani)]
@@ -10,6 +10,7 @@ mod proofs;
 mod tests;
 
 pub(super) const DOMAIN: CheckError = Unsupported("product as a binder domain");
+pub(super) const NAT: CheckError = Unsupported("natural in simple judgment");
 const LIMIT: CheckError = Unsupported("scoped product limit");
 const CONVERSION: CheckError = Unsupported("product requires conversion");
 const DEPTH: usize = 128;
@@ -20,6 +21,8 @@ type Checked<T> = Result<T, CheckError>;
 #[cfg_attr(kani, derive(kani::Arbitrary))]
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 enum Node {
+    Nat(ExprId),
+    Const(NameId),
     Sort(usize),
     Var(usize),
     Pi(Id, Id),
@@ -48,11 +51,13 @@ impl Node {
         self,
         argument: Id,
         actual: Id,
-        mismatch: impl FnOnce(Id, Id) -> CheckError,
+        compare: impl FnOnce(Id, Id) -> Checked<()>,
     ) -> Checked<(Id, Edit)> {
         match self {
-            Self::Pi(domain, body) if domain == actual => Ok((body, Edit::Substitute(argument))),
-            Self::Pi(domain, _) => Err(mismatch(actual, domain)),
+            Self::Pi(domain, body) => {
+                compare(actual, domain)?;
+                Ok((body, Edit::Substitute(argument)))
+            }
             Self::App(..) => Err(CONVERSION),
             _ => Err(Invalid("expected a function")),
         }
@@ -69,7 +74,7 @@ impl Node {
             Self::App(function, argument) => {
                 Self::App(visit(function, depth)?, visit(argument, depth)?)
             }
-            Self::Sort(_) | Self::Var(_) => self,
+            Self::Sort(_) | Self::Var(_) | Self::Nat(_) | Self::Const(_) => self,
         })
     }
 }
@@ -115,7 +120,7 @@ struct Checker<'a> {
     remaining: usize,
 }
 
-impl Checker<'_> {
+impl<'a> Checker<'a> {
     fn intern(&mut self, node: Node) -> Id {
         *self.ids.entry(node).or_insert_with(|| {
             let id = self.nodes.len();
@@ -132,7 +137,7 @@ impl Checker<'_> {
     fn rewrite(&mut self, id: Id, edit: Edit, depth: usize, fuel: usize) -> Checked<Id> {
         let fuel = self.step(fuel)?;
         let node = match self.nodes[id] {
-            Node::Sort(_) => return Ok(id),
+            Node::Sort(_) | Node::Const(_) | Node::Nat(_) => return Ok(id),
             Node::Var(index) => edit.variable(index, depth, |argument, shift| {
                 let lifted = self.rewrite(argument, Edit::Lift(shift), 0, fuel)?;
                 Ok(self.nodes[lifted])
@@ -144,25 +149,87 @@ impl Checker<'_> {
         Ok(self.intern(node))
     }
 
-    fn mismatch(&self, mut actual: Id, mut expected: Id) -> CheckError {
+    fn numeral(&mut self, mut id: Id) -> Checked<Option<(&'a [u8], usize)>> {
+        let Some(nat) = &self.arena.nat else {
+            return Ok(None);
+        };
+        let [_, zero, succ] = nat.constants();
+        let mut successors = 0;
         loop {
-            match (self.nodes[actual], self.nodes[expected]) {
-                (Node::App(..), _) | (_, Node::App(..)) => return CONVERSION,
-                (Node::Pi(left, body), Node::Pi(right, other)) => {
-                    (actual, expected) = if left != right {
-                        (left, right)
-                    } else {
-                        (body, other)
+            match self.nodes[id] {
+                Node::Nat(expr) => {
+                    let Expr::Nat(value) = self.arena.get(expr) else {
+                        return Err(CONVERSION);
                     };
+                    self.remaining = self
+                        .remaining
+                        .checked_sub(value.digits().len() / 64)
+                        .ok_or(LIMIT)?;
+                    return Ok(Some((value.digits(), successors)));
                 }
-                _ => return Invalid("product type mismatch"),
+                Node::Const(name) if name == zero => return Ok(Some((b"0", successors))),
+                Node::App(function, argument) if self.nodes[function] == Node::Const(succ) => {
+                    self.remaining = self.remaining.checked_sub(1).ok_or(LIMIT)?;
+                    successors += 1;
+                    id = argument;
+                }
+                _ => return Ok(None),
             }
+        }
+    }
+
+    fn compare(&mut self, actual: Id, expected: Id, fuel: usize) -> Checked<()> {
+        if actual == expected {
+            return Ok(());
+        }
+        let fuel = self.step(fuel)?;
+        match (self.nodes[actual], self.nodes[expected]) {
+            (Node::Pi(left, body), Node::Pi(right, other)) => {
+                self.compare(left, right, fuel)?;
+                self.compare(body, other, fuel)
+            }
+            (Node::App(left, arg), Node::App(right, other)) => {
+                if left != right {
+                    if !matches!(
+                        (self.nodes[left], self.nodes[right]),
+                        (Node::App(..), Node::App(..))
+                    ) {
+                        return Err(CONVERSION);
+                    }
+                    self.compare(left, right, fuel)?;
+                }
+                if arg == other {
+                    return Ok(());
+                }
+                if let (Some((first, steps)), Some((second, more))) =
+                    (self.numeral(arg)?, self.numeral(other)?)
+                {
+                    let equal = if steps >= more {
+                        crate::natural::plus_equals(first, steps - more, second)
+                    } else {
+                        crate::natural::plus_equals(second, more - steps, first)
+                    };
+                    if equal {
+                        return Ok(());
+                    }
+                    if matches!(self.nodes[left], Node::Var(_)) {
+                        return Err(Invalid("unequal natural indices"));
+                    }
+                }
+                Err(CONVERSION)
+            }
+            (Node::App(..), _) | (_, Node::App(..)) => Err(CONVERSION),
+            _ => Err(Invalid("product type mismatch")),
         }
     }
 
     fn infer(&mut self, expr: ExprId, fuel: usize) -> Checked<(Id, Id)> {
         let fuel = self.step(fuel)?;
         let (term, ty) = match *self.arena.get(expr) {
+            Expr::Nat(ref value) => {
+                let name = value.infer(self.arena.nat.as_ref())?;
+                (Node::Nat(expr), self.intern(Node::Const(name)))
+            }
             Expr::Sort(level) => {
                 let sort = self.scope.sort(level)?;
                 let successor = self.scope.sort_type(level)?;
@@ -176,9 +243,19 @@ impl Checker<'_> {
                 )
             }
             Expr::Const { name, ref levels } => {
-                return with_constant(self.declarations, name, levels, &mut self.scope, |_, _| {
-                    Err(Unsupported("constant in scoped product"))
-                });
+                let ty =
+                    with_constant(self.declarations, name, levels, &mut self.scope, |ty, _| {
+                        Ok(ty)
+                    })?;
+                if !self
+                    .arena
+                    .nat
+                    .as_ref()
+                    .is_some_and(|nat| nat.constants().contains(&name))
+                {
+                    return Err(Unsupported("constant in scoped product"));
+                }
+                (Node::Const(name), self.infer(ty, fuel)?.0)
             }
             ref binder @ (Expr::Pi { domain, body } | Expr::Lam { domain, body }) => {
                 let (domain, ty) = self.infer(domain, fuel)?;
@@ -200,7 +277,7 @@ impl Checker<'_> {
                 let (argument, ty) = self.infer(argument, fuel)?;
                 let (body, edit) =
                     self.nodes[function_ty].application(argument, ty, |actual, expected| {
-                        self.mismatch(actual, expected)
+                        self.compare(actual, expected, DEPTH)
                     })?;
                 let result = self.rewrite(body, edit, 0, DEPTH)?;
                 (Node::App(function, argument), result)
@@ -231,8 +308,5 @@ pub(super) fn check(
         return Err(Invalid("expected a proposition"));
     }
     let (_, actual) = checker.infer(declaration.value, DEPTH)?;
-    if actual != expected {
-        return Err(checker.mismatch(actual, expected));
-    }
-    Ok(())
+    checker.compare(actual, expected, DEPTH)
 }

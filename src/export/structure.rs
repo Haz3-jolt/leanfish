@@ -16,12 +16,22 @@ use schema::{Mismatch, Node, Schema};
 #[derive(Debug, Eq, PartialEq)]
 pub struct CheckedGroup(Vec<Signature>);
 
+#[cfg_attr(kani, derive(kani::Arbitrary))]
+pub(crate) struct CheckedNat([NameId; 3]);
+
+impl CheckedNat {
+    pub fn constants(&self) -> [NameId; 3] {
+        self.0
+    }
+}
+
 fn project(arena: &Arena, params: &[NameId], id: ExprId) -> Result<Node<NameId, ExprId>, Mismatch> {
     let param = |level| match arena.levels.get(level) {
         Some(Level::Param(name)) => Ok(name),
         _ => Err(Mismatch::Conversion),
     };
     Ok(match *arena.get(id) {
+        Expr::Nat(_) => return Err(Mismatch::Conversion),
         Expr::Sort(level) => Node::Sort(param(level)?),
         Expr::Const { name, ref levels } => schema::constant(name, params, levels, param)?,
         Expr::BVar(index) => Node::Var(index),
@@ -192,6 +202,51 @@ impl Inductive {
 }
 
 impl CheckedGroup {
+    pub(crate) fn natural(
+        &self,
+        decoder: &Decoder<impl BufRead>,
+        arena: &Arena,
+    ) -> Option<CheckedNat> {
+        self.recognize_nat(arena, |parent, text| {
+            decoder
+                .canonical
+                .get(&(parent, super::Component::Str(text.into())))
+                .copied()
+        })
+    }
+
+    fn recognize_nat(
+        &self,
+        arena: &Arena,
+        named: impl Fn(NameId, &str) -> Option<NameId>,
+    ) -> Option<CheckedNat> {
+        let [family, zero, succ, rec] = self.0.as_slice() else {
+            return None;
+        };
+        let is_nat = |id| {
+            matches!(arena.get(id), Expr::Const { name, levels }
+            if *name == family.name && levels.is_empty())
+        };
+        let Expr::Sort(level) = *arena.get(family.ty) else {
+            return None;
+        };
+        let Expr::Pi { domain, body } = *arena.get(succ.ty) else {
+            return None;
+        };
+        (matches!(rec.recursor, Some(Recursor::Direct))
+            && family.params.is_empty()
+            && zero.params.is_empty()
+            && succ.params.is_empty()
+            && matches!(arena.levels.get(level), Some(Level::Succ(LevelId::ZERO)))
+            && is_nat(zero.ty)
+            && is_nat(domain)
+            && is_nat(body)
+            && named(NameId(0), "Nat") == Some(family.name)
+            && named(family.name, "zero") == Some(zero.name)
+            && named(family.name, "succ") == Some(succ.name))
+        .then_some(CheckedNat([family.name, zero.name, succ.name]))
+    }
+
     pub(super) fn new(
         family: Signature,
         constructors: impl IntoIterator<Item = Signature>,
@@ -216,6 +271,20 @@ impl CheckedGroup {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copied_natural_annotations_preserve_value() {
+        let arena = Arena::default();
+        let literal = |bytes: &[u8]| Expr::Nat(crate::natural::Natural::parse(bytes).unwrap());
+        let original = literal(b"55296");
+        for lift in [0, 2] {
+            assert_eq!(
+                annotation(&arena, &original, &literal(b"055296"), lift),
+                Ok(())
+            );
+            assert!(annotation(&arena, &original, &literal(b"55297"), lift).is_err());
+        }
+    }
 
     fn signature(name: u32) -> Signature {
         Signature {

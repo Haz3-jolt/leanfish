@@ -47,7 +47,9 @@ fn application() {
     let function: Node = kani::any();
     let argument: Id = kani::any();
     let actual: Id = kani::any();
-    let result = function.application(argument, actual, |_, _| CONVERSION);
+    let result = function.application(argument, actual, |left, right| {
+        (left == right).then_some(()).ok_or(CONVERSION)
+    });
     match function {
         Node::Pi(domain, body) if domain == actual => {
             assert_eq!(result, Ok((body, Edit::Substitute(argument))));

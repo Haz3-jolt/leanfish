@@ -7,7 +7,8 @@ lookup, application, parameter pairing, level and prefix lemmas below,
 the [definition lemmas](definitions.md), [scoped product steps](products.md),
 the [inductive telescope lemma](inductives.md), selected [structure](structures.md)
 and [enumeration rules](enumerations.md), [singleton elimination and motive
-universe checks](singletons.md) and [bounded indexed schema checks](indexed.md)
+universe checks](singletons.md), [bounded natural checks](naturals.md) and
+[bounded indexed schema checks](indexed.md)
 are machine-checked.
 Separate bounded proofs cover [recursive fields and operands](recursive.md)
 in production and [function eta](eta.md) in the test/Kani-only module.
@@ -47,7 +48,9 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    requires exactly `fn` and `arg`, both earlier expression IDs. `lam` and `forallE`
    validate the binder's name and one of `default`, `implicit`, `strictImplicit`,
    `instImplicit` before discarding both. `bvar` stores a relative index, not
-   a typing judgment. Even unused nodes must decode; open syntax need not be
+   a typing judgment. A 3.2.0 `natVal` requires both decimal syntax and
+   the [authenticated Nat group](naturals.md), even when unused.
+   Even unused nodes must decode; open syntax need not be
    closed in isolation. Each use must be checked in its context, including
    the exact prefix match described below for theorems only.
 5. For `thm` and `def`, name zero denotes the anonymous name. `type` and `value` already exist,
@@ -446,7 +449,7 @@ Exit 2 declines other format versions, universe resource limits,
 mutual groups, axioms, unsafe or partial definitions, opaque declarations,
 quotients, inductives outside the [supported schemas](inductives.md), recursive
 reduction, type aliases, lets, projections,
-literals and expression metadata. Outside the scoped product fragment the
+non-natural literals and expression metadata. Outside the scoped product fragment the
 checker also declines applications in types, general products as theorem terms and
 computed types as `Sort` arguments. Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the
