@@ -71,7 +71,7 @@ fn enumeration_checks_the_unselected_minor() {
     let forged = valid.replace(r#""fn":28,"arg":24"#, r#""fn":28,"arg":5"#);
     assert_eq!(
         verdict(&forged, "invalid"),
-        "invalid: enumeration minor type\n"
+        "invalid: product type mismatch\n"
     );
 }
 
@@ -87,7 +87,7 @@ fn indexed_computation_checks_the_witness() {
     let forged = valid.replace(r#""arg":47,"fn":58"#, r#""arg":13,"fn":58"#);
     assert_eq!(
         verdict(&forged, "invalid"),
-        "invalid: indexed computation\n"
+        "invalid: product type mismatch\n"
     );
 }
 
@@ -211,27 +211,41 @@ fn unsupported_prerequisites() {
         "unsupported",
     );
     verdict(
-        &append(&valid, &[app(7, 6, 0), opaque(2, 7, 0)]),
-        "unsupported",
-    );
-    verdict(
         &append(&valid, &[json!({"ie":7,"natVal":0})]),
         "unsupported",
     );
+}
+
+#[test]
+fn scoped_type_conversion() {
+    verdict(
+        &append(primitives(), &[app(7, 6, 0), opaque(2, 7, 0)]),
+        "invalid",
+    );
     let mut polymorphic = opaque(1, 7, 0);
     polymorphic["opaque"]["levelParams"] = json!([3]);
-    for (decl, levels) in [(polymorphic, json!([0])), (definition(1, 7, 0), json!([]))] {
+    for (decl, levels, other, expected) in [
+        (polymorphic, json!([0]), json!([1]), "invalid"),
+        (definition(1, 7, 0), json!([]), json!([]), ""),
+    ] {
         let input = append(
             &sorts(),
             &[
                 decl,
                 json!({"ie":8,"const":{"name":1,"us":levels}}),
-                binder(9, "forallE", 8, 8),
+                json!({"ie":9,"const":{"name":1,"us":other}}),
                 binder(10, "lam", 8, 1),
-                opaque(2, 9, 10),
             ],
         );
-        verdict(&input, "unsupported");
+        for (result, verdict_kind) in [(8, ""), (9, expected), (0, expected)] {
+            verdict(
+                &append(
+                    &input,
+                    &[binder(11, "forallE", 8, result), opaque(2, 11, 10)],
+                ),
+                verdict_kind,
+            );
+        }
     }
 }
 

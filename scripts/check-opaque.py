@@ -25,7 +25,7 @@ def run(binary, directory):
     if revision not in subprocess.check_output(["lean", "--version"], text=True):
         raise SystemExit("expected Lean 4.38.0-rc1")
     subprocess.run(["lean", "-R", source.parent, "-o", directory / "Opaque.olean", source], check=True)
-    for name in ["Hidden", "useLeft", "same", "atProp"]:
+    for name in ["Hidden", "useLeft", "same", "wrappedSame", "atProp"]:
         data = subprocess.check_output(
             ["leanexport", "Opaque", "--", name], env={**os.environ, "LEAN_PATH": str(directory)}
         )
@@ -44,6 +44,14 @@ def run(binary, directory):
             diagnostic = b"(kernel) application type mismatch"
         elif name == "same":
             expressions[records[-1]["def"]["type"]]["forallE"]["body"] = prop
+            diagnostic = b"(kernel) declaration type mismatch"
+        elif name == "wrappedSame":
+            result = records[-1]["thm"]["type"]
+            for _ in range(3):
+                result = expressions[result]["forallE"]["body"]
+            expressions[result]["app"]["arg"] = next(
+                expr["ie"] for expr in expressions if expr.get("bvar") == 1
+            )
             diagnostic = b"(kernel) declaration type mismatch"
         else:
             expressions[records[-1]["thm"]["value"]]["const"]["us"] = []

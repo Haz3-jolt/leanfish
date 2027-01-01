@@ -1,12 +1,6 @@
 use super::{Arena, CheckError, Declarations, Invalid, Judgment, Theorem, check_declaration};
 use crate::term::Signature;
 
-impl Signature {
-    pub(super) fn is_rigid(&self) -> bool {
-        self.is_opaque && self.params.is_empty()
-    }
-}
-
 impl Judgment<'_> {
     pub(crate) fn check_entry(
         self,
@@ -31,14 +25,13 @@ impl Judgment<'_> {
             return Err(Invalid("duplicate declaration name"));
         }
         let transparent = matches!(self, Self::Definition);
-        let is_opaque = matches!(self, Self::Opaque);
         check(&declaration, self)?;
         Ok(Signature {
             name: declaration.name,
             params: declaration.params,
             ty: declaration.ty,
-            definition: transparent.then_some(declaration.value),
-            is_opaque,
+            inductive: None,
+            body: transparent.then_some(declaration.value),
             recursor: None,
         })
     }
@@ -109,12 +102,11 @@ fn admission() {
             kani::cover!(!opaque);
             let checked = result.unwrap();
             assert_eq!(checked.name, name);
+            assert!(checked.inductive.is_none());
             assert!(checked.recursor.is_none());
             assert_eq!(checked.ty, ty);
             assert_eq!(checked.params, params[..count]);
-            assert_eq!(checked.definition, if opaque { None } else { Some(value) });
-            assert_eq!(checked.is_opaque, opaque);
-            assert_eq!(checked.is_rigid(), opaque && count == 0);
+            assert_eq!(checked.body, if opaque { None } else { Some(value) });
         }
     }
 }
@@ -148,7 +140,7 @@ mod tests {
                 .check_entry(&arena, decl, &Declarations::new(), true)
                 .unwrap();
             assert_eq!(checked.ty, ty);
-            assert_eq!(checked.definition, expected);
+            assert_eq!(checked.body, expected);
         }
     }
 }

@@ -61,10 +61,38 @@ fn check_records<R: BufRead>(
             judgment.check_entry(&arena, declaration, declarations, allows_scoped_products)?;
         declarations.insert(checked.name, checked);
     }
+    arena.check_pending()?;
     if declarations.is_empty() {
         return Err(CheckError::Malformed("no checked declaration"));
     }
     Ok(())
+}
+
+#[test]
+fn only_successful_definitions_publish_bodies() {
+    let identity = include_str!("../tests/fixtures/identity.ndjson");
+    let definition = identity.replace(r#""thm":{"#, r#""def":{"safety":"safe","hints":"opaque","#);
+    let opaque = identity.replace(r#""thm":{"#, r#""opaque":{"isUnsafe":false,"#);
+    let wrong = definition.replace(r#""value":6"#, r#""value":5"#);
+    for input in [identity, &definition, &opaque, &wrong] {
+        let mut declarations = Declarations::new();
+        let result = check_records(
+            &mut export::Decoder::new(input.as_bytes()),
+            &mut kernel::PrefixCache::default(),
+            &mut declarations,
+        );
+        if input == wrong {
+            assert!(matches!(result, Err(CheckError::Invalid(_))));
+            assert!(declarations.is_empty());
+        } else {
+            result.unwrap();
+            let body = declarations[&term::NameId(1)].body;
+            assert_eq!(
+                body.map(term::ExprId::index),
+                (input == definition).then_some(6)
+            );
+        }
+    }
 }
 
 #[test]

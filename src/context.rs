@@ -2,7 +2,6 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BinderType {
     Sort(usize),
-    Rigid(u32),
     Var(usize),
     Arrow(usize, usize),
 }
@@ -11,7 +10,7 @@ pub type LocalContext = Vec<BinderType>;
 
 fn lift(component: BinderType, shift: usize) -> Option<BinderType> {
     Some(match component {
-        BinderType::Sort(_) | BinderType::Rigid(_) => component,
+        BinderType::Sort(level) => BinderType::Sort(level),
         BinderType::Var(stored) => BinderType::Var(stored.checked_add(shift)?),
         BinderType::Arrow(from, to) => {
             BinderType::Arrow(from.checked_add(shift)?, to.checked_add(shift)?)
@@ -48,7 +47,7 @@ pub fn apply(
             },
         };
         *component = match *component {
-            Sort(_) | BinderType::Rigid(_) => *component,
+            Sort(level) => Sort(level),
             Var(index) => substitute(index)?,
             Arrow(from, to) => {
                 let (Var(left), Var(right)) = (substitute(from)?, substitute(to)?) else {
@@ -77,10 +76,6 @@ fn lookup_selection_and_lift() {
         return;
     }
     match entries[depth - 1 - index] {
-        BinderType::Rigid(name) => {
-            kani::cover!(true);
-            assert_eq!(result, Some(BinderType::Rigid(name)));
-        }
         Sort(level) => {
             kani::cover!(true);
             assert_eq!(result, Some(Sort(level)));
@@ -159,7 +154,6 @@ fn application_and_substitution() {
             }
         };
         let expected = match source[position] {
-            BinderType::Rigid(name) => BinderType::Rigid(name),
             Sort(level) => Sort(level),
             Arrow(from, to) => {
                 let (Some(left), Some(right)) = (index_after(from), index_after(to)) else {

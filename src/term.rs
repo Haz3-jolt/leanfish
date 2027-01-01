@@ -1,6 +1,9 @@
 use crate::CheckError;
 use crate::level::{LevelId, Levels};
+use std::cell::RefCell;
+use std::collections::BTreeSet;
 
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct NameId(pub u32);
 
@@ -16,11 +19,6 @@ impl ExprId {
 #[cfg(kani)]
 pub(crate) fn model_expr_id(index: u32) -> ExprId {
     ExprId(index)
-}
-
-#[cfg(kani)]
-pub(crate) fn model_index(id: ExprId) -> usize {
-    id.0 as usize
 }
 
 #[cfg_attr(test, derive(Clone))]
@@ -44,6 +42,16 @@ pub enum Expr {
         function: ExprId,
         argument: ExprId,
     },
+    Let {
+        ty: ExprId,
+        value: ExprId,
+        body: ExprId,
+    },
+    Proj {
+        owner: NameId,
+        index: usize,
+        receiver: ExprId,
+    },
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -59,18 +67,79 @@ pub struct Signature {
     pub name: NameId,
     pub params: Vec<NameId>,
     pub ty: ExprId,
-    pub definition: Option<ExprId>,
-    pub is_opaque: bool,
+    pub inductive: Option<Box<InductiveInfo>>,
+    pub body: Option<ExprId>,
     pub recursor: Option<Recursor>,
+}
+
+pub(crate) fn projection_field(
+    owner: NameId,
+    family: NameId,
+    head: NameId,
+    parameters: usize,
+    arguments: usize,
+    fields: usize,
+    index: usize,
+) -> Result<(), CheckError> {
+    if owner != family || head != owner {
+        return Err(CheckError::Invalid("projection receiver type mismatch"));
+    }
+    if arguments != parameters {
+        return Err(CheckError::Unsupported("projection instance mismatch"));
+    }
+    if index >= fields {
+        return Err(CheckError::Invalid("projection index out of range"));
+    }
+    Ok(())
+}
+
+impl Signature {
+    // A family and its eliminator share checked metadata. Some eliminators
+    // (including fieldless singletons) need no specialized adapter.
+    pub(crate) fn recursor_info(&self) -> Option<&InductiveInfo> {
+        self.inductive
+            .as_deref()
+            .filter(|info| info.family != self.name)
+    }
+
+    pub fn sort_identity_domain(&self, arena: &Arena) -> Option<LevelId> {
+        if let Expr::Lam { domain, body } = *arena.get(self.body?)
+            && let Expr::Sort(level) = *arena.get(domain)
+            && arena.get(body) == &Expr::BVar(0)
+        {
+            Some(level)
+        } else {
+            None
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InductiveInfo {
+    pub family: NameId,
+    pub num_params: usize,
+    pub num_indices: usize,
+    pub num_motives: usize,
+    pub num_minors: usize,
+    pub has_projections: bool,
+    pub has_eta: bool,
+    pub k: bool,
+    pub constructors: Vec<ConstructorInfo>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ConstructorInfo {
+    pub name: NameId,
+    pub num_fields: usize,
+    pub rhs: Option<ExprId>,
 }
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum Recursor {
     Structure(StructureRecursor),
-    GeneralStructure,
     Direct,
     Indexed(crate::indexed::Eliminator),
-    Enumeration(EnumerationRecursor),
+    Enumeration(Box<EnumerationRecursor>),
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -89,6 +158,7 @@ pub struct EnumerationRecursor {
 #[derive(Default)]
 pub struct Arena {
     expressions: Vec<Expr>,
+    pending: RefCell<BTreeSet<u32>>,
     pub levels: Levels,
 }
 
@@ -97,7 +167,7 @@ impl Arena {
     pub(crate) fn model(expressions: Vec<Expr>) -> Self {
         Self {
             expressions,
-            levels: Levels::default(),
+            ..Self::default()
         }
     }
 
@@ -112,6 +182,26 @@ impl Arena {
         self.check_next(index)?;
         self.expressions.push(expr);
         Ok(ExprId(index))
+    }
+
+    pub fn push_pending(&mut self, index: u32, expr: Expr) -> Result<ExprId, CheckError> {
+        let id = self.push(index, expr)?;
+        self.pending.get_mut().insert(index);
+        Ok(id)
+    }
+
+    pub fn checked(&self, id: ExprId) {
+        self.pending.borrow_mut().remove(&id.0);
+    }
+
+    pub fn check_pending(&self) -> Result<(), CheckError> {
+        match self.pending.borrow().first() {
+            Some(&index) => Err(CheckError::Unsupported(match self.get(ExprId(index)) {
+                Expr::Proj { .. } => "unchecked projection",
+                _ => "unchecked let",
+            })),
+            None => Ok(()),
+        }
     }
 
     pub fn resolve(&self, index: u32) -> Result<ExprId, CheckError> {

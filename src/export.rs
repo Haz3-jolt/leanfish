@@ -157,13 +157,14 @@ struct Constant {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Let {
     name: u32,
     r#type: u32,
     value: u32,
     body: u32,
-    #[serde(flatten)]
-    _extra: IgnoredAny,
+    #[serde(rename = "nondep")]
+    _nondep: bool,
 }
 
 #[derive(Deserialize)]
@@ -210,8 +211,8 @@ impl DeclRefs {
                 .map(|&id| decoder.name(id))
                 .collect::<Result<_, _>>()?,
             ty: arena.resolve(self.r#type)?,
-            definition: None,
-            is_opaque: false,
+            inductive: None,
+            body: None,
             recursor: None,
         })
     }
@@ -421,22 +422,29 @@ impl Line {
     fn canonical_binder(mut input: &str) -> Option<Self> {
         fn field<'a>(input: &mut &'a str, separator: char) -> Option<&'a str> {
             let rest = input.strip_prefix(separator)?;
-            let (key, value) = rest.strip_prefix(' ').unwrap_or(rest).split_once(':')?;
+            let rest = rest.strip_prefix(' ').unwrap_or(rest).strip_prefix('"')?;
+            let end = rest.bytes().position(|byte| byte == b'"')?;
+            let (key, suffix) = rest.split_at(end);
+            let value = suffix.strip_prefix("\":")?;
             *input = value.strip_prefix(' ').unwrap_or(value);
-            key.strip_prefix('"')?.strip_suffix('"')
+            Some(key)
         }
 
         fn index(input: &mut &str) -> Option<u32> {
-            let mut value = 0u32;
-            for (offset, byte) in input.bytes().enumerate() {
+            let bytes = input.as_bytes();
+            if bytes.first() == Some(&b'0') && bytes.get(1).is_some_and(u8::is_ascii_digit) {
+                return None;
+            }
+            let mut value = 0u64;
+            for (offset, byte) in input.bytes().take(11).enumerate() {
                 if !byte.is_ascii_digit() {
+                    if offset == 0 {
+                        return None;
+                    }
                     *input = &input[offset..];
-                    return (offset != 0).then_some(value);
+                    return u32::try_from(value).ok();
                 }
-                if offset != 0 && value == 0 {
-                    return None;
-                }
-                value = value.checked_mul(10)?.checked_add(u32::from(byte - b'0'))?;
+                value = value * 10 + u64::from(byte - b'0');
             }
             None
         }
@@ -464,21 +472,22 @@ impl Line {
             }))
         }
 
-        fn entry(input: &mut &str, separator: char) -> Option<Field> {
-            match field(input, separator)? {
-                "ie" => Some(Field::Ie(index(input)?)),
-                "lam" => Some(Field::Lam(binder(input)?)),
-                "forallE" => Some(Field::ForallE(binder(input)?)),
-                _ => None,
+        let (mut ie, mut term) = (None, None);
+        for separator in ['{', ','] {
+            match field(&mut input, separator)? {
+                "ie" => ie = Some(index(&mut input)?),
+                kind @ ("lam" | "forallE") => term = Some((kind, binder(&mut input)?)),
+                _ => return None,
             }
         }
-
-        let first = entry(&mut input, '{')?;
-        let second = entry(&mut input, ',')?;
         if !matches!(input, "}" | "}\n") {
             return None;
         }
-        Self::indexed(first, second)
+        match term? {
+            ("lam", lam) => Some(Self::Lam { ie: ie?, lam }),
+            ("forallE", forall_e) => Some(Self::Pi { ie: ie?, forall_e }),
+            _ => None,
+        }
     }
 
     fn indexed(first: Field, second: Field) -> Option<Self> {
@@ -609,23 +618,37 @@ impl<R: BufRead> Decoder<R> {
         Ok((arena.resolve(binder.r#type)?, arena.resolve(binder.body)?))
     }
 
-    fn expr_refs(&self, arena: &Arena, expr: OtherExpr) -> Result<(), CheckError> {
+    fn other_expr(
+        &self,
+        arena: &mut Arena,
+        ie: u32,
+        expr: OtherExpr,
+    ) -> Result<ExprId, CheckError> {
         match expr {
             OtherExpr::LetE(Object(binding)) => {
                 self.name(binding.name)?;
-                arena.resolve(binding.r#type)?;
-                arena.resolve(binding.value)?;
-                arena.resolve(binding.body)?;
+                let ty = arena.resolve(binding.r#type)?;
+                let value = arena.resolve(binding.value)?;
+                let body = arena.resolve(binding.body)?;
+                return arena.push_pending(ie, Expr::Let { ty, value, body });
             }
             OtherExpr::Proj(Object(projection)) => {
-                self.projection(arena, projection)?;
+                let (owner, index, receiver) = self.projection(arena, projection)?;
+                return arena.push_pending(
+                    ie,
+                    Expr::Proj {
+                        owner,
+                        index,
+                        receiver,
+                    },
+                );
             }
             OtherExpr::Mdata(Object(metadata)) => {
                 arena.resolve(metadata.expr)?;
             }
             OtherExpr::Literal => {}
         }
-        Ok(())
+        Err(Unsupported("expression"))
     }
 
     fn projection(
@@ -651,13 +674,18 @@ impl<R: BufRead> Decoder<R> {
         let name = self.name(decl.name)?;
         let ty = arena.resolve(decl.r#type)?;
         let value = arena.resolve(decl.value)?;
-        let mut members = std::collections::HashSet::new();
-        for member in decl.all {
-            if !members.insert(self.name(member)?) {
-                return Err(Malformed("duplicate declaration group member"));
+        let contains_name = if let [member] = decl.all.as_slice() {
+            self.name(*member)? == name
+        } else {
+            let mut members = std::collections::HashSet::new();
+            for &member in &decl.all {
+                if !members.insert(self.name(member)?) {
+                    return Err(Malformed("duplicate declaration group member"));
+                }
             }
-        }
-        if !members.contains(&name) {
+            members.contains(&name)
+        };
+        if !contains_name {
             return Err(Malformed("invalid declaration group"));
         }
         let params = decl
@@ -665,7 +693,7 @@ impl<R: BufRead> Decoder<R> {
             .into_iter()
             .map(|index| self.name(index))
             .collect::<Result<_, _>>()?;
-        if members.len() != 1 {
+        if decl.all.len() != 1 {
             return Err(Unsupported("mutual declaration"));
         }
         Ok(Theorem {
@@ -826,8 +854,7 @@ impl<R: BufRead> Decoder<R> {
             }
             Line::OtherExpr { ie, expr } => {
                 arena.check_next(ie)?;
-                self.expr_refs(arena, expr)?;
-                return Err(Unsupported("expression"));
+                Record::Expr(self.other_expr(arena, ie, expr)?)
             }
             Line::Opaque {
                 opaque: Object(opaque),
@@ -965,12 +992,36 @@ mod binder_tests {
     }
 
     #[test]
+    fn noncanonical_keys_use_typed_decoder() {
+        for line in BINDERS {
+            for key in ["ie", "binderInfo", "body", "name", "type", "lam", "forallE"] {
+                if !line.contains(key) {
+                    continue;
+                }
+                let escaped = format!("\\u{:04x}{}", key.as_bytes()[0], &key[1..]);
+                let input = line.replace(key, &escaped);
+                assert!(Line::canonical_binder(&input).is_none());
+                compare_suffix(&input, Ok(()));
+                for extra in ["λ", ":", r#"\""#] {
+                    let input = line.replace(key, &format!("{key}{extra}"));
+                    assert!(Line::canonical_binder(&input).is_none());
+                    compare_suffix(&input, Err(Malformed("invalid export record")));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn malformed_binders_fall_back() {
         let reject = |input: &str| {
             assert!(Line::canonical_binder(input).is_none(), "{input:?}");
             assert!(serde_json::from_str::<Line>(input).is_err(), "{input:?}");
             compare_suffix(input, Err(Malformed("invalid export record")));
         };
+        reject(r#"{"ie":7,"ie":7}"#);
+        let payload = LAM.strip_prefix(r#"{"ie":7,"#).unwrap();
+        let field = payload.strip_suffix('}').unwrap();
+        reject(&format!("{{{field},{field}}}"));
         for line in BINDERS {
             for end in 1..line.len() {
                 reject(&line[..end]);
@@ -984,7 +1035,9 @@ mod binder_tests {
                     "-1",
                     "1.0",
                     "1e0",
+                    "4294967295x",
                     "4294967296",
+                    "10000000000",
                     "18446744073709551616",
                 ] {
                     reject(&line.replace(digit, bad));
