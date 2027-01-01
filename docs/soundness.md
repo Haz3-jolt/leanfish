@@ -59,7 +59,7 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    a theorem or definition signature to the shared environment **only after**
    `check_declaration` succeeds. Polymorphic 3.1.0 declarations use only the
    simple checker, without product retry. A 3.2.0 inductive must independently pass
-   structural validation and one of the [one-field](structures.md),
+   structural validation and one of the [field-bearing structure](structures.md),
    [closed singleton](singletons.md), [enumeration](enumerations.md),
    [indexed](indexed.md) or [direct recursion](recursive.md) schemas.
    `CheckedGroup::publish` preflights the family, all constructors and the
@@ -118,12 +118,15 @@ at **use**: allocating syntax does not introduce a declaration. In `infer`,
 the current declaration and all later ones are absent from the environment.
 Only signatures of checked theorems, safe definitions and complete inductive
 groups are available, never an axiom, opaque declaration or a provisional member.
-The table stores no bodies. Checked recursor descriptors authorize only
-[structure elimination](structures.md#publication-and-downstream-use) in a definition,
+The table stores no bodies. For a verified safe definition syntactically
+`fun (x : Sort u) => x`, the signature records `u` for the structure
+parameter check only. There is no general unfolding path. Checked recursor
+descriptors authorize only [unary structure elimination](structures.md#publication-and-downstream-use)
+in a definition,
 [restricted enumeration use](enumerations.md#downstream-use) or
 [reflexivity computation](indexed.md) in a definition. Closed singleton
-recursors carry no descriptor. The direct recursion marker does not authorize
-reduction. There is no unfolding path.
+recursors carry no descriptor. General structure and direct recursion markers
+do not authorize reduction.
 
 `Scope::with_arguments` checks exact arity and normalizes every actual in
 the caller, including arguments for unused parameters. `bind` pairs results
@@ -262,7 +265,8 @@ result or the `Tally.tick` computation rule
 For closed singletons, a let around the family sort requires reduction and
 is declined. The constructor result and computation rule must still match
 the exact schema (`singleton_declarations` and `singleton_reference`).
-The one-field structure schema declines let nodes. Structure elimination also reads
+Structure field formation and schema matching decline let nodes rather than
+substituting unchecked bindings. One-field structure elimination also reads
 raw argument indices, so all four argument frames must have been saved at
 let depth zero (`structure_rules_do_not_skip_let_bindings`).
 Enumeration reduction likewise requires zero saved let depth for the motive,
@@ -385,8 +389,9 @@ Test: `bash scripts/test-kani-setup.sh`
 
 `scripts/check-proof.sh` checks the Kani version and runs harnesses sequentially with
 `kani` on inductive arity, enumeration rules, context, level atoms, universe
-bindings, structure and indexed schemas and recursive fields, and with
-`cargo kani` on the library (4 GiB virtual memory per
+bindings, structure schema and recursive fields, and with `cargo kani` on
+the library including indexed and structure checks, enumeration use and
+the shared recursor universe check (4 GiB virtual memory per
 process, GNU `timeout` at 120 s per harness).
 The [eta harnesses](eta.md) exercise a test/Kani-only module; the recursive
 field checks (`only_uniform_direct_fields`, `recursive_calls_in_field_order`)
@@ -398,15 +403,15 @@ five for application, three each for `guarded_level_rules`,
 `exact_simultaneous_bindings` and `complete_signature`, and two each
 for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
 The five [scoped product harnesses](products.md) have fifteen covers in total.
-The three [structure harnesses](structures.md) have six covers.
+The six [structure harnesses](structures.md) have fifteen covers;
+the shared `motive_universes` harness has three more.
 The two test-only [projection harnesses](projections.md) have six covers.
 The four [enumeration harnesses](enumerations.md) have eleven covers.
 The two eta harnesses have seven covers and the two recursive-field
 harnesses have three. The operand harness has three more.
 The two [export profile harnesses](export31.md) have five.
 The three [indexed harnesses](indexed.md) have eight covers.
-The [singleton elimination and motive universe harnesses](singletons.md) have
-four and three covers respectively.
+The [singleton elimination harness](singletons.md) has four covers.
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
@@ -584,15 +589,16 @@ This is prerequisite progress, not a new completed proof.
 
 ### Local let replay (LEAN-20)
 
-With projection decoding on `26a35317856e` as `BASE`, adding checked lets
+With general structure admission on `eef75463ee49` as `BASE`, adding checked lets
 changes only three verdicts on `cb9adefe`: the following valid definitions
-move from expression declines to acceptance. Valid accepts rise from 43 to
-46 of 258, rejections stay at 57 of 235 (29 invalid and 28 malformed) and
-declines fall from 393 to 390. There were no wrong or lost decisions or
+move from expression declines to acceptance. Valid accepts rise from 64 to
+67 of 258, rejections stay at 69 of 235 (41 invalid and 28 malformed) and
+declines fall from 360 to 357. There were no wrong or lost decisions or
 errors. Both builds accept `066_PBox` and `044_natDef`, reject `014_selfProof`
 as an unknown constant and report inconsistent recursor parameters on
 `116_reflOccLeft` and `117_reflOccInIndex`. The largest remaining decline
-reason is `structure shape` (121 valid, 68 invalid).
+reasons are `expression` (36 valid, 35 invalid) and `structure formation or
+field` (46 valid, 14 invalid).
 Independent paired measurement and full Mathlib are
 separate operator checks.
 
