@@ -1,3 +1,4 @@
+{
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/kani-lock.sh
@@ -26,12 +27,14 @@ for harness in export::inductive::{motive_universes,schema::binder_relocation,fo
                export::recursive::direct_call_operand \
                export::inductive::formation::singleton_elimination \
                export::inductive::schema::proofs::{prefix_application,structure_formation,structure_rule} \
+               export::structure::natural::natural_identity natural::{decimal_and_typing,decimal_overflow} \
                indexed::schema::proof::indexed_{constructor,elimination,computation} \
                kernel::eta::proofs::fresh_index kernel::eta::proofs::typed_expansion \
                kernel::definition::complete_signature level::product_universes \
                kernel::recursor_key kernel::saturated_spine kernel::structure::structure_application \
                kernel::enumeration::{enumeration_application,enumeration_forwarding} \
-               kernel::product::conversion::proofs::{beta_zeta,projection_and_iota,structure_eta_guard,proof_irrelevance} \
+               export::inductive::elim::proof::{prop_elimination_scope,prop_motive_matches_scope} \
+               kernel::product::conversion::proofs::{natural_successor,beta_zeta,projection_and_iota,structure_eta_guard,proof_irrelevance} \
                kernel::product::proofs::{formation,scoped_lookup,application,binder_cutoffs,aligned_binders,variable_lift,variable_edits} \
                kernel::product::proofs::{spine_edits,let_and_projection_cutoffs,projection_selection}; do
     timeout -k 10s 120s cargo kani --lib --target-dir target/proof --harness "$harness" --exact --output-format terse
@@ -45,3 +48,5 @@ done
 for harness in strictly_positive_function_fields occurrence::higher_order_ih_preserves_bindings; do
     RUSTFLAGS=--edition=2024 timeout -k 10s 120s kani examples/recursive/proofs.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
+exit
+}

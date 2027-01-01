@@ -270,6 +270,7 @@ fn check_simple_domain(
         Expr::App { .. } => Err(Unsupported("application in a type")),
         Expr::Let { .. } | Expr::Proj { .. } => Err(Unsupported("dependent domain")),
         Expr::Lam { .. } => Err(Invalid("lambda used as a type")),
+        Expr::Nat(_) => Err(Invalid("natural used as a type")),
     }
 }
 
@@ -620,7 +621,9 @@ fn infer<'a, const DEFINITION: bool>(
     'visit: loop {
         let mut replacement = None;
         let mut ty = match *arena.get(value) {
-            Expr::Let { .. } | Expr::Proj { .. } => return Err(Unsupported("dependent term")),
+            Expr::Nat(_) | Expr::Let { .. } | Expr::Proj { .. } => {
+                return Err(Unsupported("dependent term"));
+            }
             Expr::Lam { domain, body } => {
                 let binder = simple.binder(arena, &mut context, domain, scope)?;
                 context.push(binder);

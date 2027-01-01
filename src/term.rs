@@ -24,6 +24,7 @@ pub(crate) fn model_expr_id(index: u32) -> ExprId {
 #[cfg_attr(test, derive(Clone))]
 #[derive(Debug, Eq, PartialEq)]
 pub enum Expr {
+    Nat(crate::natural::Natural),
     Sort(LevelId),
     BVar(usize),
     Const {
@@ -157,6 +158,7 @@ pub struct EnumerationRecursor {
 
 #[derive(Default)]
 pub struct Arena {
+    pub nat: Option<crate::export::CheckedNat>,
     expressions: Vec<Expr>,
     pending: RefCell<BTreeSet<u32>>,
     pub levels: Levels,
