@@ -25,7 +25,7 @@ def check(path, valid=True, lean_error=b"Invalid recursor", rust_error=b"inducti
     check_release(path, valid, rust_error)
 
 
-def large_structure(name, parameters, fields, fresh=False, distinct=False, verify=check):
+def large_structure(name, parameters, fields, fresh=False, distinct=False, annotated=False, verify=check):
     records = list(map(json.loads, (directory / "NBox.ndjson").read_text().splitlines()))
     group = records.pop()["inductive"]
     records[1]["str"]["str"] = name
@@ -48,10 +48,29 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, verif
             body = add(**{kind: dict(binderInfo="default", name=4, type=domain, body=body)})
         return body
 
-    type_sort, family_head, motive_sort, constructor_head = 0, 3, 9, 11
+    type_sort, type_arrow, family_head, motive_sort, constructor_head = 0, 1, 3, 9, 11
     variables = [add(bvar=index) for index in range(parameters + fields + 2)]
-    params = [add(sort=1) if fresh else type_sort for _ in range(parameters)]
-    ctor_params = [add(sort=1) for _ in params] if fresh else params
+    rec_params = [add(sort=1) if fresh else type_sort for _ in range(parameters)]
+    if annotated:
+        records.extend([{"in": 10, "str": dict(pre=0, str="outParam")}, dict(il=3, succ=1)])
+        records.append({"def": dict(all=[10], levelParams=[6], name=10, safety="safe",
+                                    type=bind([motive_sort], motive_sort), hints=dict(regular=1),
+                                    value=bind([motive_sort], variables[0], "lam"))})
+        params = []
+        for index, argument in enumerate(rec_params if fresh else [type_sort]):
+            level = 3
+            if fresh:
+                level = 4 + index
+                records.append(dict(il=level, max=[3, 3]))
+            identity = add(const=dict(name=10, us=[level]))
+            params.append(add(app=dict(fn=identity, arg=argument)))
+        if not fresh:
+            params *= parameters
+        ctor_params = params.copy()
+        ctor_params[-1] = add(app=expressions[params[-1]]["app"].copy())
+    else:
+        params = rec_params
+        ctor_params = [add(sort=1) for _ in params] if fresh else params
     if not parameters:
         levels = list(range(11, 139))
         for index in [10, *levels]:
@@ -83,7 +102,7 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, verif
     motive = bind([apply(family_head, parameters)], motive_sort)
     constructed = apply(apply(constructor_head, parameters, fields + 1), fields)
     minor = bind(domains(1), add(app=dict(fn=variables[fields], arg=constructed)))
-    prefix = params + [motive, minor]
+    prefix = rec_params + [motive, minor]
     major = apply(family_head, parameters, 2)
     recursor.update(numParams=parameters, type=bind(prefix + [major], apply(variables[2], 1)))
     rule = recursor["rules"][0]
@@ -102,7 +121,10 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, verif
     expressions[body]["app"]["arg"] = variables[1]
     verify(write("forged"), False)
     expressions[body]["app"]["arg"] = variables[0]
-    if parameters and fresh:
+    if annotated:
+        expressions[ctor_params[-1]]["app"]["arg"] = type_arrow
+        verify(write("domain"), False, rust_error=b"product type mismatch")
+    elif parameters and fresh:
         expressions[ctor_params[-1]]["sort"] = 0
         verify(write("domain"), False, rust_error=b"product type mismatch")
     if not parameters:
@@ -119,6 +141,8 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, verif
 
 
 large_structure("Wide15000", 15000, 1)
+large_structure("Annotated25000", 25000, 1, annotated=True, verify=check_release)
+large_structure("FreshAnnotated25000", 25000, 1, annotated=True, fresh=True, verify=check_release)
 large_structure("Wide50000", 50000, 1, verify=check_release)
 large_structure("Fresh50000", 50000, 1, fresh=True, verify=check_release)
 large_structure("Wide100000", 100000, 1, verify=check_release)

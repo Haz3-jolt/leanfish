@@ -10,13 +10,16 @@ single `BinderType::Var` or `Sort`. Instead, intern syntax with normalized
 sort IDs per declaration. Equal IDs mean identical syntax modulo binder
 names, binder info and level normalization. Infer each use of an open
 expression in its own context. Within a product telescope, reuse successful
-sort-domain judgments by normalized universe, still charging every binder
-and checking the terminal body. For closed constants, one checker caches
+domain judgments only when the checked term needs no enclosing binders.
+Key an application by both immediate operands. For a domain or operand,
+use the normalized universe for a sort, the name and normalized universe
+arguments for a constant, and the expression ID otherwise. Still charge
+every binder and check the terminal body. For closed constants, one checker caches
 the term and instantiated type by name and interned
 vector of normalized universe arguments after successful inference. Each
-use costs a visit, checks arity and resolves the arguments in the caller's
-scope. A miss charges the argument vector to the scope's normalization
-budget for instantiation, not to product visits.
+constant inference costs a visit, checks arity and resolves the arguments
+in the caller's scope. A miss charges the argument vector to the scope's
+normalization budget for instantiation, not to product visits.
 Lowering under a temporary universe substitution never consults that cache.
 The fallback shares earlier verified declarations with the simple walk.
 `Checker` also checks [inductive telescopes](inductives.md), with an isolated

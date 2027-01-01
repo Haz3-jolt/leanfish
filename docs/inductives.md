@@ -47,9 +47,10 @@ shape before enforcing the ordinary recursor correspondence.
    recursors or bodies.
 2. Split each constructor at the uniform prefix. Before exposing the family
    signatures, `Checker::push_telescope` checks both parameter domains as
-   types under earlier parameters and compares their scoped terms. Only
-   literal sort domains share judgments by normalized universe within the
-   walk; dependent domains are checked afresh at each binding depth. This
+   types under earlier parameters and compares their scoped terms. Within
+   this walk, closed domains share successful [product judgments](products.md)
+   keyed before reduction, including both operands of an application.
+   Dependent domains are checked afresh at each binding depth. This
    admits normalized levels and checked sort aliases, but declines unresolved
    conversion. The same comparison applies to differing mutual prefixes.
    Check each field type under all earlier binders with `push_type`.
@@ -132,7 +133,11 @@ minor with the wrong constructor. `large_enumeration_rollback` checks that
 none of these forged groups publishes any declaration. `Certificate`
 exercises a checked constant alias for Prop. The pinned differential checks
 a forged last rule argument at 15,000 parameters and at 800 fields of a
-128-universe alias. Release-only cases extend the telescope to 50,000 and
+128-universe alias. `Annotated25000` tests a shared checked `outParam Type`
+on the release path, a forged rule and a final constructor annotation with
+`Type → Type` instead of `Type`. `FreshAnnotated25000` repeats these checks
+with separately encoded constants, universe arguments and sorts.
+Release-only cases extend the telescope to 50,000 and
 100,000 parameters with shared sort records. `Fresh50000` encodes family
 and constructor sorts independently and also changes the last constructor
 domain in a separate negative control.

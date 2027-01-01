@@ -17,6 +17,19 @@ const DEPTH: usize = 128;
 type Id = usize;
 type Checked<T> = Result<T, CheckError>;
 
+#[derive(Eq, Hash, PartialEq)]
+enum DomainPart {
+    Sort(usize),
+    Constant(NameId, usize),
+    Expression(u32),
+}
+
+#[derive(Default)]
+struct ClosedDomains {
+    last: Option<(ExprId, (Id, usize))>,
+    judgments: HashMap<(DomainPart, Option<DomainPart>), (Id, usize)>,
+}
+
 #[cfg_attr(kani, derive(kani::Arbitrary))]
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 enum Node {
@@ -365,19 +378,46 @@ impl<'a> Checker<'a> {
         Ok((term, self.store.nodes[ty].universe()?))
     }
 
+    fn domain_part(&mut self, expr: ExprId) -> Checked<DomainPart> {
+        Ok(match *self.arena.get(expr) {
+            Expr::Sort(level) => DomainPart::Sort(self.scope.sort(level)?),
+            Expr::Const { name, ref levels } => {
+                DomainPart::Constant(name, self.store.instance(&mut self.scope, levels)?)
+            }
+            _ => DomainPart::Expression(expr.index()),
+        })
+    }
+
     fn domain(
         &mut self,
         expr: ExprId,
         fuel: usize,
-        sorts: &mut HashMap<usize, (Id, usize)>,
+        closed: &mut ClosedDomains,
     ) -> Checked<(Id, usize)> {
-        let Expr::Sort(level) = *self.arena.get(expr) else {
-            return self.infer_type(expr, fuel);
+        if let Some((previous, judgment)) = closed.last
+            && previous == expr
+        {
+            return Ok(judgment);
+        }
+        let key = match *self.arena.get(expr) {
+            Expr::App { function, argument } => (
+                self.domain_part(function)?,
+                Some(self.domain_part(argument)?),
+            ),
+            _ => (self.domain_part(expr)?, None),
         };
-        Ok(match sorts.entry(self.scope.sort(level)?) {
+        let judgment = match closed.judgments.entry(key) {
             Entry::Occupied(entry) => *entry.get(),
-            Entry::Vacant(entry) => *entry.insert(self.infer_type(expr, fuel)?),
-        })
+            Entry::Vacant(entry) => {
+                let checked = self.infer_type(expr, fuel)?;
+                if self.store.loose[checked.0] != 0 {
+                    return Ok(checked);
+                }
+                *entry.insert(checked)
+            }
+        };
+        closed.last = Some((expr, judgment));
+        Ok(judgment)
     }
 
     pub(crate) fn push_telescope(
@@ -388,14 +428,14 @@ impl<'a> Checker<'a> {
         if domains.len() < parameters.len() {
             return Err(Invalid("missing inductive parameters"));
         }
-        let mut sorts = HashMap::new();
+        let mut closed = ClosedDomains::default();
         let mut levels = Vec::with_capacity(domains.len());
         for (slot, &actual) in domains.iter().enumerate() {
-            let (term, level) = self.domain(actual, DEPTH, &mut sorts)?;
+            let (term, level) = self.domain(actual, DEPTH, &mut closed)?;
             if let Some(&expected) = parameters.get(slot)
                 && expected != actual
             {
-                let (other, _) = self.domain(expected, DEPTH, &mut sorts)?;
+                let (other, _) = self.domain(expected, DEPTH, &mut closed)?;
                 if other != term {
                     return Err(match self.store.mismatch(term, other) {
                         CONVERSION => Unsupported("parameter requires conversion"),
@@ -462,12 +502,12 @@ impl<'a> Checker<'a> {
 
     fn product(&mut self, mut expr: ExprId, fuel: usize) -> Checked<(Id, Id)> {
         let mut binders = Vec::new();
-        let mut sorts = HashMap::new();
+        let mut closed = ClosedDomains::default();
         while let Expr::Pi { domain, body } = *self.arena.get(expr) {
             if !binders.is_empty() {
                 self.store.visit()?;
             }
-            let (domain, level) = self.domain(domain, fuel, &mut sorts)?;
+            let (domain, level) = self.domain(domain, fuel, &mut closed)?;
             self.context.push(domain);
             binders.push((domain, level));
             expr = body;

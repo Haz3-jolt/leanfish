@@ -29,6 +29,16 @@ fn large_structure_rollback() {
     let directory = std::path::PathBuf::from(std::env::var_os("STRUCTURE_EXPORTS").unwrap());
     for (file, reason) in [
         ("Wide15000-forged.ndjson", "inductive eliminator or rule"),
+        (
+            "Annotated25000-forged.ndjson",
+            "inductive eliminator or rule",
+        ),
+        ("Annotated25000-domain.ndjson", "product type mismatch"),
+        (
+            "FreshAnnotated25000-forged.ndjson",
+            "inductive eliminator or rule",
+        ),
+        ("FreshAnnotated25000-domain.ndjson", "product type mismatch"),
         ("Wide50000-forged.ndjson", "inductive eliminator or rule"),
         ("Fresh50000-forged.ndjson", "inductive eliminator or rule"),
         ("Fresh50000-domain.ndjson", "product type mismatch"),
