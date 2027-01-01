@@ -50,6 +50,12 @@ LEANFISH_TEST_BIN="$binary" LEANFISH_TEST_LEANCHECKER=leanchecker-paranoid \
 [[ $(grep -c 'Lean default kernel accepts the solution' "$out/lets.log") == 4 ]]
 [[ $(grep -Fc 'Invalid recursor NBox.rec' "$out/lets.log") == 4 ]]
 
+LEANFISH_TEST_BIN="$binary" LEANFISH_TEST_LEANCHECKER=leanchecker-paranoid \
+    cargo test --locked --test cli recursive::selector_ -- --nocapture --test-threads=1 \
+    2>&1 | tee "$out/selectors.log"
+[[ $(grep -c 'Lean default kernel accepts the solution' "$out/selectors.log") == 3 ]]
+[[ $(grep -Fc 'Invalid recursor Branch.rec' "$out/selectors.log") == 3 ]]
+
 bash scripts/check-eta.sh "$binary" --generated-only
 
 for name in composed repack proofs dataControl recursiveReduction neutralK neutralEta; do
