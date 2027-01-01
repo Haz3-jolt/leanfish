@@ -118,7 +118,7 @@ commit IDs supplied to the independent runner. Before measuring, require
 the actual pair, baseline ancestry, unchanged production and Kani setup,
 and the complete baseline proof script as a prefix of the combined gate.
 The preflight checks registrations, not execution. Require the combined gate
-to succeed and check its log for the projection, singleton and nested harnesses.
+to succeed and check its log for the projection, structure, indexed and nested harnesses.
 Keep both SHAs with the per-input log. Build the baseline separately from that commit.
 
 ```bash
@@ -128,6 +128,9 @@ bash scripts/check-nested-integration.sh "$BASE_SHA" "$HEAD_SHA" | tee target/ne
 bash scripts/test-kani-setup.sh 2>&1 | tee target/nested-kani.log
 for harness in export::projection::parameter_selection_and_lift export::projection::two_field_projection \
                export::inductive::motive_universes export::structure::singleton::singleton_elimination \
+               export::structure::proofs::{structure_formation,structure_rule} \
+               indexed::schema::proof::indexed_{constructor,elimination,computation} \
+               lifted_field field_parameters telescope_arguments \
                eligible_positions nested_spines; do
     grep -Fx "Checking harness $harness..." target/nested-kani.log
 done
@@ -173,10 +176,6 @@ for name in bugs/nested-in-nonuniform bugs/nested-negative \
     status=0; leanchecker --from-export "$file" || status=$?; test "$status" = 1
     for binary in "$BASE_BIN" "$HEAD_BIN"; do
         status=0; "$binary" <"$file" 2>"$base/reason" || status=$?; test "$status" = 2
-        if [[ $name == bugs/nested-negative ]]; then
-            sed -n '1,/^{"inductive"/p' "$file" | "$binary"
-            grep -Fx 'unsupported: structure shape' "$base/reason"
-        fi
         cat "$base/reason"
     done
     status=0; "$release/examples/nested" <"$file" || status=$?; echo "probe: $status"
@@ -185,11 +184,17 @@ python3 scripts/check-arena.py "$ARCHIVE" "$BASE_BIN" "$HEAD_BIN" --counts >>tar
 tail -9 target/nested-pair.log
 diff -u <(awk -F '\t' '$2=="base" {print $1,$3,$4}' target/nested-pair.log) \
         <(awk -F '\t' '$2=="head" {print $1,$3,$4}' target/nested-pair.log)
-for name in pi-closure-context closure-level-subst; do
+check_decline() {
     for side in base head; do
-        grep -Fx "bad/bugs/$name.ndjson"$'\t'"$side"$'\tunsupported: 3.1.0 constant\t1' target/nested-pair.log
+        grep -Fx "bad/$1.ndjson"$'\t'"$side"$'\t'"unsupported: $2"$'\t'"$3" target/nested-pair.log
     done
-done
+}
+check_decline bugs/pi-closure-context '3.1.0 constant' 1
+check_decline bugs/closure-level-subst '3.1.0 constant' 1
+check_decline bugs/nested-in-nonuniform 'structure elimination mode' 0
+check_decline bugs/nested-negative 'nested inductive recursors' 5
+check_decline bugs/nested-in-prop-container 'structure shape' 0
+check_decline other/nested-container-universe 'nested inductive recursors' 3
 ```
 
 `--counts` adds tab-separated input, side, whole-stream outcome and number
@@ -203,55 +208,68 @@ script with a binary line iterator, alongside its independent whole-input
 run. The public archive does not include Mathlib.
 
 All four raw files: Lean rejects (1); both production binaries return
-`unsupported` (2) **before** nested validation. In `nested-negative`, the
-empty enumeration `False` checks before the checker declines `Fn`.
+`unsupported` (2) **before** nested validation. `nested-negative` checks
+`False` and `Fn` (five declarations); `nested-container-universe` checks
+`Lift` (three). Neither prefix establishes eligibility for nesting.
 
 | Case | Lean kernel reason | Production first blocker | Isolated probe only |
 | --- | --- | --- | --- |
 | `nested-in-nonuniform` | `Box` parameters/levels | `Box`: structure elimination mode | nonuniform container parameter |
-| `nested-negative` | negative domain in auxiliary `Fn` | `Fn`: structure shape | declines earlier empty group |
-| `nested-in-prop-container` | mutual universe mismatch | `Nonempty`: structure elimination mode | declines `Sort u` parameter |
-| `nested-container-universe` | mutual universe mismatch | `Lift`: structure formation or field | container universe mismatch |
+| `nested-negative` | negative domain in auxiliary `Fn` | `Bad`: nested inductive recursors | declines earlier empty group |
+| `nested-in-prop-container` | mutual universe mismatch | `Nonempty`: structure shape | declines `Sort u` parameter |
+| `nested-container-universe` | mutual universe mismatch | `T`: nested inductive recursors | container universe mismatch |
 
-## Provider refresh (R-1018, local only)
+## Provider refresh (R-1069, local only)
 
-P-6465 measured `8838666fe4fab8fb86a72479ac7c9cc601e345e5` against
-`26a35317856e`, before singleton support. P-6526 found 21 lost decisions
-against newer main. The provider merged `b24bf52a696dbd86dfe3b38478e1cf341b96f68b`
-into that reviewed tip as `2730a7cf1623ae3675d419a128b409bbc0afe7e2`.
+P-6849 measured `1cbcd307f315efd145adb2a861365594118e8b15` against
+`b24bf52a696dbd86dfe3b38478e1cf341b96f68b`, before generalized structure
+support. P-6945 found 12 lost decisions against newer main. The provider
+merged `8de7d1f07ad463ab84623f0becc4e5fd3559a87f` into that reviewed tip
+as `5642eaf5a0e3b54a8d64154f4c3938fff91aa5ec`.
 The preflight passes on this pair: production and the strengthened concurrency
 test match main, and the two nested harnesses follow its complete proof gate.
 The separately built locked release binaries are byte-identical.
 
-The first proof run timed out at `two_field_projection` without a verdict.
-The unchanged `bash scripts/test-kani-setup.sh` retry passed all 40 distinct
-harnesses (Kani 0.69.0, 115/115 covers). The log check passed on that run
-and failed when either singleton or nested harness entry was removed.
+`bash scripts/test-kani-setup.sh` passed the concurrency check and all 43
+distinct harnesses (Kani 0.69.0, 124/124 covers). The log check failed as
+expected when `structure_rule`, `indexed_computation` or either nested
+harness was removed individually. The prefix check also distinguished the
+old tip from the merge.
 
 | Local cb9adefe measure | Main | Provider merge |
 | --- | ---: | ---: |
-| Completed valid inputs (of 258) | 53 | 53 |
-| Checked declarations in completed inputs | 109 | 109 |
-| Invalid inputs rejected (of 235) | 68 | 68 |
-| Declined inputs | 372 | 372 |
-| Checked declarations in declined prefixes only | 1,841 | 1,841 |
-| Checked declarations in rejected prefixes only | 45 | 45 |
+| Completed valid inputs (of 258) | 64 | 64 |
+| Checked declarations in completed inputs | 185 | 185 |
+| Invalid inputs rejected (of 235) | 69 | 69 |
+| Declined inputs | 360 | 360 |
+| Checked declarations in declined prefixes only | 2,397 | 2,397 |
+| Checked declarations in rejected prefixes only | 49 | 49 |
 
 All 493 per-input outcomes, decline reasons and counts matched, including
-40 invalid and 28 malformed rejections. No wrong or lost decisions or
+41 invalid and 28 malformed rejections. No wrong or lost decisions or
 execution errors. **Zero completed-input or fully checked declaration gains.**
 Lean rejected the four frozen nested controls; production still declined at
 the earlier blockers in the table.
 
 As a separate diagnostic, replaying the reviewed tip against the merge
-restored 10 valid acceptances and 11 invalid rejections, all previously
-`unsupported: structure shape`. Both current binaries agreed with Lean on
-all 21 (4.37.1 for `level-imax-normalization` and `unit-rec-rule`, 4.38.0-rc1
-for the other 19). These are baseline decisions, not classifier gains.
+restored 11 valid acceptances and one invalid rejection, all previously
+`unsupported: structure shape`. Both current binaries agreed with Lean
+4.38.0-rc1 on all 12. These are baseline decisions, not classifier gains.
 
+| Restored inputs | Outcome |
+| --- | --- |
+| `renovation/{055_PPair,057_PNoProj,072_NEPair,116_levelImaxLeMax,125_levelBasPairLe,134_UnitFieldNoEta,139_CtorNoEtaT}` | accepted |
+| `tutorial/{038_twoBool,040_prodType,059_typeWithTypeField,060_typeWithTypeFieldPoly}` | accepted |
+| `renovation/074_ENoProj` | invalid: structure eta requires projections |
+
+**Not current integration evidence.** During the proof run P-7119 reported
+newer main `eef75463ee4932f5950d07bb4b23786732f87c82` against the old
+published `1cbcd307f315` (12 losses, Mathlib declined on both). That main
+commit is absent from this checkout; the preflight correctly refuses it.
 Full Mathlib and nine large valid inputs were not measured locally. Per
-P-6707 the independent runner must repeat the preflight and comparison on
-the **published** C-39 SHA against current main, including full Mathlib.
+P-7085 and P-7122, refresh through the provider and repeat the preflight and
+independent comparison on the **published** C-39 SHA against current main,
+including full Mathlib. Use that same pair for independent review.
 Attach both SHAs, omissions, per-input changes and counts for each side;
 mark unavailable counts as unmeasured, not zero. AC-13–15 remain on hold
 pending zero wrong or lost decisions or execution errors, combined proofs,
