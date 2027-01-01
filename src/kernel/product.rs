@@ -1,6 +1,7 @@
 use super::Declarations;
 use crate::CheckError::{self, Invalid, Unsupported};
 use crate::level::{LevelId, Scope};
+use crate::natural::Natural;
 use crate::term::{Arena, Expr, ExprId, NameId, Signature, Theorem};
 use std::collections::{HashMap, hash_map::Entry};
 
@@ -39,6 +40,7 @@ impl From<Id> for Input {
 }
 
 enum View<'a> {
+    Nat(Natural),
     Sort(LevelId),
     Constant(NameId, &'a [LevelId]),
     NormalSort(usize),
@@ -56,6 +58,7 @@ impl Input {
         use Input::{Export, Interned};
         match self {
             Export(expr) => match *store.arena.get(expr) {
+                Expr::Nat(value) => View::Nat(value),
                 Expr::Sort(level) => View::Sort(level),
                 Expr::Const { name, ref levels } => View::Constant(name, levels),
                 Expr::BVar(index) => View::Var(index),
@@ -70,6 +73,7 @@ impl Input {
                 } => View::Proj(owner, index, Export(receiver)),
             },
             Interned(term) => match store.nodes[term] {
+                Node::Nat(value) => View::Nat(value),
                 Node::Sort(sort) => View::NormalSort(sort),
                 Node::Alias(name, levels)
                 | Node::Const(name, levels)
@@ -107,6 +111,7 @@ struct ClosedDomains {
 #[cfg_attr(kani, derive(kani::Arbitrary))]
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 enum Node {
+    Nat(Natural),
     Sort(usize),
     Alias(NameId, usize),
     Const(NameId, usize),
@@ -131,7 +136,11 @@ impl Node {
                 .max(bound(value))
                 .max(bound(body).saturating_sub(1)),
             Self::Proj(_, _, receiver) => bound(receiver),
-            Self::Sort(_) | Self::Alias(..) | Self::Const(..) | Self::Definition(..) => 0,
+            Self::Nat(_)
+            | Self::Sort(_)
+            | Self::Alias(..)
+            | Self::Const(..)
+            | Self::Definition(..) => 0,
         }
     }
 
@@ -198,7 +207,8 @@ impl Node {
                 visit(body, depth + 1)?,
             ),
             Self::Proj(owner, index, receiver) => Self::Proj(owner, index, visit(receiver, depth)?),
-            Self::Sort(_)
+            Self::Nat(_)
+            | Self::Sort(_)
             | Self::Alias(..)
             | Self::Var(_)
             | Self::Const(..)
@@ -419,6 +429,7 @@ impl Store<'_> {
         let mut lower =
             |store: &mut Self, child| store.lower(scope, child, fuel, memo.as_deref_mut());
         let node = match *self.arena.get(expr) {
+            Expr::Nat(value) => Node::Nat(value),
             Expr::Sort(level) => Node::Sort(scope.sort(level)?),
             Expr::BVar(index) => Node::Var(index),
             Expr::Const { name, ref levels } => {
@@ -1004,6 +1015,11 @@ impl<'a> Checker<'a> {
         let fuel = self.store.step(fuel)?;
         let expr = input.into();
         let (term, ty) = match expr.view(&self.store) {
+            View::Nat(value) => {
+                let instance = self.store.instance(&mut self.scope, &[])?;
+                let ty = self.store.intern(Node::Const(value.family, instance));
+                (Node::Nat(value), ty)
+            }
             View::Sort(level) => {
                 let (term, successor) = self.infer_sort(level)?;
                 return Ok((term, self.store.intern(Node::Sort(successor))));

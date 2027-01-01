@@ -47,7 +47,7 @@ memory. The expression arena and checked declarations can keep growing.
 Use the downloadable `cb9adefe` archive `lean-arena-tests.tar.gz` (SHA-256
 `724fa9f521ab5dfe29cae682312253dbb7eb2a58fb99bf2445771cd2145e5d6a`). Set
 `ARCHIVE` to its path. For the snapshot at
-`33c54438ad98691354c79accf37a49d319593d74`, build that revision and give the
+`61faa1a5388083e8221919538f86070d2e0d1b76`, build that revision and give the
 [comparison script](../scripts/check-arena.py) the same binary twice.
 
 ```sh
@@ -57,13 +57,15 @@ python3 scripts/check-arena.py "$ARCHIVE" target/release/leanfish target/release
 
 Count each input once, not once per invocation. Across the 493 files:
 
-- Of 258 labeled good, 166 were accepted and 92 declined.
-- Of 235 labeled bad, 115 returned `invalid:`, 29 returned `malformed:`
-  and 91 declined. Rejecting malformed data doesn't demonstrate that the
+- Of 258 labeled good, 172 were accepted and 86 declined.
+- Of 235 labeled bad, 128 returned `invalid:`, 29 returned `malformed:`
+  and 78 declined. Rejecting malformed data doesn't demonstrate that the
   checker detected a particular typing error.
 
-The labels belong to the runner, never the checker. All 183 declines are
-undecided. The archive omits large inputs and doesn't include full Mathlib.
+The labels belong to the runner, never the checker. All 164 declines are
+undecided. The most common reason was [recursion on a positive natural
+literal](naturals.md) (45 good and 34 bad inputs). The archive omits large
+inputs and doesn't include full Mathlib.
 A [prefix probe](structures.md#independent-operator-replay) can identify
 the first obstacle in a separate Mathlib stream. More parsed records or
 published signatures before exit 2 still don't amount to a checked file.

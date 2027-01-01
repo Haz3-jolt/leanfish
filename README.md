@@ -69,8 +69,10 @@ Two types can agree without looking alike. The [conversion engine](docs/conversi
 can unfold an earlier checked definition, compute with a validated recursor
 or select a field from a constructor. The [inductive checker](docs/inductives.md)
 handles structures, enumerations and some indexed, recursive and mutual
-families. Nested inductives and terms that exceed the checker's work limits
-can still cause a decline.
+families. Once it has checked the `Nat` group, Leanfish can read
+[natural numbers](docs/naturals.md) of arbitrary precision without building
+a chain of successors. It still declines recursion on positive literals,
+nested inductives and terms that exceed its work limits.
 
 The goal is to prove the Rust implementation sound: every accepted stream
 should have a derivation for each declaration under explicit assumptions.

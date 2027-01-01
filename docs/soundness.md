@@ -11,6 +11,9 @@ The machine-checked results are narrower:
 - For inductives, bounded checks cover [telescope lengths, binder relocation
   and elimination permissions](inductives.md), parts of the [structure](structures.md)
   and [singleton](singletons.md) rules, and a [recursive operand](recursive.md#implementation-proof-boundary).
+- For [natural literals](naturals.md), Kani checks family recognition on a
+  four-signature model, decimal decoding up to four bytes, individual
+  arithmetic steps and preservation of a closed leaf when mapping children.
 - [Conversion](conversion.md#verification-scope) has bounded proofs of individual
   steps. The older [enumeration](enumerations.md), [indexed](indexed.md),
   [function eta](eta.md) and [projection](projections.md) models don't prove
@@ -448,7 +451,8 @@ Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
 mutual definitions, axioms, unsafe or partial definitions, opaque declarations,
 quotients, inductives outside the [supported schemas](inductives.md), unchecked
-lets and projections, literals and expression metadata. Shared conversion
+lets and projections, unauthenticated natural literals, positive literal
+recursion, other literal kinds and expression metadata. Shared conversion
 does not replace exact checks on generated recursor and rule annotations.
 Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the
