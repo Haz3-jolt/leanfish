@@ -1,6 +1,15 @@
 # Uniqueness for conversion
 
-**No release gains.** `kernel::unit_like::is_unit_like` is built for tests and
+**No attributable release gains.** Both measured revisions already use
+LEAN-61's `Checker::typed_equality` and `Checker::unique` in
+[`src/kernel/product/conversion.rs`](../src/kernel/product/conversion.rs).
+After establishing a common type, the release checker can use proof
+irrelevance, descend under a product binder or inspect an instantiated
+constructor telescope. The data rule requires a single constructor, eta,
+projections and no indices. A valid declaration alone need not justify
+equality: the release checker accepts `NoEta` but rejects its mutated theorem.
+
+LEAN-31's separate `kernel::unit_like::is_unit_like` is built for tests and
 Kani only. Its question is whether **any two checked inhabitants of the same
 type** are definitionally equal, not whether the type has an inhabitant.
 `Ok(false)` leaves ordinary conversion available. A consumer must first check
@@ -28,56 +37,78 @@ checker.
 
 Provider errors propagate. Missing evidence and exhaustion of the 128-node
 per-query budget (including cycles) are unsupported, not mismatches.
-Base `b24bf52a696dbd86dfe3b38478e1cf341b96f68b` checks [closed singletons](singletons.md)
-such as `U` and `PUnit`, [enumerations](enumerations.md) such as `Bool` and a
-restricted indexed family such as `Eq` separately from [one-field structures](structures.md).
-The one-field path still requires one constructor, one parameter and no indices.
-Checking a singleton declaration does not implement conversion. In particular,
-an empty inductive is not a structure with a nullary constructor. Activation
-still requires verified eta eligibility, instantiated fields under binders
-(LEAN-15/19) and typed comparison at a common type (LEAN-30). A declaration
-signature alone cannot authorize `P x ≡ P y` (LEAN-31 P-4195).
+The release checker does not use this adapter. In particular, the isolated
+predicate declines indexed data; the production checker can check
+`Indexed true` and reject the proposed equality without applying the uniqueness rule.
 
 ## unit_like_baseline
 
 Use the [pinned toolchain](../tests/fixtures/README.md) with `lean`,
 `leanexport` and `leanchecker` on PATH (Lean 4.38.0-rc1, `4b0b4e96`).
-Build the pinned baseline separately; keep outputs in `target`.
+Use Bash and `jq` from the repository root. Build the integrated pair from
+the exact trees measured in P-9361, keeping generated files in `target`.
 
 ```sh
-mkdir -p target/base
-git archive b24bf52a696dbd86dfe3b38478e1cf341b96f68b | tar -x -C target/base
-cargo build --release --locked --manifest-path target/base/Cargo.toml --target-dir target/base-build
-cp target/base-build/release/leanfish target/unit-base
+set -eo pipefail
+mkdir -p target
+base=61faa1a5388083e8221919538f86070d2e0d1b76
+candidate=7604ffcd7e602f9ec6d1647bd54e6d7685e49f23
+for revision in "$base" "$candidate"; do
+  tree=target/"$revision"
+  mkdir -p "$tree"
+  git archive "$revision" | tar -x -C "$tree"
+  cargo build --release --locked --manifest-path "$tree/Cargo.toml" --target-dir "$tree/target"
+done
+base_bin=target/$base/target/release/leanfish
+head_bin=target/$candidate/target/release/leanfish
 export LEAN_PATH=target
+test "$(lean --githash)" = 4b0b4e960f459d46bcc702df65fcda065cba602f
 lean -R tests/fixtures -o target/UnitLike.olean tests/fixtures/UnitLike.lean > target/kernel.txt
-lean tests/fixtures/BadUnitLike.lean  # expected exit 1: four P x vs P y mismatches
+status=0
+lean tests/fixtures/BadUnitLike.lean || status=$?
+test "$status" -eq 1  # four P x vs P y mismatches
 for name in emptyFields flagControl dependent nested resultControl indexControl noEtaControl; do
   leanexport UnitLike -- "$name" > "target/$name.ndjson"
 done
-sed 's/"arg":29,"fn":10/"arg":7,"fn":10/' target/flagControl.ndjson > target/badFlag.ndjson
-for name in emptyFields flagControl badFlag; do
-  leanchecker --from-export "target/$name.ndjson"; echo "Lean $?"
-  target/unit-base < "target/$name.ndjson"; echo "base $?"
+for name in flagControl resultControl indexControl noEtaControl; do
+  jq -sc 'map(select(.bvar == 1).ie)[0] as $right |
+          (map(has("app")) | rindex(true)) as $last |
+          .[$last].app.arg = $right | .[]' "target/$name.ndjson" > "target/bad-$name.ndjson"
+done
+replay() {
+  local status=0 bin
+  leanchecker --from-export "$1" || status=$?
+  echo "Lean $status"
+  for bin in "$base_bin" "$head_bin"; do
+    status=0
+    "$bin" < "$1" || status=$?
+    echo "$bin $status"
+  done
+}
+for name in emptyFields dependent nested flagControl resultControl indexControl noEtaControl; do
+  echo "$name"
+  replay "target/$name.ndjson"
+  if [[ $name == *Control ]]; then replay "target/bad-$name.ndjson"; fi
 done
 ```
 
 The first independent pair, before Rust changes: `emptyFields` uses `h : P x`
-as `P y` for arbitrary `x y : U`; Lean accepts (0). Lean rejects `badFlag`
+as `P y` for arbitrary `x y : U`; Lean accepts (0). Lean rejects `bad-flagControl`
 (1, declaration type mismatch). Its **synthetic** stream changes the valid
 `flagControl` conclusion from `P x` to `P y` (argument `bvar 2` → `bvar 1`
 under `h`, not a change to `h`'s type). Lean accepts the control (0).
-The original `e795b0b` baseline declined all three with **2, `unsupported:
-expression`** at `const` (line 6 for `U`, 7 for both `Flag` streams). The
-refreshed base and candidate check `U` (line 25) and return **2, `unsupported:
-constant in scoped product`** at `emptyFields` (line 50). Both `Flag` streams
-check `Bool` (line 35) then return **2, `unsupported: structure shape`** at
-`Flag` (line 57).
+**Historical baseline only:** `e795b0b` declined all three with exit 2,
+`unsupported: expression` at `const` (line 6 for `U`, 7 for both `Flag`
+streams). Both integrated binaries accept `emptyFields` and `flagControl`
+with empty stderr and reject `bad-flagControl` at the theorem with exit 1,
+`invalid: product type mismatch`.
+
+Run the revised assertions from this checkout against the locked release:
 
 ```sh
 cargo build --release --locked
 export LEANFISH_UNIT_LIKE_DIR=target
-bash scripts/check-release.sh target/release/leanfish
+bash scripts/check-release.sh "${CARGO_TARGET_DIR:-target}/release/leanfish"
 cargo test --locked --lib unit_like
 bash scripts/check-proof.sh
 ```
@@ -102,13 +133,12 @@ passed to the checker.
 | `Indexed true` | false | unsupported |
 | `NoEta` with a U field | false | false |
 
-Lean's export replay accepted all seven genuine exports, including the
-reflexive controls, and rejected all four mutated controls. Both release
-binaries declined all eleven. `emptyFields` and both `resultControl` variants
-stop at `constant in scoped product` (50 and 75 respectively). The other eight
-stop at `structure shape`: `Flag` (57), `Tag` (59), `Indexed` (62), `NoEta`
-(52) or `Certified` (135, after `Cell`, `U` and `Eq`). These declines are not
-evidence for either side of the comparison.
+Lean and both locked binaries accepted all seven genuine exports (exit 0),
+including the four reflexive controls. Changing only those controls' conclusions
+to `P y` gave four rejections (exit 1): Lean reported a declaration type
+mismatch and both binaries reported `invalid: product type mismatch`. All
+inductive and pre-theorem prefixes checked. Renaming the theorem preserved
+both release outcomes. None of these exports declined.
 
 ## Bounded proofs
 
@@ -128,53 +158,41 @@ recursion, Lean's eta or proof irrelevance rules, or end-to-end soundness.
 
 ## unit_like_frozen_replay
 
+Continue in the same shell with the two pinned binaries and `replay` above.
+
 ```sh
 archive=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
-head_bin="${CARGO_TARGET_DIR:-target}/release/leanfish"
-python3 scripts/check-arena.py "$archive" target/unit-base "$head_bin"
+python3 scripts/check-arena.py "$archive" "$base_bin" "$head_bin"
 tar tf "$archive" | grep -E '/(tutorial/1(0[789]|10)|renovation/1(2[89]|3[0-5]))_' |
 while read -r name; do
   tar xOf "$archive" "$name" > target/case.ndjson
   echo "$name"
-  leanchecker --from-export target/case.ndjson; echo "Lean $?"
-  for bin in target/unit-base "$head_bin"; do
-    "$bin" < target/case.ndjson; echo "$bin $?"
-    bash scripts/check-structures.sh --frontier target/case.ndjson "$bin"
-  done
+  replay target/case.ndjson
 done
 ```
 
-Exit codes and first unsupported record for both binaries. After checking
-`PUnit` and `Eq`, 107–109 decline at `application in a type`. Cases 128 and
-133 decline at `constant in scoped product` in the theorem. The other seven
-decline at `structure shape`. Lean rejects the four negative comparisons,
-not the declaration alone in 134.
+Exit codes for the integrated pair. Both releases accepted eight with empty
+stderr and rejected four with `invalid: product type mismatch`. No case
+declined. Case 134 checks the declaration; 135 tests the invalid equality.
 
-| Frozen case | Lean | Base | Candidate | First decline (line) |
-|---|---:|---:|---:|---|
-| tutorial/107_unitEta1 | 0 | 2 | 2 | rfl (93) |
-| tutorial/108_unitEta2 | 0 | 2 | 2 | rfl (88) |
-| tutorial/109_unitEta3 | 0 | 2 | 2 | rfl (88) |
-| tutorial/110_indexedUnitEta | 1 | 2 | 2 | IndexedUnit (62) |
-| renovation/128_unitLikePi | 0 | 2 | 2 | unitLikePi (101) |
-| renovation/129_unitLikeStruct | 0 | 2 | 2 | UnitField (52) |
-| renovation/130_unitLikeProofField | 0 | 2 | 2 | ProofField (47) |
-| renovation/131_unitLikeNested | 0 | 2 | 2 | Mixed (160) |
-| renovation/132_notUnitLikeStruct | 1 | 2 | 2 | BoolField (57) |
-| renovation/133_notUnitLikePi | 1 | 2 | 2 | notUnitLikePi (106) |
-| renovation/134_UnitFieldNoEta | 0 | 2 | 2 | UnitFieldNoEta (52) |
-| renovation/135_notUnitLikeNoEta | 1 | 2 | 2 | UnitFieldNoEta (52) |
+| Frozen case | Lean | Base `61faa1a53880` | Candidate `7604ffcd7e60` |
+|---|---:|---:|---:|
+| tutorial/107_unitEta1 | 0 | 0 | 0 |
+| tutorial/108_unitEta2 | 0 | 0 | 0 |
+| tutorial/109_unitEta3 | 0 | 0 | 0 |
+| tutorial/110_indexedUnitEta | 1 | 1 | 1 |
+| renovation/128_unitLikePi | 0 | 0 | 0 |
+| renovation/129_unitLikeStruct | 0 | 0 | 0 |
+| renovation/130_unitLikeProofField | 0 | 0 | 0 |
+| renovation/131_unitLikeNested | 0 | 0 | 0 |
+| renovation/132_notUnitLikeStruct | 1 | 1 | 1 |
+| renovation/133_notUnitLikePi | 1 | 1 | 1 |
+| renovation/134_UnitFieldNoEta | 0 | 0 | 0 |
+| renovation/135_notUnitLikeNoEta | 1 | 1 | 1 |
 
-Local author replay merging `b24bf52a696dbd86dfe3b38478e1cf341b96f68b`
-into `e2abf858ae631b1b47f76a393d8b8c3b74f79469` against the second parent:
-all 493 outcomes unchanged (53 accepted, 40 invalid, 28 malformed, 372
-unsupported). Of the declines, 144 stop at `structure shape` and 49 at
-`structure formation or field`. Zero gains, losses, wrong decisions or execution errors.
-The 21 losses in P-6531 compared the older head `e2abf858ae63` with that
-newer base; they do not recur locally after refresh. This is **not** independent
-validation or a Mathlib result. The independent report on C-32 must pin the published
-head and `git merge-base origin/main HEAD` by full SHA and be repeated after
-any refresh. Record new correct decisions separately from lost correct
-decisions, wrong decisions and execution errors (each must be zero for the
-last three), plus first declines on the 493 cases and full Mathlib separately.
-Keep CI, proof checks and review tied to that measured revision.
+These decisions are inherited from the base, not gains from the isolated
+predicate. Local paired replay of cb9adefe preserved all 493 outcomes: 172
+accepted, 128 invalid, 29 malformed and 164 unsupported. Independent P-9361
+reported the same 329 correct decisions, **zero gains, losses, wrong decisions
+or errors**, and a separate unsupported full Mathlib run for both revisions.
+Repeat independent paired checks, CI, proofs and review for any updated head.
