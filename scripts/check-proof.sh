@@ -1,3 +1,4 @@
+{
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/kani-lock.sh
@@ -49,3 +50,5 @@ done
 for harness in eligibility multiplication division gcd; do
     timeout -k 10s 120s cargo kani --lib --target-dir target/proof --harness "kernel::nat_mul_div::proof::$harness" --exact --output-format terse
 done
+exit
+}
