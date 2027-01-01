@@ -24,8 +24,11 @@ and [structure elimination](structures.md). None makes the opaque declaration
 itself a recursor. Even when `Switch.on` selects the second minor, the first
 minor must have the expected type.
 The raw opaque value remains syntax in the arena, not a body available by constant
-lookup. The base has no production delta reduction. Future unfolding must use
-this projection, not recover bodies from syntax.
+lookup. The structure parameter check recognizes an identity lambda only via
+`Signature.definition`. In `structures::general_groups`, changing `markType`
+from a definition to an opaque with the same lambda leaves `Mixer` unsupported
+and unpublished. Lean rejects this mutation (`type expected`); the decline is
+not a checked rejection. There is no general delta reduction.
 
 After exact arity and scope checks, only a monomorphic opaque declaration
 whose signature is a sort denotes a rigid type. `Signature::is_opaque` comes
@@ -92,10 +95,12 @@ both prefixes through line 106, including `Eq` and `Nat`, check. The pinned
 base declines the opaque record; the merge reaches its signature but cannot
 use a recursive family as a rigid opaque type. Neither reaches the theorem.
 The local `scripts/check-arena.py` comparison against
-`b24bf52a696dbd86dfe3b38478e1cf341b96f68b` preserves all decisions:
-53/258 valid accepted, 68/235 invalid inputs rejected (40 invalid, 28 malformed),
-372 declined. Only the two unread cases change decline reason. Zero gains,
-losses, wrong decisions or errors on these 493 inputs. This is internal rule
-progress, not an independent result. Nine omitted cases are unmeasured.
+`eef75463ee4932f5950d07bb4b23786732f87c82` preserves all decisions:
+64/258 valid accepted, 69/235 invalid inputs rejected (41 invalid, 28 malformed),
+360 declined. Only the two unread cases change decline reason. Zero gains,
+losses, wrong decisions or errors on these 493 inputs. The 11 acceptances and
+one rejection recovered relative to `838ea1d63c0e` were already checked by
+the pinned base. This is internal rule progress, not an independent result.
+Nine omitted cases are unmeasured.
 Require separate revision-pinned operator comparisons on the published integrated
 revision for cb9adefe and full Mathlib, plus CI and independent review.

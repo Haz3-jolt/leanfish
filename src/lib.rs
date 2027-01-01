@@ -38,7 +38,7 @@ fn check_records<R: BufRead>(
     declarations: &mut Declarations,
 ) -> Result<(), CheckError> {
     let mut arena = term::Arena::default();
-    while let Some(record) = decoder.next_record(&mut arena)? {
+    while let Some(record) = decoder.next_record(&mut arena, declarations)? {
         let (declaration, judgment) = match record {
             export::Record::Metadata
             | export::Record::Name(_)

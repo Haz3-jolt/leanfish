@@ -59,7 +59,7 @@ the exporter. Its distribution includes `LeanExport/Basic.lean`,
    `check_export` rejects repeated canonical names across all kinds. It adds
    a theorem, definition or opaque signature to the shared environment **only after**
    `check_declaration` succeeds. A 3.2.0 inductive must independently pass
-   structural validation and one of the [one-field](structures.md),
+   structural validation and one of the [field-bearing structure](structures.md),
    [closed singleton](singletons.md), [enumeration](enumerations.md),
    [indexed](indexed.md) or [direct recursion](recursive.md) schemas.
    `CheckedGroup::publish` preflights the family, all constructors and the
@@ -118,13 +118,15 @@ at **use**: allocating syntax does not introduce a declaration. In `infer`,
 the current declaration and all later ones are absent from the environment.
 Only checked theorems, safe definitions, safe opaque declarations and complete
 inductive groups are available, never an axiom or a provisional member.
-Only ordinary definitions retain a body ID in `Signature`. `with_constant`
-exposes only the declared type. Checked recursor descriptors authorize
+Only ordinary definitions retain a body ID in `Signature`. The structure
+parameter check uses this ID to recognize `fun (x : Sort u) => x` and
+instantiate `u`. `with_constant` exposes only the declared type; there is
+no general unfolding path. Checked recursor descriptors authorize
 [restricted enumeration use](enumerations.md#downstream-use) and, in a
-definition or opaque body, [structure elimination](structures.md#publication-and-downstream-use)
+definition or opaque body, [unary structure elimination](structures.md#publication-and-downstream-use)
 and [reflexivity computation](indexed.md). Closed singleton
-recursors carry no descriptor. The direct recursion marker does not authorize
-reduction. There is no unfolding path.
+recursors carry no descriptor. General structure and direct recursion markers
+do not authorize reduction.
 
 `Scope::with_arguments` checks exact arity and normalizes every actual in
 the caller, including arguments for unused parameters. `bind` pairs results
@@ -326,8 +328,9 @@ Test: `bash scripts/test-kani-setup.sh`
 
 `scripts/check-proof.sh` checks the Kani version and runs harnesses sequentially with
 `kani` on inductive arity, enumeration rules, context, level atoms, universe
-bindings, structure and indexed schemas and recursive fields, and with
-`cargo kani` on the library (4 GiB virtual memory per
+bindings, structure schema and recursive fields, and with `cargo kani` on
+the library including indexed and structure checks, enumeration use and
+the shared recursor universe check (4 GiB virtual memory per
 process, GNU `timeout` at 120 s per harness).
 The [eta harnesses](eta.md) exercise a test/Kani-only module; the recursive
 field checks (`only_uniform_direct_fields`, `recursive_calls_in_field_order`)
@@ -339,15 +342,15 @@ for lookup and application, six for opaque admission, three each for `guarded_le
 `exact_simultaneous_bindings` and `complete_signature`, and two each
 for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
 The five [scoped product harnesses](products.md) have fifteen covers in total.
-The three [structure harnesses](structures.md) have six covers.
+The six [structure harnesses](structures.md) have fifteen covers;
+the shared `motive_universes` harness has three more.
 The four [enumeration harnesses](enumerations.md) have eleven covers.
 The two [projection harnesses](projections.md) have six covers.
 The two eta harnesses have seven covers and the two recursive-field
 harnesses have three. The operand harness has three more.
 The two [export profile harnesses](export31.md) have five.
 The three [indexed harnesses](indexed.md) have eight covers.
-The [singleton elimination and motive universe harnesses](singletons.md) have
-four and three covers respectively.
+The [singleton elimination harness](singletons.md) has four covers.
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
