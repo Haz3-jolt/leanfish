@@ -31,8 +31,7 @@ for name in Token Flag Fork West; do
     cmp "tests/fixtures/rule-$name.ndjson" "$input"
     "$tools/leanchecker" --from-export "$input"
     case $name in
-        Token|Fork) check_release "$input" 0 '' ;;
-        Flag) check_release "$input" 2 'unsupported: structure shape' ;;
+        Token|Flag|Fork) check_release "$input" 0 '' ;;
         West) check_release "$input" 2 'unsupported: group size' ;;
     esac
 done

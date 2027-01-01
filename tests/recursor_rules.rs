@@ -195,6 +195,10 @@ fn ill_founded_call() {
 #[test]
 fn wrong_field_argument() {
     let input = edit(FLAG, &[(34, "/app/arg", 8)]);
+    assert_eq!(
+        leanfish::check_export(input.as_bytes()),
+        Err(Unsupported("structure conversion"))
+    );
     reject(&input, single(&input));
 }
 
@@ -330,12 +334,11 @@ fn unresolved_prerequisites() {
 fn authorization_boundary() {
     assert_eq!(leanfish::check_export(FORK.as_bytes()), Ok(()));
     assert_eq!(leanfish::check_export(TOKEN.as_bytes()), Ok(()));
+    assert_eq!(leanfish::check_export(FLAG.as_bytes()), Ok(()));
     let forged = edit(TOKEN, &[(12, "/lam/body", 5)]);
     reject_release(&forged);
-    for (input, reason) in [(FLAG, "structure shape"), (WEST, "group size")] {
-        assert_eq!(
-            leanfish::check_export(input.as_bytes()),
-            Err(Unsupported(reason))
-        );
-    }
+    assert_eq!(
+        leanfish::check_export(WEST.as_bytes()),
+        Err(Unsupported("group size"))
+    );
 }

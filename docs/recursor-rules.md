@@ -92,11 +92,12 @@ nullary constructor, `true` instead of the Bool field, swapped `Fork` fields
 and calls, and `West.rec` instead of `East.rec` for `West.link`. The Lean
 comparison is test-only and occurs after checking the Rust result.
 
-The locked release executable accepts `Fork` through the direct schema and
-`Token` through the singleton schema. `check_export` rejects all 12 `Fork`
-mutations and both `Token` mutations at `recursor computation rule`. The other
-two valid exports exit 2: `Flag` passes its `Bool` prerequisite but has a field
-and no parameter (`structure shape`); `West` needs a mutual group (`group size`).
+The locked release executable accepts `Fork` through the direct schema,
+`Token` through the singleton schema and `Flag` through the general structure
+schema. `check_export` rejects all 12 `Fork` mutations and both `Token` mutations
+at `recursor computation rule`. Substituting `true` for the bound `Flag` field
+is an isolated mismatch, but release declines it (`structure conversion`)
+without authorizing the group. Valid `West` still exits 2 (`group size`).
 
 The script also streams unmodified `cb9adefe` `bad/bugs` files from the VM
 archive to locked release `leanfish` and replays them separately with Lean:
@@ -119,14 +120,14 @@ Beyond the supported schemas, production needs verified branch layouts for the
 missing single and mutual families (LEAN-15/18 and LEAN-37/40; handoff P-1203).
 Nested and indexed calls need additional metadata and are not handled.
 
-Local `scripts/check-arena.py` replay, `b24bf52a696dbd86dfe3b38478e1cf341b96f68b`
-versus the R-1005 merge (`src` tree `551021e13a9796b3c28e5ead0abfa759286c685c`):
-all 493 outcomes unchanged. Both accepted 53 valid files, rejected 68 bad files
-(40 invalid, 28 malformed) and declined 205 good and 167 bad files. No wrong
+Local `scripts/check-arena.py` replay, `8de7d1f07ad463ab84623f0becc4e5fd3559a87f`
+versus the R-1071 merge (`src` tree `ef5839887d559558c94006db858ff58fe0d2791d`):
+all 493 outcomes unchanged. Both accepted 64 valid files, rejected 69 bad files
+(41 invalid, 28 malformed) and declined 194 good and 166 bad files. No wrong
 decisions, losses, crashes, timeouts or other errors. `structures::frozen_progress`
-on the same paths reported 39,594 decoded records, 1,995 published signatures
-and 558 published groups on each side, with identical first stops.
-**Zero new fully checked files or verified declarations.** The 21 decisions
+on the same paths reported 43,948 decoded records, 2,631 published signatures
+and 757 published groups on each side, with identical first stops.
+**Zero new fully checked files or verified declarations.** The 12 decisions
 restored relative to the stale head are inherited, not equation-checker gains.
 This is not independent measurement. Factory publication, paired public and
 full Mathlib replay on the exact integrated head and refreshed base, CI and
