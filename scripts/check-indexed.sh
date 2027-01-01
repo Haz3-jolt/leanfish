@@ -3,8 +3,23 @@ cd "$(dirname "$0")/.."
 mkdir -p target
 work=$(mktemp -d target/indexed.XXXXXXXX)
 trap 'rm -rf "$work"' EXIT
+unset LEAN_SYSROOT
 export LEAN_PATH="$work"
-export PATH="$(lean --print-prefix)/bin:$PATH"
+if lean --stdin <<< 'import Lean' >/dev/null 2>&1; then
+    prefix=$(lean --print-prefix)
+else
+    pin=leanprover/lean4:v4.38.0-rc1
+    if ! elan run "$pin" lean --stdin <<< 'import Lean' >/dev/null 2>&1; then
+        if ! command -v elan >/dev/null; then
+            (cd "$work" && apt-get download elan && dpkg-deb -x elan_*.deb .)
+            export PATH="$PWD/$work/usr/bin:$PATH"
+        fi
+        export ELAN_HOME="$PWD/$work/elan"
+        elan toolchain install "$pin"
+    fi
+    prefix=$(elan run "$pin" lean --print-prefix)
+fi
+export PATH="$prefix/bin:$PATH"
 [[ $(lean --githash) == 4b0b4e960f459d46bcc702df65fcda065cba602f ]]
 lean -R tests/fixtures -o "$work/Indexed.olean" tests/fixtures/Indexed.lean
 leanexport Indexed -- compute Compass.follow HiddenAt > "$work/export.ndjson"
