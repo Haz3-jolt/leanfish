@@ -177,7 +177,21 @@ also tests an unbound or missing unused argument. `Successors180` repeats
 these controls on 4,000 fields with 128 arguments and a declared sort
 180 successors above its sole referenced parameter. `Successors160` lowers
 that depth to 160; `SuccessorsShared` keeps 180 but shares all arguments.
-All three include a forged final rule argument. `AliasMaximum5` and
+`SuccessorsRelevant` varies the referenced slot from 0 to 3,999, and
+`SuccessorsBoth` also varies unused slots. Repeat the four depth-180 cases
+with `max` and `imax` over slots 63 and 127 (zero-based), both directly
+and as function domains. Each case checks a forged final rule argument,
+a field exceeding the family universe, an unbound unused argument and
+incorrect arity against pinned Lean and on the rollback path.
+`SuccessorsMax20Slots` and `SuccessorsMax22Slots` vary all operands of a
+maximum under 170 successors across 4,000 fields, then raise just one
+operand in the out-of-bounds case. `SuccessorsApplied` cases instead apply
+a unary type function in each of 2,000 fields. Its product signature returns
+a sort 380 successors above a varying parameter, with 1, 64 or 128 supplied
+arguments; a 128-argument control uses 360 successors. All six cases repeat
+the final-rule, level, scope and arity checks (the one-argument scope fault
+necessarily changes a referenced slot).
+`AliasMaximum5` and
 `AliasMaximum800` combine those checks with a sort alias whose nested
 `imax` uses a shared maximum of 96 parameters. `DistinctAliasMaximum4`
 and `DistinctAliasMaximum5` instead pass successive prefix maxima of 96

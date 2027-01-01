@@ -35,6 +35,14 @@ fn large_structure_rollback() {
         assert_eq!(decoder.published_groups, 0);
         assert_eq!(declarations, run(prefix).2);
     };
+    let mut successors = Vec::new();
+    for prefix in ["", "Pi"] {
+        for join in ["", "Max", "Imax"] {
+            for variant in ["Shared", "180", "Relevant", "Both"] {
+                successors.push(format!("Successors{prefix}{join}{variant}"));
+            }
+        }
+    }
     for (family, count) in [
         ("Annotated25000", 4),
         ("FreshAnnotated25000", 4),
@@ -42,9 +50,13 @@ fn large_structure_rollback() {
         ("WideAnnotated4096", 4),
         ("WideAnnotated31250", 4),
         ("DistinctLevels", 4),
-        ("Successors180", 4),
         ("Successors160", 4),
-        ("SuccessorsShared", 4),
+        ("SuccessorsMax20Slots", 4),
+        ("SuccessorsMax22Slots", 4),
+        ("SuccessorsApplied1x380", 4),
+        ("SuccessorsApplied64x380", 4),
+        ("SuccessorsApplied128x360", 4),
+        ("SuccessorsApplied128x380", 4),
         ("AliasMaximum5", 4),
         ("AliasMaximum800", 4),
         ("DistinctAliasMaximum4", 4),
@@ -69,7 +81,10 @@ fn large_structure_rollback() {
         ("DistinctAnnotated100000", 4),
         ("Distinct100000", 3),
         ("Fresh50000", 3),
-    ] {
+    ]
+    .into_iter()
+    .chain(successors.iter().map(|family| (family.as_str(), 4)))
+    {
         let alias = family == "DistinctLevels"
             || family.contains("AliasMaximum")
             || family.starts_with("Successors");
