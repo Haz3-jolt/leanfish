@@ -2,7 +2,7 @@ use super::Declarations;
 use crate::CheckError::{self, Invalid, Unsupported};
 use crate::level::{LevelId, Scope};
 use crate::term::{Arena, Expr, ExprId, NameId, Theorem};
-use std::collections::HashMap;
+use std::collections::{HashMap, hash_map::Entry};
 
 #[cfg(kani)]
 mod proofs;
@@ -124,6 +124,7 @@ pub(crate) struct Checker<'a> {
     pub(crate) families: Option<&'a Declarations>,
     pub(crate) scope: Scope<'a>,
     context: Vec<Id>,
+    constants: HashMap<(NameId, &'a [LevelId]), (Id, Id)>,
     store: Store,
 }
 
@@ -340,6 +341,7 @@ impl<'a> Checker<'a> {
             families: None,
             scope: Scope::new(&arena.levels, params)?,
             context: Vec::new(),
+            constants: HashMap::new(),
             store: Store {
                 nodes: Vec::new(),
                 loose: Vec::new(),
@@ -380,6 +382,47 @@ impl<'a> Checker<'a> {
         Ok(self.infer_type(expr)?.1)
     }
 
+    fn apply_type(&mut self, function_ty: Id, argument: Id, ty: Id) -> Checked<Id> {
+        let (body, edit) =
+            self.store.nodes[function_ty].application(argument, ty, |actual, expected| {
+                self.store.mismatch(actual, expected)
+            })?;
+        self.store.rewrite(body, edit)
+    }
+
+    pub(crate) fn check_indices(
+        &mut self,
+        domains: &[ExprId],
+        indices: &[ExprId],
+        fields: usize,
+        universe: usize,
+    ) -> Checked<()> {
+        if domains.is_empty() && indices.is_empty() {
+            return Ok(());
+        }
+        let mut ty = self.store.intern(Node::Sort(universe));
+        for &domain in domains.iter().rev() {
+            self.store.visit()?;
+            let domain = self.store.lower(
+                self.arena,
+                self.declarations,
+                &mut self.scope,
+                domain,
+                DEPTH - 1,
+            )?;
+            ty = self.store.intern(Node::Pi(domain, ty));
+        }
+        if fields != 0 {
+            ty = self.store.rewrite(ty, Edit::Lift(fields))?;
+        }
+        for &index in indices {
+            let (argument, actual) = self.infer(index, DEPTH - 1)?;
+            ty = self.apply_type(ty, argument, actual)?;
+        }
+        self.store.nodes[ty].universe()?;
+        Ok(())
+    }
+
     fn product(&mut self, mut expr: ExprId, fuel: usize) -> Checked<(Id, Id)> {
         let mut binders = Vec::new();
         while let Expr::Pi { domain, body } = *self.arena.get(expr) {
@@ -418,6 +461,10 @@ impl<'a> Checker<'a> {
                 )
             }
             Expr::Const { name, ref levels } => {
+                let entry = match self.constants.entry((name, levels.as_ref())) {
+                    Entry::Occupied(entry) => return Ok(*entry.get()),
+                    Entry::Vacant(entry) => entry,
+                };
                 let decl = self
                     .families
                     .and_then(|group| group.get(&name))
@@ -434,7 +481,9 @@ impl<'a> Checker<'a> {
                     self.store
                         .lower(self.arena, self.declarations, scope, decl.ty, DEPTH)
                 })?;
-                (node, ty)
+                let instance = (self.store.intern(node), ty);
+                entry.insert(instance);
+                return Ok(instance);
             }
             Expr::Pi { .. } => {
                 let start = self.context.len();
@@ -459,12 +508,7 @@ impl<'a> Checker<'a> {
                 let (mut function, mut function_ty) = self.infer(head, fuel)?;
                 for argument in arguments.into_iter().rev() {
                     let (argument, ty) = self.infer(argument, fuel)?;
-                    let (body, edit) = self.store.nodes[function_ty].application(
-                        argument,
-                        ty,
-                        |actual, expected| self.store.mismatch(actual, expected),
-                    )?;
-                    function_ty = self.store.rewrite(body, edit)?;
+                    function_ty = self.apply_type(function_ty, argument, ty)?;
                     let applied =
                         self.store
                             .application(self.arena, self.declarations, function, argument);

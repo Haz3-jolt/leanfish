@@ -25,6 +25,25 @@ fn run(input: &str) -> (Result<(), CheckError>, usize, Declarations) {
 
 #[test]
 #[ignore = "requires pinned exports from scripts/check-structures.sh"]
+fn large_structure_rollback() {
+    let directory = std::path::PathBuf::from(std::env::var_os("STRUCTURE_EXPORTS").unwrap());
+    for (file, reason) in [
+        ("Wide15000-forged.ndjson", "inductive eliminator or rule"),
+        ("Repeated-forged.ndjson", "inductive eliminator or rule"),
+        ("Repeated-level.ndjson", "constructor field universe"),
+        ("DepIndex-forged.ndjson", "product type mismatch"),
+    ] {
+        let input = std::fs::read_to_string(directory.join(file)).unwrap();
+        let (prefix, _) = input.trim_end().rsplit_once('\n').unwrap();
+        let (result, decoder, declarations) = measure(input.as_bytes());
+        assert_eq!(result, Err(Invalid(reason)));
+        assert_eq!(decoder.published_groups, 0);
+        assert_eq!(declarations, run(prefix).2);
+    }
+}
+
+#[test]
+#[ignore = "requires pinned exports from scripts/check-structures.sh"]
 fn large_enumeration_rollback() {
     let directory = std::path::PathBuf::from(std::env::var_os("STRUCTURE_EXPORTS").unwrap());
     for file in [

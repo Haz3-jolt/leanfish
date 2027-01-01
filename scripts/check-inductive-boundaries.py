@@ -8,18 +8,92 @@ directory = Path(sys.argv[1])
 binary = sys.argv[2]
 
 
-def check(path, valid=True):
+def check(path, valid=True, lean_error=b"Invalid recursor", rust_error=b"inductive eliminator or rule"):
     reference = subprocess.run(["leanchecker", "--from-export", path], capture_output=True)
     with path.open("rb") as stream:
         actual = subprocess.run([binary], stdin=stream, capture_output=True, env={}, timeout=30)
     status = int(not valid)
     if reference.returncode != status or (
-        not valid and b"Invalid recursor" not in reference.stdout + reference.stderr
+        not valid and lean_error not in reference.stdout + reference.stderr
     ):
         raise SystemExit(f"{path}: unexpected Lean result {reference}")
-    diagnostic = b"" if valid else b"invalid: inductive eliminator or rule\n"
+    diagnostic = b"" if valid else b"invalid: " + rust_error + b"\n"
     if (actual.returncode, actual.stdout, actual.stderr) != (status, b"", diagnostic):
         raise SystemExit(f"{path}: unexpected release result {actual}")
+
+
+def large_structure(name, parameters, fields):
+    records = list(map(json.loads, (directory / "NBox.ndjson").read_text().splitlines()))
+    group = records.pop()["inductive"]
+    records[1]["str"]["str"] = name
+    expressions = [row for row in records if "ie" in row]
+
+    def add(**node):
+        index = len(expressions)
+        expressions.append(node)
+        records.append(dict(ie=index, **node))
+        return index
+
+    def apply(head, count, shift=0):
+        for index in reversed(range(shift, shift + count)):
+            head = add(app=dict(fn=head, arg=variables[index]))
+        return head
+
+    def bind(domains, body, kind="forallE"):
+        for domain in reversed(domains):
+            body = add(**{kind: dict(binderInfo="default", name=4, type=domain, body=body)})
+        return body
+
+    type_sort, family_head, motive_sort, constructor_head = 0, 3, 9, 11
+    variables = [add(bvar=index) for index in range(parameters + fields + 2)]
+    params = [type_sort] * parameters
+    if not parameters:
+        levels = list(range(11, 139))
+        for index in [10, *levels]:
+            records.append({"in": index, "str": dict(pre=0, str=f"Alias{index}")})
+        records.extend([dict(il=3, param=levels[-1]), dict(il=4, succ=3)])
+        records.append({"def": dict(all=[10], levelParams=levels, name=10, type=add(sort=4),
+                                    value=add(sort=3), safety="safe", hints="opaque")})
+        aliases = [add(const=dict(name=10, us=[0] * len(levels))) for _ in range(2)]
+
+    def domains(shift):
+        if parameters:
+            return [variables[parameters + shift - 1]]
+        return [aliases[index % 2] for index in range(fields)]
+
+    family, constructor, recursor = [group[key][0] for key in ("types", "ctors", "recs")]
+    family.update(numParams=parameters, type=bind(params, type_sort))
+    result = apply(family_head, parameters, fields)
+    constructor.update(numParams=parameters, numFields=fields, type=bind(params + domains(0), result))
+    motive = bind([apply(family_head, parameters)], motive_sort)
+    constructed = apply(apply(constructor_head, parameters, fields + 1), fields)
+    minor = bind(domains(1), add(app=dict(fn=variables[fields], arg=constructed)))
+    prefix = params + [motive, minor]
+    major = apply(family_head, parameters, 2)
+    recursor.update(numParams=parameters, type=bind(prefix + [major], apply(variables[2], 1)))
+    rule = recursor["rules"][0]
+    body = apply(variables[fields], fields)
+    rule.update(nfields=fields, rhs=bind(prefix + domains(2), body, "lam"))
+
+    def write(case):
+        path = directory / f"{name}-{case}.ndjson"
+        with path.open("w") as output:
+            for row in records:
+                print(json.dumps(row), file=output)
+            print(json.dumps({"inductive": group}), file=output)
+        return path
+
+    check(write("valid"))
+    expressions[body]["app"]["arg"] = variables[1]
+    check(write("forged"), False)
+    if not parameters:
+        expressions[body]["app"]["arg"] = variables[0]
+        expressions[aliases[1]]["const"]["us"][-1] = 1
+        check(write("level"), False, b"universe level of type_of(arg #2)", b"constructor field universe")
+
+
+large_structure("Wide15000", 15000, 1)
+large_structure("Repeated", 0, 800)
 
 
 def duplicate(family, target, valid=True):
@@ -78,10 +152,12 @@ for valid in (True, False):
     duplicate("Mixer", "constant", valid)
 
 source = directory / "Boundaries.lean"
-families = []
+families = ["DepIndex"]
 many_count = 800
 with source.open("w") as output:
     print("set_option maxHeartbeats 4000000", file=output)
+    print("inductive DepIndex (α : Type) : α → (β : Type) → β → Type 1 where", file=output)
+    print("  | mk (x : α) : DepIndex α x α x", file=output)
     for count in (127, 128, 256):
         names = " ".join(f"a{index}" for index in range(count))
         print(f"structure Wide{count} ({names} : Type) where\n  value : a0", file=output)

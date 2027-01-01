@@ -266,9 +266,15 @@ impl Formation<'_> {
             })?;
         }
         let (actual, indices) = self.application(output, fields.len())?;
-        if actual != owner || checker.ensure_sort(output)? != universe {
+        if actual != owner {
             return Err(Invalid("constructor result"));
         }
+        checker.check_indices(
+            &self.group.families[owner].indices,
+            &indices,
+            fields.len(),
+            universe,
+        )?;
         Ok(Branch {
             signature,
             fields,

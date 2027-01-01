@@ -56,8 +56,10 @@ shape before enforcing the ordinary recursor correspondence.
    supported are `Π ys, F params indices`, including empty `ys`. Neither
    domains of `ys` nor index expressions may contain group names. The head
    has exactly the family universe parameters and its term parameters are
-   the original variables in order. Check the instantiated result against
-   its own family under the entire constructor context. In particular,
+   the original variables in order. For a constructor result this establishes
+   the checked parameter prefix. Lift the family's remaining index telescope
+   over the fields, then check each index and substitute it into the remaining
+   domains with the ordinary application rule. In particular,
    membership in a constructor list is not evidence of its result type.
 4. Projections require one constructor and no indices. Eta additionally
    requires projections and a nonrecursive single family. K requires one
@@ -122,7 +124,10 @@ minor domains (including both operands). Both checkers reject a substituted
 last rule, a misplaced minor, a wrong final rule body and a fresh final
 minor with the wrong constructor. `large_enumeration_rollback` checks that
 none of these forged groups publishes any declaration. `Certificate`
-exercises a checked constant alias for Prop.
+exercises a checked constant alias for Prop. `large_structure_rollback`
+checks a forged last rule argument at 15,000 parameters and at 800 fields
+of a 128-universe alias, a changed alias instance and a mistyped dependent
+index in `DepIndex`. Prior declarations must survive unchanged.
 
 `bash scripts/check-indexed.sh` compares `TraceAt` constructor domains
 using a checked alias, `Sort (max u u)`, an unequal successor and a loose

@@ -97,7 +97,9 @@ reject 's/"str":"u_2"/"str":"freshTarget"/' 'Invalid recursor Collision.rec' Col
 cp tests/fixtures/nbox.ndjson "$directory/NBox.ndjson"
 "$bin/leanexport" Structures -- Parcel > "$directory/Parcel.ndjson"
 PATH="$bin:$PATH" python3 scripts/check-inductive-boundaries.py "$directory" "$binary"
-STRUCTURE_EXPORTS="$directory" cargo test --release --locked --lib structures::large_enumeration_rollback -- --ignored --exact
+reject '/"ie":12}/s/"arg":1,"fn":11/"arg":8,"fn":11/' 'application type mismatch' DepIndex 'product type mismatch'
+mv "$directory/forged.ndjson" "$directory/DepIndex-forged.ndjson"
+STRUCTURE_EXPORTS="$directory" cargo test --release --locked --lib structures::large_ -- --ignored
 for family in NBox Parcel Mixer Couplet Collision Crate HAdd Prod Array; do
     stream="$directory/$family.ndjson"
     "$bin/leanchecker-paranoid" --from-export "$stream"
