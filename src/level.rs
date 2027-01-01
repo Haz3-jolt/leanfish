@@ -119,7 +119,7 @@ impl Normal {
 pub struct Scope<'a> {
     levels: &'a Levels,
     substitution: HashMap<NameId, Normal>,
-    memo: HashMap<LevelId, Normal>,
+    memo: HashMap<LevelId, Option<Normal>>,
     sorts: HashMap<Normal, usize>,
     budget: usize,
 }
@@ -195,7 +195,7 @@ impl<'a> Scope<'a> {
     ) -> Result<T, CheckError> {
         let arguments = levels.iter().map(|&level| {
             self.normalize(level)?;
-            Ok(self.memo[&level].clone())
+            self.memo[&level].clone().ok_or(LIMIT)
         });
         let substitution = Self::bind(params, arguments)?;
         let caller = std::mem::replace(&mut self.substitution, substitution);
@@ -206,13 +206,42 @@ impl<'a> Scope<'a> {
         result
     }
 
+    fn check_discarded(&mut self, root: LevelId) -> Result<(), CheckError> {
+        let mut pending = vec![(root, false)];
+        while let Some((id, checked)) = pending.pop() {
+            if id == LevelId::ZERO || self.memo.contains_key(&id) {
+                continue;
+            }
+            if checked {
+                self.memo.insert(id, None);
+                continue;
+            }
+            self.budget = self.budget.checked_sub(1).ok_or(LIMIT)?;
+            pending.push((id, true));
+            match self.levels.get(id).ok_or(Malformed("unknown level"))? {
+                Level::Param(name) => {
+                    if !self.substitution.contains_key(&name) {
+                        return Err(Invalid("unbound universe parameter"));
+                    }
+                }
+                Level::Succ(child) => pending.push((child, false)),
+                Level::Max(left, right) | Level::IMax(left, right) => {
+                    pending.extend([(left, false), (right, false)]);
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn normalize(&mut self, root: LevelId) -> Result<(), CheckError> {
         let mut pending = vec![root];
         while let Some(&id) = pending.last() {
-            if self.memo.contains_key(&id) {
+            let cached = self.memo.get(&id);
+            if let Some(Some(_)) = cached {
                 pending.pop();
                 continue;
             }
+            let visit = usize::from(cached.is_none());
             let result = if id == LevelId::ZERO {
                 Normal::default()
             } else {
@@ -224,27 +253,36 @@ impl<'a> Scope<'a> {
                         .ok_or(Invalid("unbound universe parameter"))?
                         .clone(),
                     Level::Succ(child) => {
-                        let Some(value) = self.memo.get(&child) else {
+                        let Some(Some(value)) = self.memo.get(&child) else {
                             pending.push(child);
                             continue;
                         };
                         value.successor(&mut self.budget)?
                     }
                     Level::Max(left, right) | Level::IMax(left, right) => {
-                        let Some(lhs) = self.memo.get(&left) else {
-                            pending.push(left);
-                            continue;
-                        };
-                        let Some(rhs) = self.memo.get(&right) else {
+                        let Some(Some(rhs)) = self.memo.get(&right) else {
                             pending.push(right);
                             continue;
                         };
-                        lhs.join(rhs, matches!(node, Level::IMax(..)), &mut self.budget)?
+                        let imax = matches!(node, Level::IMax(..));
+                        if imax && rhs.0.is_empty() {
+                            self.check_discarded(left)?;
+                            Normal::default()
+                        } else {
+                            let Some(Some(lhs)) = self.memo.get(&left) else {
+                                pending.push(left);
+                                continue;
+                            };
+                            lhs.join(rhs, imax, &mut self.budget)?
+                        }
                     }
                 }
             };
-            self.budget = self.budget.checked_sub(result.0.len() + 1).ok_or(LIMIT)?;
-            self.memo.insert(id, result);
+            self.budget = self
+                .budget
+                .checked_sub(result.0.len() + visit)
+                .ok_or(LIMIT)?;
+            self.memo.insert(id, Some(result));
             pending.pop();
         }
         Ok(())
@@ -255,12 +293,15 @@ impl<'a> Scope<'a> {
             return Ok(0);
         }
         self.normalize(id)?;
-        Ok(self.intern(self.memo[&id].clone()))
+        Ok(self.intern(self.memo[&id].clone().ok_or(LIMIT)?))
     }
 
     pub fn sort_type(&mut self, id: LevelId) -> Result<usize, CheckError> {
         self.normalize(id)?;
-        let successor = self.memo[&id].successor(&mut self.budget)?;
+        let successor = self.memo[&id]
+            .as_ref()
+            .ok_or(LIMIT)?
+            .successor(&mut self.budget)?;
         Ok(self.intern(successor))
     }
 

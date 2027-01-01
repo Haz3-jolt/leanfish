@@ -26,7 +26,7 @@ def check(path, valid=True, lean_error=b"Invalid recursor", rust_error=b"inducti
 
 
 def large_structure(name, parameters, fields, fresh=False, distinct=False, annotated=False,
-                    unused=0, maximum=0, separate_prefixes=False, verify=check):
+                    unused=0, maximum=0, separate_prefixes=False, verify=check, vary_maximum=False):
     records = list(map(json.loads, (directory / "NBox.ndjson").read_text().splitlines()))
     group = records.pop()["inductive"]
     records[1]["str"]["str"] = name
@@ -144,7 +144,7 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
                 for bit in range(index.bit_length()):
                     arguments[bit] = (index >> bit) & 1
             if maximum:
-                arguments[-2] = root
+                arguments[-2] = root - index if vary_maximum else root
             aliases.append(add(const=dict(name=alias, us=arguments)))
 
     def domains(shift):
@@ -218,7 +218,7 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
         check(write("level"), False, error, b"constructor field universe")
         if distinct:
             arguments[-1] = 0
-            arguments[0] = param
+            arguments[-2 if vary_maximum else 0] = param
             check(write("scope"), False, b"undefined universe level parameter", b"unbound universe parameter")
             arguments.pop(0)
             check(write("arity"), False, b"incorrect number of universe levels", b"universe arity mismatch")
@@ -250,6 +250,8 @@ large_structure("FreshLevels", 0, 800, fresh=True)
 large_structure("DistinctLevels", 0, 800, distinct=True)
 for fields in (5, 800):
     large_structure(f"AliasMaximum{fields}", 0, fields, distinct=True, maximum=96)
+for fields in (4, 5):
+    large_structure(f"DistinctAliasMaximum{fields}", 0, fields, distinct=True, maximum=96, vary_maximum=True)
 
 
 def duplicate(family, target, valid=True):

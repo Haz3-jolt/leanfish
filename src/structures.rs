@@ -44,6 +44,8 @@ fn large_structure_rollback() {
         ("DistinctLevels", 4),
         ("AliasMaximum5", 4),
         ("AliasMaximum800", 4),
+        ("DistinctAliasMaximum4", 4),
+        ("DistinctAliasMaximum5", 4),
         ("Maximum96", 3),
         ("DistinctMaximum96", 3),
         ("Wide225000", 3),
@@ -72,10 +74,7 @@ fn large_structure_rollback() {
                     "inductive eliminator or rule",
                 );
             }
-        } else if matches!(
-            family,
-            "DistinctLevels" | "AliasMaximum5" | "AliasMaximum800"
-        ) {
+        } else if family == "DistinctLevels" || family.contains("AliasMaximum") {
             rollback(
                 &format!("{family}-level.ndjson"),
                 "constructor field universe",
@@ -98,6 +97,8 @@ fn large_structure_rollback() {
         "DistinctLevels",
         "AliasMaximum5",
         "AliasMaximum800",
+        "DistinctAliasMaximum4",
+        "DistinctAliasMaximum5",
     ] {
         for (fault, reason) in [
             ("scope", "unbound universe parameter"),

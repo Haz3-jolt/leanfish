@@ -21,6 +21,45 @@ fn identity_slots_follow_declaration_order_and_visit_shared_levels_once() {
 }
 
 #[test]
+fn discarded_imax_checks_scope_without_normalizing_or_poisoning_live_uses() {
+    let levels = Levels(vec![
+        Param(PARAMS[0]),
+        Param(PARAMS[1]),
+        IMax(LevelId(1), LevelId(1)),
+        IMax(LevelId(3), LevelId(2)),
+        Succ(LevelId::ZERO),
+    ]);
+    let mut caller = Scope::new(&levels, &PARAMS).unwrap();
+    let arguments = [LevelId(5), LevelId::ZERO];
+    let one = caller.sort(LevelId(5)).unwrap();
+    caller
+        .with_arguments(&PARAMS, &arguments, |scope| {
+            scope.budget = 4;
+            assert_eq!(scope.sort(LevelId(4)), Ok(0));
+            assert_eq!(scope.budget, 0);
+            scope.budget = 32;
+            assert_eq!(scope.sort(LevelId(3)), Ok(one));
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        caller.with_arguments(&PARAMS, &[LevelId(5); 2], |scope| scope.sort(LevelId(4))),
+        Ok(one)
+    );
+    caller
+        .with_arguments(&PARAMS[1..], &[LevelId::ZERO], |scope| {
+            for _ in 0..2 {
+                assert_eq!(
+                    scope.sort(LevelId(4)),
+                    Err(Invalid("unbound universe parameter"))
+                );
+            }
+            Ok(())
+        })
+        .unwrap();
+}
+
+#[test]
 fn field_bound_is_not_impredicative_product() {
     let levels = Levels(vec![
         Param(PARAMS[0]),
@@ -75,6 +114,8 @@ fn small_levels_match_natural_numbers() {
                 let id = LevelId(index as u32);
                 scope.normalize(id).unwrap();
                 let actual = scope.memo[&id]
+                    .as_ref()
+                    .unwrap()
                     .0
                     .iter()
                     .map(|atom| atom.eval(assignment))
@@ -109,7 +150,7 @@ fn simultaneous_universe_substitution() {
         .with_arguments(&PARAMS, &[LevelId(2), LevelId(3)], |inner| {
             assert_eq!(inner.sort(LevelId(1)), Ok(expected_first));
             inner.normalize(LevelId(4))?;
-            Ok(inner.memo[&LevelId(4)].clone())
+            Ok(inner.memo[&LevelId(4)].as_ref().unwrap().clone())
         })
         .unwrap();
     for first in 0..=4 {

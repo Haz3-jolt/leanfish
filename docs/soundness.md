@@ -74,6 +74,10 @@ substitution takes exactly one normal form per formal; actual arguments are
 not recursively resubstituted. The iterative walk memoizes raw
 level IDs only inside that substitution. Both operands must be in scope
 even for `imax u 0`. No unused open syntax acquires a global meaning.
+When the right operand normalizes to zero, `Scope::check_discarded` checks
+the left DAG for bound parameters without constructing its atom sets.
+It records a scope-only entry (`None`) after checking the children. A later
+use that needs the value must still normalize that node; `None` is not zero.
 
 A normal form is a sorted maximum of guarded atoms, empty for zero. Guards
 are sets of parameters required to be positive. An atom is zero if inactive;
@@ -93,8 +97,10 @@ in its guard. Thus activation and positive value coincide.
 - Intern equal forms as one sort identifier within this declaration; zero is
   reserved for `Prop`. This identifier is **not** a numeric universe height.
   More than 128 formal parameters, checked offset overflow or exhaustion of
-  4,000,000 work units (one plus current atom count per insertion attempt
-  or memoized result) declines rather than guessing equality.
+  4,000,000 work units declines rather than guessing equality. Charge one
+  plus the current atom count per insertion attempt. A memoized node costs
+  one visit plus the size of its normal form; a scope-only entry pays the
+  visit first and the atom cost only if the value is later computed.
 
 `small_levels_match_natural_numbers` compares all depth-two expressions on
 two parameters with direct evaluation on 25 assignments, including equality
