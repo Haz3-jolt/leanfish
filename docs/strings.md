@@ -93,6 +93,24 @@ the decoder but models subsequent checked signatures. Like
 it does not demonstrate release reachability. The CLI
 tests also check aliases, unsafe declarations and checked impostor groups.
 
+`bash scripts/check-strings.sh --width` isolates the numeric prerequisite
+from the later string declarations. `python3 scripts/string-width.py` runs
+the Lean side alone. It exports `Init -- UInt8`, follows the `Fin` bound
+through `HPow.hPow` and both numerals through `OfNat.ofNat`, and generates
+single-record mutations under `target/`. The pinned Lean kernel accepts
+the original, width 16, base 3, an `instOfNatNat` returning zero, and an
+`instNatPowNat` using multiplication. It rejects a missing `instNatPowNat`.
+
+The opt-in `checked_byte_export` regression requires `check_records` to
+check all five well-typed streams through EOF in separate environments.
+It inspects a test-only snapshot of the resulting prelude, not just the
+presence of the declarations. Only the original may register `UInt8`;
+only the original and the width mutation may register `BitVec`. The missing
+instance must fail as an unknown constant. No witness is seeded. This is a
+pending gate: the previous release probe stopped at `LT.lt` projection
+**101** of the 1009-record export, before either registration. Resume with
+the integrated kernel and checked Nat normalization, not a syntax fallback.
+
 `bash scripts/check-strings.sh --typing` requires both the pinned Lean checker
 and the release binary to accept `sampleText : String` in its exported
 prelude and neither to accept a byte-array replacement. It also requires

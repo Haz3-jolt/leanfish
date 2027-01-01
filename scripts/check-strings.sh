@@ -2,6 +2,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p target
 lean --version | grep -F 4b0b4e960f459d46bcc702df65fcda065cba602f
+if [[ ${1:-} == --width ]]; then
+    python3 scripts/string-width.py
+    cargo test --release --locked --lib export::string::prelude::tests::checked_byte_export \
+        -- --ignored --exact --nocapture
+    exit 0
+fi
 lean tests/fixtures/StringChecks.lean
 for module in Strings ForgedStrings; do
     lean -R tests/fixtures -o "target/$module.olean" "tests/fixtures/$module.lean"

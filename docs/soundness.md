@@ -338,7 +338,7 @@ five for application, three each for `guarded_level_rules`,
 `exact_simultaneous_bindings` and `complete_signature`, and two each
 for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
 The five [scoped product harnesses](products.md) have fifteen covers in total.
-The three [string and byte literal harnesses](strings.md) have ten covers.
+The four [string and byte literal harnesses](strings.md) have thirteen covers.
 The two [projection harnesses](projections.md) have six covers.
 The six [structure harnesses](structures.md) have fifteen covers;
 the shared `motive_universes` harness has three more.

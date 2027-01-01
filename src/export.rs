@@ -545,6 +545,8 @@ pub struct Decoder<R> {
     #[cfg(test)]
     pub published_groups: usize,
     #[cfg(test)]
+    final_strings: Option<string::Prelude>,
+    #[cfg(test)]
     position: usize,
     input: R,
     line: String,
@@ -570,6 +572,8 @@ impl<R: BufRead> Decoder<R> {
             decoded: 0,
             #[cfg(test)]
             published_groups: 0,
+            #[cfg(test)]
+            final_strings: None,
             #[cfg(test)]
             position: 0,
             input,
@@ -701,6 +705,10 @@ impl<R: BufRead> Decoder<R> {
             .map_err(|_| Malformed("input read failure"))?
             == 0
         {
+            #[cfg(test)]
+            {
+                self.final_strings = Some(arena.strings);
+            }
             return Ok(None);
         }
         #[cfg(test)]
