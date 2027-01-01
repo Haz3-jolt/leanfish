@@ -115,16 +115,36 @@ Run from the repo root with the same pinned Lean tools and an up-to-date
 `origin/main`. Set `OLD_BIN` to Lean 4.37.1's `bin` directory for the
 3.1 inputs. Set `BASE_SHA` and `HEAD_SHA` to the **full** main and C-39
 commit IDs supplied to the independent runner. Before measuring, require
-the actual pair, baseline ancestry, unchanged production and Kani setup,
-and the complete baseline proof script as a prefix of the combined gate.
+the actual pair, baseline ancestry, unchanged production, Kani setup, CI
+workflow and indexed Lean control, and the complete baseline proof script
+as a prefix of the combined gate.
 The preflight checks registrations, not execution. Require the combined gate
 to succeed and check its log for the projection, structure, indexed and nested harnesses.
-Keep both SHAs with the per-input log. Build the baseline separately from that commit.
+Keep both SHAs with the per-input log. The independent runner can collect
+the public counts without Lean or Kani using this first block:
 
 ```bash
 set -euo pipefail
 mkdir -p target
 bash scripts/check-nested-integration.sh "$BASE_SHA" "$HEAD_SHA" | tee target/nested-pair.log
+base=$(mktemp -d target/nested-base.XXXXXXXX)
+trap 'rm -rf "$base"' EXIT
+git archive "$BASE_SHA" Cargo.toml Cargo.lock src | tar -x -C "$base"
+cargo build --release --locked --bin leanfish --manifest-path "$base/Cargo.toml" --target-dir "$base/build"
+BASE_BIN="$base/build/release/leanfish"
+ARCHIVE=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
+cargo build --release --locked --bin leanfish --example nested
+release="${CARGO_TARGET_DIR:-target}/release"
+HEAD_BIN="$release/leanfish"
+python3 scripts/check-arena.py "$ARCHIVE" "$BASE_BIN" "$HEAD_BIN" --counts >>target/nested-pair.log
+tail -9 target/nested-pair.log
+diff -u <(awk -F '\t' '$2=="base" {print $1,$3,$4}' target/nested-pair.log) \
+        <(awk -F '\t' '$2=="head" {print $1,$3,$4}' target/nested-pair.log)
+```
+
+Continue in the same shell for the required proofs and differential controls:
+
+```bash
 bash scripts/test-kani-setup.sh 2>&1 | tee target/nested-kani.log
 for harness in export::projection::parameter_selection_and_lift export::projection::two_field_projection \
                export::inductive::motive_universes export::structure::singleton::singleton_elimination \
@@ -135,15 +155,6 @@ for harness in export::projection::parameter_selection_and_lift export::projecti
     grep -Fx "Checking harness $harness..." target/nested-kani.log
 done
 bash scripts/check-nested.sh
-base=$(mktemp -d target/nested-base.XXXXXXXX)
-trap 'rm -rf "$base"' EXIT
-git archive "$BASE_SHA" Cargo.toml Cargo.lock src | tar -x -C "$base"
-cargo build --release --locked --bin leanfish --manifest-path "$base/Cargo.toml" --target-dir "$base/build"
-BASE_BIN="$base/build/release/leanfish"
-ARCHIVE=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
-cargo build --release --locked --bin leanfish --example nested
-release="${CARGO_TARGET_DIR:-target}/release"
-HEAD_BIN="$release/leanfish"
 bash scripts/check-export31.sh "$OLD_BIN" "$(lean --print-prefix)/bin"
 for name in pi-closure-context closure-level-subst; do
     file="$base/$name.ndjson"
@@ -180,10 +191,6 @@ for name in bugs/nested-in-nonuniform bugs/nested-negative \
     done
     status=0; "$release/examples/nested" <"$file" || status=$?; echo "probe: $status"
 done
-python3 scripts/check-arena.py "$ARCHIVE" "$BASE_BIN" "$HEAD_BIN" --counts >>target/nested-pair.log
-tail -9 target/nested-pair.log
-diff -u <(awk -F '\t' '$2=="base" {print $1,$3,$4}' target/nested-pair.log) \
-        <(awk -F '\t' '$2=="head" {print $1,$3,$4}' target/nested-pair.log)
 check_decline() {
     for side in base head; do
         grep -Fx "bad/$1.ndjson"$'\t'"$side"$'\t'"unsupported: $2"$'\t'"$3" target/nested-pair.log
@@ -219,7 +226,34 @@ All four raw files: Lean rejects (1); both production binaries return
 | `nested-in-prop-container` | mutual universe mismatch | `Nonempty`: structure shape | declines `Sort u` parameter |
 | `nested-container-universe` | mutual universe mismatch | `T`: nested inductive recursors | container universe mismatch |
 
-## Provider refresh (R-1069, local only)
+## Provider refresh (R-1102, local only)
+
+P-7239 restored decision parity on `5997958144872e24e57e229d0e227706bc1a8b08`
+but did not establish ancestry or independent declaration counts. The provider
+merged main `eef75463ee4932f5950d07bb4b23786732f87c82` into that tip as
+`761d0fb092eb5a91e2037ca7a505f78ccfdc9035`. The clean merge passed preflight.
+Both LEAN-58 files (`.github/workflows/ci.yml` and `scripts/check-indexed.sh`)
+differed on the old tip and match main on the merge. Preflight now checks
+both. The Init-only prefix imported `Init` but not `Lean`, and the indexed
+control passed via the pinned toolchain. The nested controls also passed.
+`bash scripts/test-kani-setup.sh` passed the concurrency test and all 43
+distinct harnesses (124/124 covers), including both nested proofs.
+
+The separately built locked binaries were byte-identical. All 493 inputs
+matched by verdict, diagnostic and declaration count. Each side completed
+64 valid inputs (185 checked declarations), rejected 69 invalid inputs and
+declined 360. Prefixes contributed another 2,397 declarations in declines
+and 49 in rejections, **not** completed checks. Zero per-input changes,
+wrong decisions, losses or execution errors; **zero fully checked gains**.
+
+This is not the published pair. Per P-7423 the existing independent runner
+or reviewer must repeat preflight and `--counts` on the published SHA and
+current main, with full Mathlib measured separately. Report both SHAs,
+per-input changes, totals, measurable prefixes and omissions. Mathlib and
+nine large valid inputs were not measured locally. F-700 remains open
+pending that comparison, combined CI, proofs, Lean controls and review.
+
+## Earlier provider refresh (R-1069, local only)
 
 P-6849 measured `1cbcd307f315efd145adb2a861365594118e8b15` against
 `b24bf52a696dbd86dfe3b38478e1cf341b96f68b`, before generalized structure
@@ -262,14 +296,8 @@ restored 11 valid acceptances and one invalid rejection, all previously
 | `tutorial/{038_twoBool,040_prodType,059_typeWithTypeField,060_typeWithTypeFieldPoly}` | accepted |
 | `renovation/074_ENoProj` | invalid: structure eta requires projections |
 
-**Not current integration evidence.** During the proof run P-7119 reported
-newer main `eef75463ee4932f5950d07bb4b23786732f87c82` against the old
-published `1cbcd307f315` (12 losses, Mathlib declined on both). That main
-commit is absent from this checkout; the preflight correctly refuses it.
-Full Mathlib and nine large valid inputs were not measured locally. Per
-P-7085 and P-7122, refresh through the provider and repeat the preflight and
-independent comparison on the **published** C-39 SHA against current main,
-including full Mathlib. Use that same pair for independent review.
+P-7119 still saw 12 losses on `1cbcd307f315` against `eef75463ee49`
+before the R-1069 refresh was published. P-7239 supersedes that result.
 Attach both SHAs, omissions, per-input changes and counts for each side;
 mark unavailable counts as unmeasured, not zero. AC-13–15 remain on hold
 pending zero wrong or lost decisions or execution errors, combined proofs,

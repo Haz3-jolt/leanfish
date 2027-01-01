@@ -11,8 +11,9 @@ git merge-base --is-ancestor "$base" "$head" || {
     echo 'Refresh C-39 through the provider before replay' >&2
     exit 1
 }
-git diff --exit-code "$head" -- Cargo.toml Cargo.lock src examples scripts tests
-git diff --exit-code "$base" "$head" -- Cargo.toml Cargo.lock src scripts/kani-{env,lock}.sh \
+git diff --exit-code "$head" -- Cargo.toml Cargo.lock src examples scripts tests .github/workflows/ci.yml
+git diff --exit-code "$base" "$head" -- Cargo.toml Cargo.lock src \
+    .github/workflows/ci.yml scripts/check-indexed.sh scripts/kani-{env,lock}.sh \
     scripts/{setup-kani,test-kani-setup,test-kani-concurrency}.sh
 gate=scripts/check-proof.sh
 git show "$base:$gate" | cmp -n "$(git cat-file -s "$base:$gate")" - "$gate"
