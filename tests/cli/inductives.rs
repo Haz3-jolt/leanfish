@@ -139,7 +139,7 @@ fn flat_enumeration_lambdas() {
     let switch = include_str!("../fixtures/enumeration.ndjson");
     let suffix = include_str!("../fixtures/enumeration-application.ndjson");
     let (body, declaration) = suffix.trim_end().rsplit_once('\n').unwrap();
-    for count in [100, 128, 30_000, 34_000] {
+    for count in [100, 128, 30_000, 34_000, 50_000, 100_001] {
         let mut records = Vec::new();
         let mut declaration: Value = serde_json::from_str(declaration).unwrap();
         let (mut ty, mut value) = (39, 36);
@@ -164,13 +164,43 @@ fn nested_enumeration_arguments() {
     let switch = include_str!("../fixtures/enumeration.ndjson");
     let suffix = include_str!("../fixtures/enumeration-application.ndjson");
     let (body, declaration) = suffix.trim_end().rsplit_once('\n').unwrap();
-    for count in [100, 128, 1024] {
+    for count in [100, 128, 1024, 25_000, 35_000] {
         let mut declaration: Value = serde_json::from_str(declaration).unwrap();
         let mut records = vec![binder(40, "lam", 6, 5)];
         let mut value = 33;
         for index in 41..41 + count {
             records.push(app(index, 40, value));
             value = index;
+        }
+        for domain in [5, 22, 22] {
+            records.push(binder(value + 1, "lam", domain, value));
+            value += 1;
+        }
+        declaration["def"]["value"] = json!(value);
+        records.push(declaration);
+        let input = append(&format!("{switch}{body}\n"), &records);
+        compare(&input, "", 0);
+        let invalid = input.replace(r#""fn":29,"arg":6"#, r#""fn":29,"arg":5"#);
+        compare(&invalid, "invalid", 1);
+    }
+}
+
+#[test]
+fn alternating_enumeration_binders() {
+    let switch = include_str!("../fixtures/enumeration.ndjson");
+    let suffix = include_str!("../fixtures/enumeration-application.ndjson");
+    let (body, declaration) = suffix.trim_end().rsplit_once('\n').unwrap();
+    for count in [60, 65, 256] {
+        let mut declaration: Value = serde_json::from_str(declaration).unwrap();
+        let mut records = Vec::new();
+        let mut value = 5;
+        let mut next = 40;
+        for depth in (1..=count).rev() {
+            records.push(json!({"ie":next,"bvar":depth}));
+            records.push(binder(next + 1, "lam", next, value));
+            records.push(app(next + 2, next + 1, if depth == 1 { 33 } else { 5 }));
+            value = next + 2;
+            next += 3;
         }
         for domain in [5, 22, 22] {
             records.push(binder(value + 1, "lam", domain, value));

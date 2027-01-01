@@ -15,6 +15,7 @@ pub(super) const DOMAIN: CheckError = Unsupported("product as a binder domain");
 const LIMIT: CheckError = Unsupported("scoped product limit");
 const CONVERSION: CheckError = Unsupported("product requires conversion");
 const DEPTH: usize = 128;
+pub(super) const VISITS: usize = 100_000;
 
 type Id = usize;
 type Checked<T> = Result<T, CheckError>;
@@ -592,7 +593,7 @@ impl<'a> Checker<'a> {
                 levels: vec![Vec::new()],
                 lowered: HashMap::new(),
                 aliases: HashMap::new(),
-                remaining: 100_000,
+                remaining: VISITS,
             },
         })
     }
@@ -1098,6 +1099,67 @@ impl<'a> Checker<'a> {
         }
         Ok((self.store.intern(term), ty))
     }
+}
+
+pub(super) fn recursor_arity(info: &crate::term::InductiveInfo) -> Checked<usize> {
+    conversion::major_position(
+        info.num_params,
+        info.num_motives,
+        info.num_minors,
+        info.num_indices,
+    )
+    .and_then(|n| n.checked_add(1))
+    .ok_or(Unsupported("recursor arity"))
+}
+
+// Keep the iterative compact continuation. Only the saturated recursor needs
+// dependent inference. The scope owns the meaning of the sort IDs in context.
+pub(super) fn recursor_judgment<'a>(
+    arena: &'a Arena,
+    simple: &mut super::Simple<'a>,
+    scope: &mut Scope<'a>,
+    context: &[super::BinderType],
+    application: ExprId,
+) -> Checked<(super::BinderType, Option<super::BinderType>)> {
+    use super::BinderType;
+    let mut checker = Checker::new(arena, simple.declarations, &[])?;
+    for entry in context {
+        let node = match *entry {
+            BinderType::Sort(level) => Node::Sort(level),
+            BinderType::Var(index) => Node::Var(index),
+            BinderType::Arrow(from, to) => {
+                let domain = checker.store.intern(Node::Var(from));
+                let body = checker
+                    .store
+                    .intern(Node::Var(to.checked_add(1).ok_or(LIMIT)?));
+                Node::Pi(domain, body)
+            }
+        };
+        checker.context.push(checker.store.intern(node));
+    }
+    std::mem::swap(&mut checker.scope, scope);
+    checker.store.remaining = simple.remaining;
+    let result = (|| {
+        let (value, ty) = checker.infer(application, DEPTH)?;
+        let result = match checker.expose(ty, DEPTH)? {
+            Node::Var(index) => (BinderType::Var(index), None),
+            Node::Sort(level) => {
+                let replacement = match checker.expose(value, DEPTH)? {
+                    Node::Var(index) => Some(BinderType::Var(index)),
+                    _ => None,
+                };
+                (BinderType::Sort(level), replacement)
+            }
+            _ => return Err(CONVERSION),
+        };
+        if !checker.pending.is_empty() {
+            return Err(CONVERSION);
+        }
+        Ok(result)
+    })();
+    std::mem::swap(&mut checker.scope, scope);
+    simple.remaining = checker.store.remaining;
+    result
 }
 
 // The product was already checked in this exact context. Only reuse a
