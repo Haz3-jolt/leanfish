@@ -38,7 +38,11 @@ checks arity and caller scope before lowering the closed signature in that
 instance. Inference uses the checked signature even for a definition whose
 body is a sort. The term, including one nested in a product, can instead
 refer to a deferred sort keyed by declaration name and normalized arguments
-at every formal slot occurring in its level. `Scope::capture_sort` retains the corresponding
+at every formal slot occurring in its level. `Scope::parameter_slots` walks
+each immutable level root once per scope for aliases and sort identities.
+Only the set of syntactically referenced names is shared by root. Each
+declaration selects its own slots in formal order, even for a shared body.
+`Scope::capture_sort` retains the corresponding
 normal forms by checker-local ID, not raw level ID: a temporary substitution
 used to lower a signature may be gone by the time the sort is needed.
 This does not skip arity or scope checks on unused arguments or change the
@@ -67,8 +71,9 @@ scope before lookup. A bounded walk of `u` records the formal slots that
 occur in it, following both operands of `max` and `imax`. Within the
 telescope, key this judgment by declaration name, normalized arguments at
 those slots in declaration order, and the normalized literal sort operand.
-On a miss, charge and bind those slots with `Scope::with_arguments`, then
-compare the instantiated `u` with the successor of the operand level.
+On a miss, bind those slots with `Scope::with_arguments` and compare the
+instantiated `u` with the successor of the operand level. As for signatures,
+the fresh memo charges formal visits during normalization, not also at binding.
 Only equality permits returning the argument's sort judgment; the codomain
 is closed. Other terms use ordinary inference, including non-sort arguments.
 

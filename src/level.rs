@@ -124,6 +124,7 @@ pub struct Scope<'a> {
     levels: &'a Levels,
     substitution: HashMap<NameId, Normal>,
     memo: HashMap<LevelId, Option<Normal>>,
+    parameter_names: HashMap<LevelId, HashSet<NameId>>,
     sorts: HashMap<Normal, usize>,
     captured: HashMap<usize, Normal>,
     budget: usize,
@@ -139,6 +140,7 @@ impl<'a> Scope<'a> {
             levels,
             substitution: Self::bind(params, arguments.map(Ok))?,
             memo: HashMap::new(),
+            parameter_names: HashMap::new(),
             sorts: HashMap::new(),
             captured: HashMap::new(),
             budget: 4_000_000,
@@ -170,6 +172,9 @@ impl<'a> Scope<'a> {
         root: LevelId,
         params: &[NameId],
     ) -> Result<Vec<usize>, CheckError> {
+        if let Some(used) = self.parameter_names.get(&root) {
+            return Ok(Self::slots(params, used));
+        }
         let mut pending = vec![root];
         let mut seen = HashSet::new();
         let mut used = HashSet::new();
@@ -186,7 +191,9 @@ impl<'a> Scope<'a> {
                 Level::Max(left, right) | Level::IMax(left, right) => pending.extend([left, right]),
             }
         }
-        Ok(Self::slots(params, &used))
+        let slots = Self::slots(params, &used);
+        self.parameter_names.insert(root, used);
+        Ok(slots)
     }
 
     pub(crate) fn visited_parameter_slots(&self, params: &[NameId]) -> Vec<usize> {

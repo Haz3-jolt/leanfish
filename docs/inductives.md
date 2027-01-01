@@ -152,7 +152,14 @@ constructor domain. The unused-level case also changes the required level
 and supplies an unbound or missing unused argument. `WideAnnotated4096`
 repeats those checks with 128 universe arguments, varying unused slots at
 every binder. `WideAnnotated31250` extends that combination to 31,250
-binders on the release and rollback paths. `Maximum96` checks five shared
+binders on the release and rollback paths. `AnnotatedMax96x5600`,
+`AnnotatedMax96x6200` and `AnnotatedMax22x26000` instead pass the increasing
+level of each binder in every slot of a checked identity over a maximum.
+Release and rollback tests also change the final constructor domain, raise
+a single operand, forge the rule, and supply an unbound or missing argument.
+Pinned CI repeats each width at 128 binders. For the slower full-size pinned
+valid and forged pairs, use `--annotation-pairs` instead of `--extreme` in
+the Python invocation below (no shell loop needed). `Maximum96` checks five shared
 domains and a result at `Type` over the maximum of 96 parameters, then
 forges the computation rule. `DistinctMaximum96` checks 800 domains with
 increasing constant lower bounds on that maximum, a forged rule and a
@@ -169,7 +176,10 @@ domain in a separate negative control.
 `Repeated` shares level IDs; `FreshLevels` encodes `max(0, 0)` separately
 for each field; `DistinctLevels` varies unused arguments. Both 800-instance
 cases also change the relevant universe argument of field 800. `DistinctLevels`
-also tests an unbound or missing unused argument. `Successors180` repeats
+also tests an unbound or missing unused argument. `SharedBody950` and
+`SharedBody1000` use 4,000 distinct one-parameter definitions sharing a
+body with 950 or 1,000 nested `max` nodes. Each checks a forged rule,
+a raised field level, scope and arity. `Successors180` repeats
 these controls on 4,000 fields with 128 arguments and a declared sort
 180 successors above its sole referenced parameter. `Successors160` lowers
 that depth to 160; `SuccessorsShared` keeps 180 but shares all arguments.

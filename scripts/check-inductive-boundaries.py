@@ -28,7 +28,8 @@ def check(path, valid=True, lean_error=b"Invalid recursor", rust_error=b"inducti
 def large_structure(name, parameters, fields, fresh=False, distinct=False, annotated=False,
                     unused=0, maximum=0, separate_prefixes=False, verify=check, vary_maximum=False,
                     live_joins=0, successor=False, function_field=False, disjoint=False, successors=1,
-                    vary_relevant=False, join=None, width=128, maximum_slots=1, applied=False):
+                    vary_relevant=False, join=None, width=128, maximum_slots=1, applied=False,
+                    shared_depth=0):
     records = list(map(json.loads, (directory / "NBox.ndjson").read_text().splitlines()))
     group = records.pop()["inductive"]
     records[1]["str"]["str"] = name
@@ -97,12 +98,22 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
                     rec_params[index] = add(sort=level - 1)
     if annotated:
         records.append({"in": 10, "str": dict(pre=0, str="outParam")})
-        names = list(range(11, 11 + unused))
+        names = list(range(11, 11 + unused + maximum_slots - 1))
         for param in names:
-            records.append({"in": param, "str": dict(pre=0, str=f"unused{param}")})
+            records.append({"in": param, "str": dict(pre=0, str=f"formal{param}")})
+        identity_sort = motive_sort
+        if maximum_slots > 1:
+            highest = parameters + 3
+            records.append(dict(il=highest, succ=highest - 1))
+            domain = 2
+            for index, param in enumerate(names[unused:]):
+                other = highest + 1 + 2 * index
+                records.extend([dict(il=other, param=param), dict(il=other + 1, max=[other, domain])])
+                domain = other + 1
+            identity_sort = add(sort=domain)
         records.append({"def": dict(all=[10], levelParams=names + [6], name=10, safety="safe",
-                                    type=bind([motive_sort], motive_sort), hints=dict(regular=1),
-                                    value=bind([motive_sort], variables[0], "lam"))})
+                                    type=bind([identity_sort], identity_sort), hints=dict(regular=1),
+                                    value=bind([identity_sort], variables[0], "lam"))})
         params = []
         for index, argument in enumerate(rec_params if fresh or distinct else [type_sort]):
             level = 3 + index
@@ -112,7 +123,7 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
             if unused > 1:
                 arguments = [(index >> bit) & 1 for bit in range(unused)] + [3]
             else:
-                arguments = [level, 3] if unused else [level]
+                arguments = [level, 3] if unused else [level] * maximum_slots
             identity = add(const=dict(name=10, us=arguments))
             params.append(add(app=dict(fn=identity, arg=argument)))
         if not fresh and not distinct:
@@ -134,7 +145,11 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
         records.extend([dict(il=param, param=levels[-1]), dict(il=param + 1, succ=param)])
         value = param
         declared = param + 1
-        if successors > 1:
+        if shared_depth:
+            for level in range(declared + 1, declared + 1 + shared_depth):
+                records.append(dict(il=level, max=[param, value]))
+                value = level
+        elif successors > 1:
             if maximum_slots > 1:
                 for index, name_id in enumerate(levels[-maximum_slots:-1]):
                     other = declared + 1 + 2 * index
@@ -194,10 +209,14 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
             signature = bind([domain], signature)
             definition = bind([domain], definition, "lam")
             operand = add(sort=0)
-        records.append({"def": dict(all=[alias], levelParams=levels, name=alias, type=signature,
-                                    value=definition, safety="safe", hints="opaque")})
         aliases = []
-        for index in range(fields if fresh or distinct or successors > 1 else 2):
+        for index in range(fields if fresh or distinct or successors > 1 or shared_depth else 2):
+            if shared_depth and index:
+                alias = levels[-1] + index
+                records.append({"in": alias, "str": dict(pre=0, str=f"Alias{alias}")})
+            if not index or shared_depth:
+                records.append({"def": dict(all=[alias], levelParams=levels, name=alias, type=signature,
+                                            value=definition, safety="safe", hints="opaque")})
             arguments = [0] * len(levels)
             if fresh:
                 level = 5 + index
@@ -272,12 +291,13 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
         else:
             last["arg"] = type_arrow
         verify(write("domain"), False, b"application type mismatch", b"product type mismatch")
-        if unused:
-            last["arg"] = type_sort
+        if unused or maximum_slots > 1:
+            last.update(expressions[params[-1]]["app"])
             arguments = expressions[last["fn"]]["const"]["us"]
-            arguments[-1] = 1
+            original = arguments[-1]
+            arguments[-1] = highest if maximum_slots > 1 else 1
             verify(write("level"), False, b"application type mismatch", b"product type mismatch")
-            arguments[-1] = 3
+            arguments[-1] = original
             arguments[0] = 2
             verify(write("scope"), False, b"undefined universe level parameter", b"unbound universe parameter")
             arguments.pop(0)
@@ -295,13 +315,23 @@ def large_structure(name, parameters, fields, fresh=False, distinct=False, annot
             arguments[slot] = root + 1 if live_joins or disjoint else 1
         error = f"universe level of type_of(arg #{len(aliases)})".encode()
         check(write("level"), False, error, b"constructor field universe")
-        if distinct or successors > 1:
+        if distinct or successors > 1 or shared_depth:
             arguments[slot] = original
             arguments[-2 if vary_maximum else 0] = param
             check(write("scope"), False, b"undefined universe level parameter", b"unbound universe parameter")
             arguments.pop(0)
             check(write("arity"), False, b"incorrect number of universe levels", b"universe arity mismatch")
 
+
+annotation_pairs = sys.argv[3:] == ["--annotation-pairs"]
+for slots, count in [(96, 5600), (96, 6200), (22, 26000)]:
+    family = f"AnnotatedMax{slots}x{count}"
+    large_structure(family, count, 1, annotated=True, distinct=True, maximum_slots=slots, verify=check_release)
+    if annotation_pairs:
+        check(directory / f"{family}-valid.ndjson")
+        check(directory / f"{family}-forged.ndjson", False)
+if annotation_pairs:
+    sys.exit(0)
 
 large_structure("WideAnnotated31250", 31250, 1, annotated=True, distinct=True, unused=127, verify=check_release)
 large_structure("Wide225000", 225000, 1, verify=check_release)
@@ -319,6 +349,9 @@ large_structure("Maximum96", 5, 1, maximum=96)
 large_structure("DistinctMaximum96", 800, 1, maximum=96, distinct=True)
 large_structure("Separate4096", 4096, 1, separate_prefixes=True)
 large_structure("DistinctAnnotated14286", 14286, 1, annotated=True, distinct=True)
+for slots in (22, 96):
+    large_structure(f"AnnotatedMax{slots}x128", 128, 1, annotated=True, distinct=True,
+                    maximum_slots=slots)
 large_structure("DistinctAnnotated100000", 100000, 1, annotated=True, distinct=True, verify=check_release)
 large_structure("Distinct100000", 100000, 1, distinct=True, verify=check_release)
 large_structure("Wide50000", 50000, 1, verify=check_release)
@@ -327,6 +360,8 @@ large_structure("Wide100000", 100000, 1, verify=check_release)
 large_structure("Repeated", 0, 800)
 large_structure("FreshLevels", 0, 800, fresh=True)
 large_structure("DistinctLevels", 0, 800, distinct=True)
+for depth in (950, 1000):
+    large_structure(f"SharedBody{depth}", 0, 4000, width=1, shared_depth=depth)
 large_structure("Successors160", 0, 4000, distinct=True, successors=160)
 for slots in (20, 22):
     large_structure(f"SuccessorsMax{slots}Slots", 0, 4000, successors=170,

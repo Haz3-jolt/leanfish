@@ -568,7 +568,6 @@ impl<'a> Checker<'a> {
                 Entry::Vacant(entry) => entry,
             };
             let params: Vec<_> = slots.iter().map(|&slot| decl.params[slot]).collect();
-            self.scope.charge_arguments(&arguments)?;
             let expected = self
                 .scope
                 .with_arguments(&params, &arguments, |scope| scope.sort(domain))?;

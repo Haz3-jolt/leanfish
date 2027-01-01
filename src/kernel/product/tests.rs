@@ -22,11 +22,28 @@ fn sort_alias_reuse_tracks_the_instantiated_body() {
         inductive: None,
         recursor: None,
     };
-    let declarations = Declarations::from([(name, alias)]);
+    let reversed = Signature {
+        name: NameId(4),
+        params: vec![NameId(3), NameId(2)],
+        ty: alias.ty,
+        body: alias.body,
+        inductive: None,
+        recursor: None,
+    };
+    let declarations = Declarations::from([(name, alias), (reversed.name, reversed)]);
     let mut instance = |index, levels| arena.push(index, Expr::Const { name, levels }).unwrap();
     let first = instance(2, Box::new([zero, zero]));
     let equivalent = instance(3, Box::new([one, same]));
     let different = instance(4, Box::new([one, one]));
+    let permuted = arena
+        .push(
+            5,
+            Expr::Const {
+                name: NameId(4),
+                levels: Box::new([one, same]),
+            },
+        )
+        .unwrap();
     let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
     let initial = checker.infer(first, DEPTH).unwrap();
     assert_eq!(checker.infer(equivalent, DEPTH).unwrap(), initial);
@@ -49,6 +66,13 @@ fn sort_alias_reuse_tracks_the_instantiated_body() {
         Err(Invalid("product type mismatch"))
     );
     assert_eq!(checker.store.deferred[0].result, Some(0));
+    let reordered = checker.infer(permuted, DEPTH).unwrap();
+    assert_ne!(reordered.0, changed.0);
+    assert_eq!(reordered.1, changed.1);
+    checker
+        .store
+        .compare(&mut checker.scope, reordered.0, changed.0)
+        .unwrap();
 }
 
 #[test]

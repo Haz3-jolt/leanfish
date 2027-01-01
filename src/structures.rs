@@ -49,7 +49,14 @@ fn large_structure_rollback() {
         ("UnusedAnnotated14286", 4),
         ("WideAnnotated4096", 4),
         ("WideAnnotated31250", 4),
+        ("AnnotatedMax22x128", 4),
+        ("AnnotatedMax96x128", 4),
+        ("AnnotatedMax96x5600", 4),
+        ("AnnotatedMax96x6200", 4),
+        ("AnnotatedMax22x26000", 4),
         ("DistinctLevels", 4),
+        ("SharedBody950", 4003),
+        ("SharedBody1000", 4003),
         ("Successors160", 4),
         ("SuccessorsMax20Slots", 4),
         ("SuccessorsMax22Slots", 4),
@@ -86,6 +93,7 @@ fn large_structure_rollback() {
     .chain(successors.iter().map(|family| (family.as_str(), 4)))
     {
         let alias = family == "DistinctLevels"
+            || family.starts_with("SharedBody")
             || family.contains("AliasMaximum")
             || family.starts_with("Successors");
         let file = format!("{family}-valid.ndjson");
@@ -116,7 +124,8 @@ fn large_structure_rollback() {
         if matches!(
             family,
             "UnusedAnnotated14286" | "WideAnnotated4096" | "WideAnnotated31250"
-        ) {
+        ) || family.starts_with("AnnotatedMax")
+        {
             rollback(&format!("{family}-level.ndjson"), "product type mismatch");
         } else if !alias {
             continue;

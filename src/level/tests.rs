@@ -16,6 +16,12 @@ fn identity_slots_follow_declaration_order_and_visit_shared_levels_once() {
     let mut scope = Scope::new(&levels, &[]).unwrap();
     scope.budget = 5;
     assert_eq!(scope.parameter_slots(LevelId(5), &params), Ok(vec![0, 2]));
+    assert_eq!(scope.parameter_slots(LevelId(5), &PARAMS), Ok(vec![0, 1]));
+    let reordered = [NameId(4), PARAMS[0], PARAMS[1]];
+    assert_eq!(
+        scope.parameter_slots(LevelId(5), &reordered),
+        Ok(vec![1, 2])
+    );
     assert_eq!(scope.parameter_slots(LevelId::ZERO, &params), Ok(vec![]));
     assert_eq!(scope.parameter_slots(LevelId(1), &params), Err(LIMIT));
 }
