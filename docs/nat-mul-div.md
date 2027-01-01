@@ -3,9 +3,9 @@
 ## Integration status
 
 `src/kernel/nat_mul_div.rs` is compiled only for tests and Kani. **No new
-release verdicts.** At `e795b0b`, `Decoder::next_record` declines `const` and
-`natVal` as `OtherExpr`; `Expr` has neither checked literals nor resolved
-constant heads. There is no conversion call site supplying eligible operands.
+release verdicts.** At `33c54438ad98`, the checker resolves constants, but
+`Decoder::other_expr` declines `natVal` as `OtherExpr::Literal`. There is no
+conversion call site supplying eligible operations and closed natural operands.
 
 The isolated `dispatch` checks for evidence matching the current export and
 head before passing exactly two closed operands to `reduce`. Missing or
@@ -86,20 +86,21 @@ The script checks 15 `rfl` examples and 15 wrong right-hand sides in both
 Lean and the isolated Rust tests. It requires an actual type mismatch per
 negative example. Without `--frozen` it still checks the release CLI boundary.
 With the archive it also passes the original bytes on stdin to both tools
-and tests release prefixes through the inductives and up to the first blocking definition.
+and tests release prefixes through the inductives and up to the first blocking literal.
 Before the first declaration the prefix must exit 1 with `malformed: no checked declaration`.
-The prefix immediately before the definition must pass. Including the definition
+The prefix immediately before the literal must pass. Including the literal
 must give the same exit 2 and diagnostic as the full export.
 
 On cb9adefe, Lean rejects `div_seven_zero` (`Nat.div 7 0 = 7`, line 5523 of
 `bad/bugs/nat-div-zero.ndjson`). The release checker checks `False` at line 17
-and accepts the prefix through line 26, then stops at `Not` on line 27.
+and `Not` at line 27. It accepts the prefix through line 1339, then stops at
+`natVal` zero on line 1340.
 Lean's default kernel **accepts** the three
 `bad/bad-prelude/forged-nat-{mul,mod,gcd}-false.ndjson` exports. In each, the
 release checker checks inductives `Eq`, `Bool` and `Nat` at lines 58, 84 and 122
-and definitions `False` and `True` at lines 126 and 131. It accepts the prefix
-through line 135, then stops at `True.intro`
-on line 136. The diagnostic in all four cases is `unsupported: constant in a type`.
+and definitions `False`, `True` and `True.intro` at lines 126, 131 and 136.
+It accepts the prefix through line 138, then stops at `natVal` zero on line
+139. The diagnostic in all four cases is `unsupported: expression`.
 All four release outcomes are declines, not evidence of arithmetic or forgery detection.
 
 Independent replay P-4387 (`f95da56cb891` vs `fa7a5cfe41ca`) matched all 493
