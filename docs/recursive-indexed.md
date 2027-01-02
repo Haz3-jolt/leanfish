@@ -112,15 +112,15 @@ bounded proofs do not establish those production checks.
 
 ### Paired replay
 
-P-10630 found no losses on `0c22513dc2ef`, but its merge base with main
-was `0cd7b5ff6778`. That comparison did not test the integrated tree.
-R-1564 verified that the provider merge `17bf4049d514ff2e131694448614e4c1adf548ab`
-contains both the reviewed head and `151964dcc495b8b7c1de60d3dea2aaa855836454`.
-The separately built locked releases for that main revision and local merge
-were byte-identical. P-10840 then reported main at `c11694fd3a76`, absent
-from that checkout. Per P-10902, refresh through the provider before
-independent measurement. The 493 local cb9adefe transitions against
-`151964dcc495` were unchanged:
+P-11352 compared `b02a365812f2` with `6e6ea8855f3a`, but the reviewed
+head lacked that base's three Nat eligibility proofs. R-1670 verified both
+parents of provider merge `d31b6a4828e7eeddc04379b2ada2688ca80ac5a4`:
+`b02a365812f2c22b0a4d6c50259744066898f394` and
+`6e6ea8855f3ac51feb0f27357a414d9f23636805`. The separately built locked
+releases for that base and local merge were byte-identical. P-11487 then
+reported main at `b3a38f5dbd27`, absent from the checkout. Per P-11514,
+refresh through the provider before independent measurement. These are
+the **local** cb9adefe transitions against `6e6ea8855f3a` only:
 
 | Verdict or first blocker on both sides | Good | Bad |
 | --- | ---: | ---: |
@@ -178,6 +178,7 @@ cargo build --locked --release --bin leanfish
 release=${CARGO_TARGET_DIR:-target}/release/leanfish
 bash scripts/check-release.sh "$release"
 bash scripts/test-kani-setup.sh
+python3 scripts/check-nat-eligibility.py "$archive" "$release"
 bash scripts/check-indexed.sh
 bash scripts/check-recursive-indexed.sh "$archive"
 bash scripts/check-wide.sh "$archive"
@@ -189,11 +190,11 @@ verify_pair
 ```
 
 `test-kani-setup.sh` checks concurrent setup and proof runs with simulated
-tools, then runs the real combined proof suite. Each simulated run must
-include at least 64 distinct invocations, including `uniform_prefix_at_depth`,
-`no_family_in_indices`, `prop_elimination_scope` and `prop_motive_matches_scope`
-alongside the existing gates in
-`scripts/test-kani-concurrency.sh`. `OLD_BIN` and `NEW_BIN`
+tools, then runs the real combined proof suite. `scripts/test-kani-concurrency.sh`
+enforces the minimum distinct invocation count for each simulated run and
+checks harness names, including `uniform_prefix_at_depth`, `no_family_in_indices`
+and the `nat_eligibility` proofs `addition_and_scope`, `multiplication_dependency`
+and `ordered_equality`. `OLD_BIN` and `NEW_BIN`
 are the Lean 4.37.1 and 4.38.0-rc1 bin directories.
 
 The public archive excludes Mathlib. Per P-7380, record both published SHAs,
