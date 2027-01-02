@@ -29,7 +29,7 @@ for harness in export::inductive::{motive_universes,schema::binder_relocation,fo
                kernel::prefix_reuse_matches_validation kernel::borrowed_tail_checks_both_variables \
                export::v31::proofs::exact_version export::v31::proofs::polymorphic_values \
                export::recursive::direct_call_operand \
-               export::inductive::formation::singleton_elimination \
+               export::inductive::formation::{singleton_elimination,saturated_selector} \
                export::inductive::schema::proofs::{prefix_application,structure_formation,structure_rule} \
                export::structure::natural::natural_identity natural::{decimal_and_typing,decimal_overflow} \
                indexed::schema::proof::indexed_{constructor,elimination,computation} \
