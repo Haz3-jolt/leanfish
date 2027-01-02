@@ -56,17 +56,19 @@ and arbitrary optional bodies, the `kernel::beta::checked_head_step`
 harnesses check production `Inferred::apply` against the [separately checked codomain
 operation](soundness.md#application_and_substitution) and an independent
 body equation using a `u128` lift. A missing function body remains absent
-on success. The three harnesses partition function lengths (0–2, 3, 4) so
-each has its own time limit. They check the argument restrictions, truncated vector,
+on success. `checked_head_step_short` covers lengths 0 and 1 separately
+and asserts that both `context::apply` and `Inferred::apply` reject every
+such call. The other three harnesses check lengths 2, 3 and 4 respectively,
+each at the same 120-second, 4 GiB limit. They check the argument restrictions, truncated vector,
 body and singleton-sort test before any result expansion, with covers for
 mismatch, missing bodies, lift under two binders, an unused overflowing
 replacement, sort and arrow insertion and overflow. Unwind bound 6. This does not
 establish the spine invariant for the entire traversal or prove general
 definitional equality.
 
-R-933 ran `bash scripts/test-kani-setup.sh` on the integrated checkout.
-`application_and_substitution` passed with six covers and each head step
-passed with eight. Pending-frame budgeting and preservation of outer frames
+Run `bash scripts/test-kani-setup.sh` uninterrupted. Require six covers for
+`application_and_substitution`, two for the short partition and eight for
+each remaining head step. Pending-frame budgeting and preservation of outer frames
 during enumeration reduction are Rust regression tests, not Kani claims.
 
 ## Release stdin
@@ -80,8 +82,9 @@ The replay checks the revision of `lean` beside `leanchecker-paranoid`.
 CI runs both isolated pairs with `--fixtures` on each revision. The archive
 replay runs those pairs first, then tutorials 006–009.
 
-For qualification, use a clean checkout with current remote refs and run
-`bash scripts/setup-kani.sh` for the standalone six-cover check. Pin the
+For qualification, use a clean checkout with current remote refs. The setup
+test checks the proof runner snapshot, including all four beta commands and
+the separate `decimal_comparison` command, before running the proofs. Pin the
 full `BASE_REV` and `HEAD_REV` from the independent measurement request and
 set `BASE` to a separate locked release executable built from `BASE_REV`.
 Check both ancestry and publication: a provider merge can contain current
@@ -100,7 +103,7 @@ verify_pair() {
 }
 verify_pair
 printf 'base=%s head=%s\n' "$BASE_REV" "$HEAD_REV"
-bash scripts/test-kani-concurrency.sh
+bash scripts/test-kani-setup.sh
 bash scripts/test-application-and-substitution.sh
 cargo build --release --locked
 HEAD_BIN=${CARGO_TARGET_DIR:-target}/release/leanfish
@@ -111,13 +114,14 @@ python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD_BIN"
 verify_pair
 ```
 
-R-1379 compared `33c54438ad98` with the refreshed beta merge locally. Both
-locked release builds agree with pinned Lean on the two isolated pairs
-(0/1 each) and tutorials 006–009 (0/0/0/1). The base already has shared
-conversion. All 493 public outcomes agree: 166 accepted, 115 invalid, 29
-malformed, 183 unsupported. This restores the 177 decisions absent from
-the stale head, not new beta coverage. Full Mathlib and independent
-qualification of the published revision are separate Factory checks.
+R-1882 compared `edc9e216395f` locally with the provider merge `cc199eaa3a23`
+plus proof-only changes. Both locked builds agree with pinned Lean on the
+isolated pairs (0/1 each), tutorials 006–009 (0/0/0/1) and the three cases
+lost in P-12974: `nat-log2-not-native`, `nat-log2-not-native-bad` and
+`nat-lit-ble` (0/1/0). All 493 public outcomes agree: 177 accepted, 129
+invalid, 29 malformed, 158 unsupported. Restoring LEAN-70 is not a beta
+gain. This pair does not cover the later base `5f3533e4` in P-13168 or
+full Mathlib and does not qualify the published revision.
 
 ### Historical baseline
 

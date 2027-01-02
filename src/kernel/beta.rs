@@ -60,45 +60,64 @@ impl Inferred {
 }
 
 #[cfg(kani)]
+fn arbitrary_prefix(mut ty: Vec<BinderType>) -> Inferred {
+    let length: usize = kani::any();
+    kani::assume(length <= ty.len());
+    ty.truncate(length);
+    Inferred {
+        ty,
+        body: kani::any(),
+    }
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(6)]
+fn checked_head_step_short() {
+    let mut source = [kani::any()];
+    let function = arbitrary_prefix(source.to_vec());
+    let argument = arbitrary_prefix(vec![kani::any(), kani::any()]);
+    let length = function.ty.len();
+    let replacement = argument.body.filter(|_| argument.ty.len() == 1);
+    kani::cover!(length == 0);
+    kani::cover!(length == 1);
+    assert!(apply(&mut source[..length], &argument.ty, replacement).is_none());
+    assert!(function.apply(argument).is_err());
+}
+
+#[cfg(kani)]
 #[kani::proof]
 #[kani::unwind(6)]
 fn checked_head_step() {
-    let length: usize = kani::any();
-    kani::assume(length <= 2);
-    verify_step::<2>(length);
+    verify_step::<2>();
 }
 
 #[cfg(kani)]
 #[kani::proof]
 #[kani::unwind(6)]
 fn checked_head_step_under_binder() {
-    verify_step::<3>(3);
+    verify_step::<3>();
 }
 
 #[cfg(kani)]
 #[kani::proof]
 #[kani::unwind(6)]
 fn checked_head_step_under_two_binders() {
-    verify_step::<4>(4);
+    verify_step::<4>();
 }
 
 #[cfg(kani)]
-fn verify_step<const SIZE: usize>(length: usize) {
+fn verify_step<const SIZE: usize>() {
     use BinderType::{Arrow, Sort, Var};
     let mut source: [BinderType; SIZE] = kani::any();
     let actual: [BinderType; 2] = kani::any();
-    let arity: usize = kani::any();
-    kani::assume(arity <= actual.len());
-    let mut function = Inferred {
+    let function = Inferred {
         ty: source.to_vec(),
         body: kani::any(),
     };
-    let mut argument = Inferred {
-        ty: actual.to_vec(),
-        body: kani::any(),
-    };
-    function.ty.truncate(length);
-    argument.ty.truncate(arity);
+    let argument = arbitrary_prefix(actual.to_vec());
+    let length = function.ty.len();
+    let arity = argument.ty.len();
     let body = function.body;
     let replacement = argument.body.filter(|_| arity == 1);
     let result = function.apply(argument);

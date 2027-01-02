@@ -363,7 +363,8 @@ The [beta head step](beta.md) runs in the release checker.
 The [Nat eligibility](nat-eligibility.md) proofs do not authorize release acceptance.
 Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
 failed checks and four satisfied covers for lookup and each prefix harness,
-six for `application_and_substitution`, eight per `checked_head_step` harness,
+six for `application_and_substitution`, two for `checked_head_step_short`,
+eight each for `checked_head_step` and its one- and two-binder variants,
 three each for `guarded_level_rules`,
 `exact_simultaneous_bindings` and `complete_signature`, and two each
 for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.

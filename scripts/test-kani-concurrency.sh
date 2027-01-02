@@ -66,10 +66,13 @@ application_command() {
 }
 application_command application_and_substitution > target/one-shot
 for pid in "${pids[@]:2}"; do
-    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 83 ]]
+    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 85 ]]
     grep -F application_and_substitution "target/harnesses-$pid" | diff -u target/one-shot -
+    grep -Fxq -- '-k 10s 120s kani src/kernel/product/native/ble.rs --target-dir target/proof --harness decimal_comparison --exact --output-format terse' "target/harnesses-$pid"
+    for harness in kernel::beta::checked_head_step{,_short,_under_binder,_under_two_binders}; do
+        grep -Fxq -- "-k 10s 120s cargo kani --lib --target-dir target/proof --harness $harness --exact --output-format terse" "target/harnesses-$pid"
+    done
     for harness in kernel::recursor_key kernel::saturated_spine kernel::structure::structure_application lifted_field structure_rule \
-                   kernel::beta::checked_head_step{,_under_binder,_under_two_binders} \
                    strictly_positive_function_fields occurrence::higher_order_ih_preserves_bindings \
                    kernel::product::proofs::{let_lookup,nested_zeta} \
                    kernel::product::conversion::proofs::{natural_successor,beta_zeta,projection_and_iota,structure_eta_guard,proof_irrelevance} \
