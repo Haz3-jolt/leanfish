@@ -81,10 +81,18 @@ the [properties, assumptions and cover goals](docs/soundness.md#machine-checked-
 
 **Lean differentials.** To regenerate `propId`, follow the
 [fixture instructions](tests/fixtures/README.md) with elan and the pinned
-Lean 4.38.0-rc1 distribution. The [structures](docs/structures.md),
+Lean 4.38.0-rc1 distribution. After selecting that toolchain, put its `bin`
+directory on `PATH` for the [structures](docs/structures.md),
 [enumerations](docs/enumerations.md) and [indexed families](docs/indexed.md)
-guides describe additional comparisons with Lean. With Python 3.10 or newer,
-you can run the structure and enumeration fixtures without installing Lean:
+comparisons. These scripts call Lean tools directly, and elan's shims alone
+may not expose `leanexport`:
+
+```sh
+export PATH="$(lean --print-prefix)/bin:$PATH"
+```
+
+The Rust checks above and these fixture-only runs need neither Lean nor the
+`PATH` change. The fixture scripts require Python 3.10 or newer:
 
 ```sh
 bash scripts/check-structures.sh --fixtures
