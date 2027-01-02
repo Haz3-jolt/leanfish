@@ -11,10 +11,15 @@ git merge-base --is-ancestor "$base" "$head" || {
     echo "Not an integrated pair: $base is not an ancestor of $head" >&2
     exit 1
 }
-[[ $(git rev-parse origin/main) == "$base" && $(git rev-parse HEAD) == "$head" ]] || {
-    echo 'Pinned pair differs from origin/main and the checked-out head' >&2
-    exit 1
+check_pins() {
+    [[ $(git rev-parse origin/main) == "$base" && $(git rev-parse HEAD) == "$head" ]] || {
+        echo 'Pinned pair differs from origin/main and the checked-out head' >&2
+        exit 1
+    }
 }
+check_pins
+git diff --exit-code "$base" "$head" -- Cargo.toml Cargo.lock src .github/workflows/ci.yml \
+    scripts/test-{application-and-substitution,complete-signature,kani-setup}.sh
 
 mkdir -p target
 work=$(mktemp -d target/nested-aux.XXXXXXXX)
@@ -40,3 +45,4 @@ for revision in "$base" "$head"; do
 done
 python3 "$work/$head/scripts/check-arena.py" "$archive" \
     "$work/$base/target/release/leanfish" "$work/$head/target/release/leanfish"
+check_pins

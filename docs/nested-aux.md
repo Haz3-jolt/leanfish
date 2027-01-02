@@ -216,9 +216,9 @@ the two export 3.1 checks and four auxiliary checks.
 
 ### Current integration gate
 
-P-12132 reported parity on 493 cases and unsupported full Mathlib, but
-`0f896cb9537d` lacked main's LEAN-41 classifier and its two proofs.
-Test that pair and the earlier divergent pairs with full history.
+P-12303 reported parity on 493 cases and unsupported full Mathlib, but
+`a65935ffbae4` lacked main's `application_and_substitution` solver setting
+and five-cover check. Test that pair and the earlier divergent pairs with full history.
 Require the ancestry diagnostic, not just a failure due to missing history
 or stale refs.
 
@@ -238,36 +238,43 @@ reject_divergent 6e6ea8855f3ac51feb0f27357a414d9f23636805 \
   44d713d5620c9c258207d30f2fb58742133c9fd5 2652890f749a6e7f79c2d39d08a896d6417c9fa4 || exit 1
 reject_divergent c22d4a486209bd0b7157b693f34084f2fd652832 \
   0f896cb9537d3bfc7b44addad9a4cc8daef0edb1 35f6812faa23e1d4aa2062619b191a70f38d9990 || exit 1
+reject_divergent 1947f6399e5bdc4cc5b665b8ad96222b0e83eb9b \
+  a65935ffbae47236dd2036018abbda82a7180460 c22d4a486209bd0b7157b693f34084f2fd652832 || exit 1
 ```
 
-Factory supplied R-1757 with local merge
-`ccf0c9cb84068eb7277a2d91ac536bd8d9b19727` over direct parents
-`0f896cb9537d3bfc7b44addad9a4cc8daef0edb1` and
-`c22d4a486209bd0b7157b693f34084f2fd652832`. Its proof commands are the
-exact union of both parents: 78 from the draft plus `eligible_positions`
-and `nested_spines`, or 76 from main plus four auxiliary proofs. The concurrent
+Factory supplied R-1777 with local merge
+`9ccf667c0e049059288a6c021c15d17754107e83` over direct parents
+`a65935ffbae47236dd2036018abbda82a7180460` and
+`1947f6399e5bdc4cc5b665b8ad96222b0e83eb9b`. It retains the draft's 80
+proof commands (76 from main plus four auxiliary proofs) and adds main's
+MiniSat setting and five-cover check. The concurrent
 runner test requires at least 80 distinct commands and checks both classifier names,
 so replacing one of them cannot hide its loss behind an unchanged count. It retains
 the runner snapshot checks, LEAN-78's exact `complete_signature` command and
 LEAN-77's `two_field_projection` verdict, timeout and two-cover checks.
 Registration is not verification: run `bash scripts/test-kani-setup.sh` for
-the full suite and `bash scripts/test-complete-signature.sh` for three
-additional coverage checks.
+the full suite, `bash scripts/test-complete-signature.sh` for three
+additional coverage checks and `bash scripts/test-application-and-substitution.sh`
+for LEAN-80's five covers.
 
 Local locked replay matched the base on all 493 cases (175 accepted, 128 invalid, 29
 malformed, 161 declined), including first decline reasons. No wrong or lost
 decisions or execution errors. Production sources are unchanged: **zero new
 fully checked declarations and zero whole-file gains**. Positive natural
-recursors still account for 79 declines (45 good, 34 bad). P-12222 reported
-main at `1947f6399e5bdc4cc5b665b8ad96222b0e83eb9b`, absent from this
-checkout, against the old published head. Neither pair clears AC-15.
+recursors still account for 79 declines (45 good, 34 bad). Neither the
+local merge nor the divergent P-12303 pair clears AC-15. P-12416 reported
+main at `3da0b11bbecab627855fd46303f5480976c24cd6` while this checkout's
+`origin/main` still pointed at `1947f639`. Local pin checks cannot detect
+an advance that has not reached the checkout.
 
-Per P-12225, Factory must refresh against live main at publication, retaining
+Per P-12420, Factory must refresh against live main at publication, retaining
 all 80 proof commands and any additional main registrations. Record the live
 base and **published** C-34 head SHAs on the LEAN-44 board before replay. Set `BASE_SHA`
 and `HEAD_SHA` from that record, not the local merge. Use fresh remote-tracking
-refs and check out the pinned head. The script checks ancestry before building
-each pinned tree separately and requires all three decisions on **both** arms:
+refs and check out the pinned head. The script checks ancestry and requires
+unchanged production sources, Cargo inputs, CI workflow and dedicated proof
+checks before building each pinned tree separately. It rechecks local pins
+after scoring and requires all three decisions on **both** arms:
 two declines would not count as a loss in `check-arena.py`.
 
 ```sh
