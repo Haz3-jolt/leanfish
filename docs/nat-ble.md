@@ -1,25 +1,23 @@
 # Checked closed Nat.ble (LEAN-70)
 
-**Trial only.** `eef7546` has neither typed natural nodes nor the shared
-constant-conversion loop. Its release acceptance is unchanged. Run
-`bash scripts/stage-nat-ble.sh` to print the path to a fresh, ignored
-`ce6c864f` scratch checker with `src/kernel/product/native.rs` and its
-WHNF hook. The patch in the script is the integration surface, not a
-replacement checker. Production integration still needs the shared checker
-and typed literals after #53 → #54 → #55. The separate direct-recursion
-schemas of #38 do not justify `Nat.ble`.
+The shared checker's `whnf` tries `src/kernel/product/native.rs` on a
+published `Node::Definition` before ordinary unfolding. This rule applies
+only to closed `Nat.ble`, not to arbitrary recursors on positive literals.
+The separate direct-recursion schemas of #38 do not justify `Nat.ble`.
 
 ## Authorization
 
-The decoder resolves candidates by canonical hierarchical components after
-checking a safe definition. These are not permissions. The checker uses only
+After checking and publishing a safe definition, `check_records` resolves
+candidates by canonical hierarchical components. These are not permissions.
+The checker uses only
 its own immutable declaration table, never an inductive overlay. It requires
 the actual checked, monomorphic `Nat → Nat → Bool` body and two `Type` families
 with no parameters, indices, K, eta or projections. It checks the ordered
 constructors and their types, including `Nat.succ : Nat → Nat`, and matching
-one-motive, two-minor recursor metadata with both rules. This relies on the
-trial's checked group publication, including verification of the rule RHSs,
-and its prior checking of all definition bodies and their dependencies.
+one-motive, two-minor recursor metadata with both rules. The Nat identities
+must also match the arena's `CheckedNat` literal witness. This relies on
+checked group publication, including verification of the rule RHSs, and
+prior checking of all definition bodies and their dependencies.
 
 With all native dispatch disabled, introduce distinct fresh `x y : Nat` and
 require these **open** judgments in the same checker:
@@ -40,7 +38,9 @@ errors, including exhausted fuel, propagate.
 
 Only saturated monomorphic calls with no loose variables qualify. Ordinary
 WHNF stops at a typed literal from that same Nat or exposes checked zero and
-successors. Decimal carry accounts for each explicit successor. Canonical
+successors. For `Magnitude::Small` use the decimal representation of the
+value; for `Interned` read the canonical digits in this arena and charge
+their length before copying. Decimal carry accounts for each explicit successor. Canonical
 decimal lengths decide unequal widths; at equal width the first differing
 digit decides, with equality returning true. The result is the corresponding
 checked Bool constructor. Normalization, authentication and digit work use
@@ -48,6 +48,15 @@ the existing budget. No proof or remaining declaration is skipped.
 
 ## Evidence and limits
 
+- AC-1: `bash scripts/check-nat-ble.sh --fixtures` needs only the repository,
+  Rust and pinned Lean `4b0b4e960f459d46bcc702df65fcda065cba602f` on `PATH`.
+  It runs the deliverable release binary with an empty `PATH` and uses
+  `structures::frozen_progress` in the same crate's release tests to check
+  authorization and work. Before integration `bleFirst` declined at a positive
+  natural recursor. The seven closed comparisons now reduce. The two examples
+  `55297 ≤ 4294967296` and `1114113 ≤ 4294967296` took 5,506 and 5,508 visits
+  respectively, each including 5,350 for authentication in its own declaration.
+  The open-only export checks without invoking the shortcut.
 - `cargo test --locked --test nat_ble` exercises the standalone Rust decimal
   operations, including wide and malformed inputs. `bash scripts/check-proof.sh`
   includes `decimal_comparison`: Kani checks comparison and increment with
@@ -57,22 +66,28 @@ the existing budget. No proof or remaining declaration is skipped.
   for all naturals given the three equations. It does not certify the Rust
   conversion engine. The pinned differential test exports separate `rfl`
   proofs, including open equations, equality, carry and operands wider than
-  `u64`. It runs the scratch release binary with an empty `PATH` and checks
-  forgery, each altered equation, a bad matcher, a bad recursor,
+  `u64`. It checks forgery, each altered equation, a bad matcher, a bad recursor,
   swapped constructors, an incorrect result and cross-export isolation.
-  Some bad streams exhaust ordinary conversion after native refusal; this
-  is not a rejection. Pinned Lean accepts the Nat constructor-name swap;
-  the trial declines at literal typing. Lean output is only a test oracle.
+  Some bad streams decline at a positive natural recursor after native
+  refusal; this is not a rejection. Pinned Lean accepts the Nat constructor-name
+  swap; the checker declines at literal typing. A 100,001-digit operand also
+  checks in Lean but exhausts the shared checker's existing product budget.
+  Lean output is only a test oracle.
 
 ## Paired replay (AC-2)
 
-Use Lean `4b0b4e960f459d46bcc702df65fcda065cba602f` on `PATH`, with `trial332/`
-and `mathlib-11260.ndjson` in `target/operator-inputs/`. The script uses
-separate release target directories and the same 100,000-unit limit. Baseline
+Test: `bash scripts/check-nat-ble.sh --paired` with `trial332/` and
+`mathlib-11260.ndjson` in `target/operator-inputs/`. This separate diagnostic
+uses `scripts/stage-nat-ble.sh` to adapt the same reducer to `ce6c864f`'s
+four-field literal and checker storage. It builds both arms in ignored
+scratch directories with the same 100,000-unit limit.
+
+**Historical staged results only.** The revised-head paired replay is pending
+because the operator inputs were unavailable in R-1526. The staged baseline
 exhausted it on `isValidChar_UInt32` at 11086 (413 declarations). With the
 hook the theorem consumed 9,969 units; `55297 ≤ 4294967296` took 5,922
 (including 5,709 for authorization) and `1114113 ≤ 4294967296` took 179.
 Both returned true. Next stop: `Char.ofNatAux`, 11108, work budget, 415
 declarations. The earlier `a990e938` integrated baseline stops on `natVal`
 at 352 (25 declarations). These are prefix diagnostics, not full Mathlib
-or Arena results. Test: `bash scripts/check-nat-ble.sh`
+or Arena results, and do not imply the production checker reaches that prefix.

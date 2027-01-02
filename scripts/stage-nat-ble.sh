@@ -19,9 +19,60 @@ if [[ ${2:-} == --baseline ]]; then
     printf '%s\n' "$work"
     exit 0
 fi
-cp -R src/kernel/product/{native.rs,native} "$work/src/kernel/product/"
+cp -R src/kernel/product/native "$work/src/kernel/product/"
+sed 's/self\.store\./self./g' src/kernel/product/native.rs > "$work/src/kernel/product/native.rs"
 cd "$work"
 patch --quiet --fuzz=0 -p1 <<'PATCH'
+--- a/src/kernel/product/native.rs
++++ b/src/kernel/product/native.rs
+@@ -2,3 +2,2 @@
+ use crate::level::{Level, LevelId};
+-use crate::natural::Magnitude;
+ use crate::term::{Expr, ExprId};
+@@ -130,10 +129,4 @@
+-    fn monomorphic(&mut self, name: NameId) -> Id {
+-        self.intern(Node::Const(name, 0))
+-    }
+-
+     fn authenticate_ble(&mut self, op: Comparison, fuel: usize) -> Checked<bool> {
+         let decl = self.lookup(op.head)?;
+-        if !matches!(&self.arena.nat, Some(nat)
+-            if nat.constants() == [op.nat.owner, op.nat.first, op.nat.second])
+-            || self.checked_family(op.nat, true).is_none()
++        if self.checked_family(op.nat, true).is_none()
+             || self.checked_family(op.boolean, false).is_none()
+@@ -149,5 +142,5 @@
+-        if self.instance(decl.ty, decl, 0)? != ty {
++        if self.lower(decl.ty, fuel)? != ty {
+             return Ok(false);
+         }
+-        let head = self.intern(Node::Definition(op.head, 0));
++        let head = self.monomorphic(op.head);
+         let zero = self.monomorphic(op.nat.first);
+@@ -245,17 +238,9 @@
+-            let head = self.whnf(term, fuel)?;
++            let head = self.whnf_head(term, fuel, true)?;
+             match self.nodes[head] {
+-                Node::Nat(value) if value.family == nat.owner => {
+-                    let small;
+-                    let digits = match value.value {
+-                        Magnitude::Small(number) => {
+-                            small = number.to_string();
+-                            small.as_bytes()
+-                        }
+-                        Magnitude::Interned(index) => {
+-                            self.arena.digits[index as usize].as_ref()
+-                        }
+-                    };
+-                    self.charge_digits(digits.len())?;
+-                    break digits.to_vec();
++                Node::Nat(owner, zero, succ, index)
++                    if (owner, zero, succ) == (nat.owner, nat.first, nat.second) =>
++                {
++                    self.charge_digits(self.digits[index].len())?;
++                    break self.digits[index].clone();
+                 }
+                 Node::Const(name, levels)
 --- a/src/term.rs
 +++ b/src/term.rs
 @@ -146,2 +146,3 @@

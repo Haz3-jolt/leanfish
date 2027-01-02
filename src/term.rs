@@ -159,6 +159,8 @@ pub struct EnumerationRecursor {
 #[derive(Default)]
 pub struct Arena {
     pub nat: Option<crate::export::CheckedNat>,
+    pub(crate) digits: Vec<std::sync::Arc<[u8]>>,
+    pub(crate) native: crate::kernel::product::native::Native,
     expressions: Vec<Expr>,
     pending: RefCell<BTreeSet<u32>>,
     pub levels: Levels,

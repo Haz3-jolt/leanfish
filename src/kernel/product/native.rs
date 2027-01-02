@@ -1,5 +1,6 @@
 use super::{Checked, Checker, Id, LIMIT, NameId, Node};
 use crate::level::{Level, LevelId};
+use crate::natural::Magnitude;
 use crate::term::{Expr, ExprId};
 
 mod ble;
@@ -76,23 +77,23 @@ impl Checker<'_> {
     }
 
     fn plain_constant(&self, term: ExprId, expected: NameId) -> bool {
-        matches!(self.arena.get(term), Expr::Const {name, levels} if *name == expected && levels.is_empty())
+        matches!(self.store.arena.get(term), Expr::Const {name, levels} if *name == expected && levels.is_empty())
     }
 
     fn checked_family(&self, family: Family, recursive: bool) -> Option<()> {
         let plain = |name| {
-            self.declarations.get(&name).filter(|decl| {
+            self.store.declarations.get(&name).filter(|decl| {
                 decl.params.is_empty() && decl.body.is_none() && decl.recursor.is_none()
             })
         };
         let owner = plain(family.owner)?;
         let info = owner.inductive.as_deref()?;
-        let rec = self.declarations.get(&family.rec)?;
+        let rec = self.store.declarations.get(&family.rec)?;
         let [first, second] = info.constructors.as_slice() else {
             return None;
         };
-        if !matches!(self.arena.get(owner.ty), Expr::Sort(level)
-            if matches!(self.arena.levels.get(*level), Some(Level::Succ(LevelId::ZERO))))
+        if !matches!(self.store.arena.get(owner.ty), Expr::Sort(level)
+            if matches!(self.store.arena.levels.get(*level), Some(Level::Succ(LevelId::ZERO))))
             || info.family != family.owner
             || info.num_params != 0
             || info.num_indices != 0
@@ -116,7 +117,7 @@ impl Checker<'_> {
         }
         let ty = plain(second.name)?.ty;
         if recursive {
-            let Expr::Pi { domain, body } = *self.arena.get(ty) else {
+            let Expr::Pi { domain, body } = *self.store.arena.get(ty) else {
                 return None;
             };
             (self.plain_constant(domain, family.owner) && self.plain_constant(body, family.owner))
@@ -126,9 +127,15 @@ impl Checker<'_> {
         }
     }
 
+    fn monomorphic(&mut self, name: NameId) -> Id {
+        self.store.intern(Node::Const(name, 0))
+    }
+
     fn authenticate_ble(&mut self, op: Comparison, fuel: usize) -> Checked<bool> {
         let decl = self.lookup(op.head)?;
-        if self.checked_family(op.nat, true).is_none()
+        if !matches!(&self.store.arena.nat, Some(nat)
+            if nat.constants() == [op.nat.owner, op.nat.first, op.nat.second])
+            || self.checked_family(op.nat, true).is_none()
             || self.checked_family(op.boolean, false).is_none()
             || decl.body.is_none()
             || !decl.params.is_empty()
@@ -137,25 +144,25 @@ impl Checker<'_> {
         }
         let nat = self.monomorphic(op.nat.owner);
         let boolean = self.monomorphic(op.boolean.owner);
-        let unary = self.intern(Node::Pi(nat, boolean));
-        let ty = self.intern(Node::Pi(nat, unary));
-        if self.lower(decl.ty, fuel)? != ty {
+        let unary = self.store.intern(Node::Pi(nat, boolean));
+        let ty = self.store.intern(Node::Pi(nat, unary));
+        if self.instance(decl.ty, decl, 0)? != ty {
             return Ok(false);
         }
-        let head = self.monomorphic(op.head);
+        let head = self.store.intern(Node::Definition(op.head, 0));
         let zero = self.monomorphic(op.nat.first);
         let succ = self.monomorphic(op.nat.second);
-        let left = self.intern(Node::Var(1));
-        let right = self.intern(Node::Var(0));
-        let next_left = self.intern(Node::App(succ, left));
-        let next_right = self.intern(Node::App(succ, right));
+        let left = self.store.intern(Node::Var(1));
+        let right = self.store.intern(Node::Var(0));
+        let next_left = self.store.intern(Node::App(succ, left));
+        let next_right = self.store.intern(Node::App(succ, right));
         let yes = self.monomorphic(op.boolean.second);
         let no = self.monomorphic(op.boolean.first);
         let depth = self.context.len();
         self.context.extend([nat, nat]);
         let mut apply = |first, second| {
-            let partial = self.intern(Node::App(head, first));
-            self.intern(Node::App(partial, second))
+            let partial = self.store.intern(Node::App(head, first));
+            self.store.intern(Node::App(partial, second))
         };
         let base = apply(zero, right);
         let other = apply(next_left, zero);
@@ -177,27 +184,27 @@ impl Checker<'_> {
         args: &[Id],
         fuel: usize,
     ) -> Checked<Option<Id>> {
-        let Some(op) = self.arena.native.comparison else {
+        let Some(op) = self.store.arena.native.comparison else {
             return Ok(None);
         };
         let [left, right] = *args else {
             return Ok(None);
         };
         if name != op.head
-            || !self.levels[levels].is_empty()
-            || self.loose[left] != 0
-            || self.loose[right] != 0
+            || !self.store.levels[levels].is_empty()
+            || self.store.loose[left] != 0
+            || self.store.loose[right] != 0
             || self.ble_checked == Some(false)
         {
             return Ok(None);
         }
         #[cfg(test)]
-        let before = self.remaining;
+        let before = self.store.remaining;
         if self.ble_checked.is_none() {
             let valid = self.without_native(|checker| checker.authenticate_ble(op, fuel))?;
             self.ble_checked = Some(valid);
             #[cfg(test)]
-            eprintln!("ble auth={valid} work={}", before - self.remaining);
+            eprintln!("ble auth={valid} work={}", before - self.store.remaining);
             if !valid {
                 return Ok(None);
             }
@@ -216,7 +223,7 @@ impl Checker<'_> {
             "ble {} <= {}: {result} work={}",
             String::from_utf8_lossy(&left),
             String::from_utf8_lossy(&right),
-            before - self.remaining
+            before - self.store.remaining
         );
         Ok(Some(self.monomorphic(if result {
             op.boolean.second
@@ -225,21 +232,34 @@ impl Checker<'_> {
         })))
     }
 
+    fn charge_digits(&mut self, count: usize) -> Checked<()> {
+        let remaining = &mut self.store.remaining;
+        *remaining = remaining.checked_sub(count).ok_or(LIMIT)?;
+        Ok(())
+    }
+
     fn closed_nat(&mut self, mut term: Id, nat: Family, fuel: usize) -> Checked<Option<Vec<u8>>> {
         let mut successors = 0;
         let succ = self.monomorphic(nat.second);
         let mut digits = loop {
-            let head = self.whnf_head(term, fuel, true)?;
-            match self.nodes[head] {
-                Node::Nat(owner, zero, succ, index)
-                    if (owner, zero, succ) == (nat.owner, nat.first, nat.second) =>
-                {
-                    let digits = &self.digits[index];
-                    self.remaining = self.remaining.checked_sub(digits.len()).ok_or(LIMIT)?;
-                    break digits.clone();
+            let head = self.whnf(term, fuel)?;
+            match self.store.nodes[head] {
+                Node::Nat(value) if value.family == nat.owner => {
+                    let small;
+                    let digits = match value.value {
+                        Magnitude::Small(number) => {
+                            small = number.to_string();
+                            small.as_bytes()
+                        }
+                        Magnitude::Interned(index) => {
+                            self.store.arena.digits[index as usize].as_ref()
+                        }
+                    };
+                    self.charge_digits(digits.len())?;
+                    break digits.to_vec();
                 }
                 Node::Const(name, levels)
-                    if name == nat.first && self.levels[levels].is_empty() =>
+                    if name == nat.first && self.store.levels[levels].is_empty() =>
                 {
                     break vec![b'0'];
                 }
@@ -251,7 +271,7 @@ impl Checker<'_> {
             }
         };
         for _ in 0..successors {
-            self.remaining = self.remaining.checked_sub(digits.len()).ok_or(LIMIT)?;
+            self.charge_digits(digits.len())?;
             if ble::increment_with_carry(&mut digits) {
                 digits.insert(0, b'1');
             }
