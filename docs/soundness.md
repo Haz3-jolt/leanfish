@@ -356,7 +356,7 @@ the production matcher for a recursive argument.
 The [Nat eligibility](nat-eligibility.md) proofs do not authorize release acceptance.
 Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
 failed checks and four satisfied covers for lookup and each prefix harness,
-five for each application partition, three each for `guarded_level_rules`,
+five for application, three each for `guarded_level_rules`,
 `exact_simultaneous_bindings` and `complete_signature`, and two each
 for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
 The eight [shared inference harnesses](products.md) also check let and projection
@@ -397,7 +397,7 @@ index, a sort, overflow and a nontrivial successful lift at depth eight.
 Removing the lift failed both the symbolic assertion and the concrete
 regression (stored `Var(0)` instead of `Var(1)` immediately after introduction).
 
-### `application_and_substitution` and `full_application_and_substitution`
+### `application_and_substitution`
 
 For all function type lengths `0..=5`, argument type lengths `0..=2` and
 optional replacements, including arbitrary `BinderType` entries and
@@ -406,17 +406,21 @@ a mismatched argument vector, or a substitution failure as
 defined above. Otherwise it returns the old length minus one, and every
 component of that prefix equals the specified substitution. The harness
 checks positions from the result outward, computing depth from position
-and checking the lifted sum in `u128`. The first harness unrolls lengths
-`0..=4` and the second checks length `5`. Both call the same helper with
-arbitrary entries, arity and replacement at unwind bound 6. This fixes the
-slice length at each call without dropping any inputs. Each partition's covers
+and checking the lifted sum in `u128`. The driver checks the full domain once
+with MiniSat, as does `bash scripts/test-application-and-substitution.sh`
+after Kani setup. The five covers
 witness mismatch, overflow, simultaneous lifting under at least two binders
 with lowering and preservation, lowering for a non-variable proof and
 successful substitution of an arrow below a binder.
-Mismatch is witnessed at length two in the first partition and five in the second.
-After Kani setup, `bash scripts/test-application-and-substitution.sh` requires
-three consecutive successful runs of both partitions with all five covers
-each at the gate limits. The executable imposes no such length bounds.
+
+Separately, `bash scripts/test-application-partitions.sh` requires three
+consecutive pairs at the same 120-second and 4-GiB limits, not fallback
+retries. `short_application_and_substitution` unrolls lengths `0..=4` and
+`full_application_and_substitution` checks length `5`. Together they exhaust
+the original lengths. All three harnesses use the same assertions, arbitrary
+entries, arity and replacement, and unwind bound 6. Each must satisfy all five
+covers; mismatch is witnessed at length two except in the length-five partition.
+The executable imposes no such length bounds.
 
 ### `exact_simultaneous_bindings`
 
