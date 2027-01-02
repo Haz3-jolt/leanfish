@@ -36,6 +36,7 @@ for harness in export::inductive::{motive_universes,schema::binder_relocation,fo
                kernel::eta::proofs::fresh_index kernel::eta::proofs::typed_expansion \
                kernel::unit_like::proofs::unit_like_structure_rule kernel::unit_like::proofs::unit_like_product_rule \
                kernel::definition::complete_signature level::product_universes \
+               nat_eligibility::proof::{addition_and_scope,multiplication_dependency,ordered_equality} \
                kernel::recursor_key kernel::saturated_spine kernel::structure::structure_application \
                kernel::enumeration::{enumeration_application,enumeration_forwarding} \
                export::inductive::elim::proof::{prop_elimination_scope,prop_motive_matches_scope} \
