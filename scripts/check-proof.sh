@@ -9,11 +9,21 @@ if [[ ! -x $KANI_HOME/bin/kani ]] || ! version=$(kani --version) ||
     exit 1
 fi
 ulimit -v 4194304
-timeout -k 10s 120s cargo kani --lib --target-dir target/proof --harness export::projection::two_field_projection --exact --output-format terse |
+projection=(cargo kani --lib --target-dir target/proof --harness export::projection::two_field_projection --exact --output-format terse)
+timeout -k 10s 120s "${projection[@]}" --only-codegen
+timeout -k 10s 120s "${projection[@]}" |
     awk '{ print }
-         /\*\* 2 of 2 cover properties satisfied/ { covered = 1 }
+         /^ *\*\* 2 of 2 cover properties satisfied$/ { covered = 1 }
          /^VERIFICATION:- SUCCESSFUL$/ { verified = 1 }
-         END { exit !(covered && verified) }'
+         END { exit !(covered && verified) }' || {
+    status=${PIPESTATUS[0]}
+    if (( status != 0 )); then
+        echo "two_field_projection: verifier exited with status $status" >&2
+        exit "$status"
+    fi
+    echo 'two_field_projection: expected successful verification and both covers' >&2
+    exit 1
+}
 timeout -k 10s 120s kani src/export/inductive/arity.rs --target-dir target/proof --harness counts_leading_products --exact --output-format terse
 for harness in prerequisite_gate provenance_and_universes computation; do
     timeout -k 10s 120s kani src/quotient.rs --target-dir target/proof --harness "proofs::$harness" --exact --output-format terse
@@ -27,6 +37,9 @@ done
 timeout -k 10s 120s kani src/level/atom.rs --target-dir target/proof --harness wide_parameter_rules --exact --output-format terse
 timeout -k 10s 120s kani src/level/atom.rs --target-dir target/proof --harness guarded_level_rules --exact --output-format terse
 timeout -k 10s 120s kani src/level/substitution.rs --target-dir target/proof --harness exact_simultaneous_bindings --exact --output-format terse
+for harness in auxiliary_freshness auxiliary_binder_shift auxiliary_uniform_arguments auxiliary_inverse; do
+    timeout -k 10s 120s kani examples/nested_aux/term.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
+done
 timeout -k 10s 120s kani src/kernel/product/native/ble.rs --target-dir target/proof --harness decimal_comparison --exact --output-format terse
 for harness in export::inductive::{motive_universes,schema::binder_relocation,formation::elimination_permissions} \
                export::projection::parameter_selection_and_lift \

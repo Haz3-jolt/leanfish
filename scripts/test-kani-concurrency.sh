@@ -29,17 +29,28 @@ kani() {
     fi
 }
 timeout() {
+    local projection='-k 10s 120s cargo kani --lib --target-dir target/proof --harness export::projection::two_field_projection --exact --output-format terse'
     [[ $1 == -k && $2 == 10s && $3 == 120s ]]
+    [[ $(ulimit -v) == 4194304 ]]
     [[ ! -e $KANI_HOME/kani-release.tar.gz ]]
     mkdir target/proving
     sleep 0.01
+    if [[ $* == "$projection --only-codegen" ]]; then
+        rmdir target/proving
+        touch "target/compiled-$$"
+        return "${build_status:-0}"
+    fi
     echo "$*" >> "target/harnesses-$$"
     if [[ -f target/edited && $* == *'--harness application_and_substitution --exact'* ]]; then
         cat target/edited > scripts/check-proof.sh
         rm target/edited
     fi
     rmdir target/proving
-    if [[ $* == '-k 10s 120s cargo kani --lib --target-dir target/proof --harness export::projection::two_field_projection --exact --output-format terse' ]]; then
+    if [[ $* == "$projection" ]]; then
+        echo 'Checking harness export::projection::two_field_projection...'
+        if [[ ! -e target/compiled-$$ || -n ${no_verdict:-} ]]; then
+            return "${projection_status:-124}"
+        fi
         echo " ** ${projection_covers:-2} of 2 cover properties satisfied"
         echo "VERIFICATION:- ${projection_verdict:-SUCCESSFUL}"
         return "${projection_status:-0}"
@@ -53,7 +64,7 @@ export -f cargo rustc rustup kani timeout
 
 pids=()
 for script in setup-kani setup-kani check-proof check-proof; do
-    bash "scripts/$script.sh" &
+    bash "scripts/$script.sh" >/dev/null &
     pids+=("$!")
 done
 status=0
@@ -70,6 +81,7 @@ for pid in "${pids[@]:2}"; do
     [[ $(sort -u "$log" | wc -l) -ge 90 ]]
     grep -F application_and_substitution "$log" | diff -u target/one-shot -
     for harness in kernel::recursor_key kernel::saturated_spine kernel::structure::structure_application lifted_field structure_rule \
+                   auxiliary_{freshness,binder_shift,uniform_arguments,inverse} decimal_comparison \
                    kernel::product::proofs::{let_lookup,nested_zeta} \
                    kernel::product::conversion::proofs::{natural_successor,beta_zeta,projection_and_iota,structure_eta_guard,proof_irrelevance} \
                    kernel::product::proofs::{aligned_binders,variable_lift,variable_edits,spine_edits,let_and_projection_cutoffs,projection_selection} \
@@ -120,12 +132,21 @@ check_regression() {
 check_regression scripts/test-application-and-substitution.sh target/one-shot
 check_regression scripts/test-application-partitions.sh target/partitions
 
-if projection_covers=1 bash scripts/check-proof.sh >/dev/null ||
-    projection_verdict=FAILED bash scripts/check-proof.sh >/dev/null ||
-    projection_status=124 bash scripts/check-proof.sh >/dev/null; then
-    echo 'Accepted an incomplete or failed projection proof' >&2
-    exit 1
-fi
+expect_projection_failure() {
+    local status=0
+    bash scripts/check-proof.sh >target/projection.log 2>&1 || status=$?
+    if [[ $status != "$1" ]]; then
+        cat target/projection.log >&2
+        echo "Expected projection status $1, got $status" >&2
+        exit 1
+    fi
+}
+build_status=1 expect_projection_failure 1
+no_verdict=1 expect_projection_failure 124
+no_verdict=1 projection_status=0 expect_projection_failure 1
+projection_covers=1 expect_projection_failure 1
+projection_verdict=FAILED expect_projection_failure 1
+projection_status=124 expect_projection_failure 124
 
 for script in scripts/test-application-{and-substitution,partitions}.sh; do
     if substitution_covers='5 of 6' bash "$script" >/dev/null ||
@@ -138,12 +159,12 @@ done
 original="target/harnesses-${pids[2]}"
 [[ -z $(sort "$original" | uniq -d) ]]
 sed 's/ application_and_substitution/& snapshot_probe/' scripts/check-proof.sh > target/edited
-bash scripts/check-proof.sh &
+bash scripts/check-proof.sh >/dev/null &
 active=$!
 wait "$active"
 diff -u "$original" "target/harnesses-$active"
 
-bash scripts/check-proof.sh &
+bash scripts/check-proof.sh >/dev/null &
 fresh=$!
 wait "$fresh"
 grep -Fq -- '--harness snapshot_probe --exact' "target/harnesses-$fresh"
