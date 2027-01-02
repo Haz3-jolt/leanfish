@@ -320,6 +320,7 @@ struct Store<'a> {
     levels: Vec<Vec<usize>>,
     lowered: HashMap<(NameId, usize, u32), Id>,
     aliases: HashMap<NameId, SortAlias>,
+    predecessors: crate::natural::Decimals,
     remaining: usize,
 }
 
@@ -609,6 +610,7 @@ impl<'a> Checker<'a> {
                 levels: vec![Vec::new()],
                 lowered: HashMap::new(),
                 aliases: HashMap::new(),
+                predecessors: Default::default(),
                 remaining: VISITS,
             },
         })
