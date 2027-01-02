@@ -1,7 +1,15 @@
 set -euo pipefail
-base=${1:?usage: bash scripts/check-nested-aux-pair.sh BASE_SHA HEAD_SHA ARENA_ARCHIVE}
-head=${2:?missing head SHA}
-archive=${3:?missing Arena archive}
+mode=published
+if [[ ${1:-} == --check-pins || ${1:-} == --local ]]; then
+    mode=$1
+    shift
+fi
+if [[ $mode == --check-pins && $# != 2 || $mode != --check-pins && $# != 3 ]]; then
+    echo 'Expected [--local] BASE_SHA HEAD_SHA ARENA_ARCHIVE or --check-pins BASE_SHA HEAD_SHA' >&2
+    exit 1
+fi
+base=$1
+head=$2
 
 [[ $base =~ ^[0-9a-f]{40}$ && $head =~ ^[0-9a-f]{40}$ && $base != "$head" ]] || {
     echo 'Expected two distinct full commit SHAs' >&2
@@ -12,14 +20,35 @@ git merge-base --is-ancestor "$base" "$head" || {
     exit 1
 }
 check_pins() {
+    local tips change change_head
     [[ $(git rev-parse origin/main) == "$base" && $(git rev-parse HEAD) == "$head" ]] || {
         echo 'Pinned pair differs from origin/main and the checked-out head' >&2
         exit 1
     }
+    if [[ $mode == --local ]]; then
+        echo 'Local replay only; published pins not checked' >&2
+        return
+    fi
+    change=$(factory change status C-34)
+    change_head=$(jq -er '.head_sha' <<< "$change")
+    if [[ $(git rev-parse origin/factory/lean-44) != "$head" || $change_head != "$head" ]]; then
+        echo 'Unpublished LEAN-44 head; refresh through Factory' >&2
+        exit 1
+    fi
+    tips=$(git ls-remote --refs origin refs/heads/main refs/heads/factory/lean-44)
+    if ! grep -Fxq "$base"$'\trefs/heads/main' <<< "$tips" ||
+        ! grep -Fxq "$head"$'\trefs/heads/factory/lean-44' <<< "$tips"; then
+        echo 'Stale LEAN-44 pair; refresh through Factory' >&2
+        exit 1
+    fi
 }
 check_pins
+if [[ $mode == --check-pins ]]; then
+    exit 0
+fi
+archive=${3:?missing Arena archive}
 git diff --exit-code "$base" "$head" -- Cargo.toml Cargo.lock src .github/workflows/ci.yml \
-    scripts/test-{application-and-substitution,complete-signature,kani-setup}.sh
+    scripts/test-{application-and-substitution,application-load,application-partitions,complete-signature,kani-setup}.sh
 
 mkdir -p target
 work=$(mktemp -d target/nested-aux.XXXXXXXX)
