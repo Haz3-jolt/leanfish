@@ -216,11 +216,11 @@ the two export 3.1 checks and four auxiliary checks.
 
 ### Current integration gate
 
-P-10797 verified `c90c3d0ab882` against `151964dcc495`. P-10989 reported
-parity against `2652890f749a`, but that base contains LEAN-77 and LEAN-38
-and is not an ancestor of the measured head. Test both divergent pairs
-(G-416 and G-426) with full history. Require the ancestry diagnostic, not
-just a failure due to missing history or stale refs.
+P-11282 reported parity on 493 cases and unsupported full Mathlib, but
+`44d713d5620c` lacked main's `nat_eligibility` module and its three proofs.
+Test that pair and the earlier G-416 and G-426 pairs with full history.
+Require the ancestry diagnostic, not just a failure due to missing history
+or stale refs.
 
 ```sh
 reject_divergent() {
@@ -234,31 +234,34 @@ reject_divergent 151964dcc495b8b7c1de60d3dea2aaa855836454 \
   1c61ec2b0f2952242fb97871dc9eef57d7270f89 a34c43517832eb822e54b44c312feeef8b46355a || exit 1
 reject_divergent 2652890f749a6e7f79c2d39d08a896d6417c9fa4 \
   c90c3d0ab88264cd28617d5457262b179dc121d8 151964dcc495b8b7c1de60d3dea2aaa855836454 || exit 1
+reject_divergent 6e6ea8855f3ac51feb0f27357a414d9f23636805 \
+  44d713d5620c9c258207d30f2fb58742133c9fd5 2652890f749a6e7f79c2d39d08a896d6417c9fa4 || exit 1
 ```
 
-Factory supplied R-1607 with local merge
-`4a73b8ee2f9eee3e2fb9147ca1f5e8d69ca2bf64` over direct parent
-`2652890f749a6e7f79c2d39d08a896d6417c9fa4`. It retains LEAN-65's runner
-snapshot checks, LEAN-78's `complete_signature` MiniSat selection, exact
-command and three-run coverage test, and LEAN-77's `two_field_projection`
-verdict, timeout and two-cover checks. `bash scripts/test-kani-concurrency.sh`
-now requires at least 70 distinct proof commands (66 from main plus the four
-auxiliary harnesses). This checks registration, not proof success. Separately,
-`bash scripts/check-proof.sh` passed all 70 harnesses locally (196/196 cover
-goals, including 8/8 auxiliary), and `bash scripts/test-complete-signature.sh`
-passed all three runs with 3/3 cover goals each.
+Factory supplied R-1666 with local merge
+`55a243ebc62a6a81e9df645cd1082f2e0e684775` over direct parents
+`44d713d5620c9c258207d30f2fb58742133c9fd5` and
+`6e6ea8855f3ac51feb0f27357a414d9f23636805`. Its proof commands are the
+exact union of both parents: 70 from the draft plus three `nat_eligibility`
+proofs, or 69 from main plus four auxiliary proofs. The concurrent runner
+test requires at least 73 distinct commands and checks all three new names,
+so replacing one of them cannot hide its loss behind an unchanged count. It retains
+the runner snapshot checks, LEAN-78's exact `complete_signature` command and
+LEAN-77's `two_field_projection` verdict, timeout and two-cover checks.
+Registration is not verification: run `bash scripts/test-kani-setup.sh` for
+the full suite and `bash scripts/test-complete-signature.sh` for three
+additional coverage checks.
 
 Local locked replay matched the base on all 493 cases (172 accepted, 128 invalid, 29
 malformed, 164 declined), including first decline reasons. No wrong or lost
 decisions or execution errors. Production sources are unchanged: **zero new
-fully checked declarations and zero whole-file gains**. This is not the
-independent published-head or full Mathlib result. P-11167 reported main at
-`6e6ea8855f3ac51feb0f27357a414d9f23636805` while this checkout still had
-`origin/main` at `2652890f749a`. Neither this local pair nor P-11167's
-comparison against the old published head clears the gate.
+fully checked declarations and zero whole-file gains**. P-11494 reported
+main at `b3a38f5dbd27f6b207e45262ee76f8fc6a983e63`, absent from this
+checkout. The local comparison predates that move and does not clear AC-15.
 
-Per P-11041 and P-11169, Factory must record the live base and **published**
-post-snapshot C-34 head SHAs on the LEAN-44 board before replay. Set `BASE_SHA`
+Per P-11551, Factory must refresh against live main at publication, retaining
+all 73 proof commands and any additional main registrations. Record the live
+base and **published** C-34 head SHAs on the LEAN-44 board before replay. Set `BASE_SHA`
 and `HEAD_SHA` from that record, not the local merge. Use fresh remote-tracking
 refs and check out the pinned head. The script checks ancestry before building
 each pinned tree separately and requires all three decisions on **both** arms:
