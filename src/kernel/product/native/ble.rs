@@ -1,3 +1,8 @@
+pub(crate) fn cancellation_limit(literal: &[u8], successor_left: bool) -> Option<usize> {
+    let value = std::str::from_utf8(literal).ok()?.parse::<usize>().ok()?;
+    value.checked_add(usize::from(successor_left))
+}
+
 pub(crate) fn increment_with_carry(digits: &mut [u8]) -> bool {
     for digit in digits.iter_mut().rev() {
         if *digit != b'9' {
@@ -47,6 +52,11 @@ fn decimal_comparison() {
         Some(left <= right)
     );
     let digits = &mut first[start..];
+    assert_eq!(cancellation_limit(digits, false), Some(usize::from(left)));
+    assert_eq!(
+        cancellation_limit(digits, true),
+        Some(usize::from(left) + 1)
+    );
     let carry = increment_with_carry(digits);
     let mut value = u16::from(carry);
     for digit in digits.iter() {

@@ -226,12 +226,22 @@ impl Checker<'_> {
             let Some(second) = self.nat_head(right, op.nat, fuel)? else {
                 return Ok(None);
             };
-            match (first, second) {
+            let (term, literal, successor_left) = match (first, second) {
                 (NatHead::Successor(first), NatHead::Successor(second)) => {
                     left = first;
                     right = second;
+                    continue;
                 }
-                (NatHead::Successor(_), NatHead::Digits(value)) if value == b"0" => {
+                (NatHead::Digits(first), NatHead::Digits(second)) => break (first, second),
+                (NatHead::Successor(term), NatHead::Digits(value)) => (term, value, true),
+                (NatHead::Digits(value), NatHead::Successor(term)) => (term, value, false),
+            };
+            let limit = ble::cancellation_limit(&literal, successor_left);
+            let Some(head) = self.expose_successors(term, op.nat, fuel, limit)? else {
+                return Ok(None);
+            };
+            let NatHead::Digits(digits) = head else {
+                if successor_left {
                     #[cfg(test)]
                     eprintln!(
                         "ble succ _ <= 0: false work={}",
@@ -239,20 +249,14 @@ impl Checker<'_> {
                     );
                     return Ok(Some(self.monomorphic(op.boolean.first)));
                 }
-                (NatHead::Digits(first), NatHead::Digits(second)) => break (first, second),
-                (NatHead::Successor(term), NatHead::Digits(second)) => {
-                    let Some(first) = self.successor_digits(term, op.nat, fuel)? else {
-                        return Ok(None);
-                    };
-                    break (first, second);
-                }
-                (NatHead::Digits(first), NatHead::Successor(term)) => {
-                    let Some(second) = self.successor_digits(term, op.nat, fuel)? else {
-                        return Ok(None);
-                    };
-                    break (first, second);
-                }
+                #[cfg(test)]
+                eprintln!("ble 0 <= _: true work={}", before - self.store.remaining);
+                return Ok(Some(self.monomorphic(op.boolean.second)));
+            };
+            if successor_left {
+                break (digits, literal);
             }
+            break (literal, digits);
         };
         let Some(result) = ble::compare(&left, &right) else {
             return Ok(None);
@@ -303,14 +307,18 @@ impl Checker<'_> {
         }
     }
 
-    fn successor_digits(
+    fn expose_successors(
         &mut self,
         mut term: Id,
         nat: Family,
         fuel: usize,
-    ) -> Checked<Option<Vec<u8>>> {
+        limit: Option<usize>,
+    ) -> Checked<Option<NatHead>> {
         let mut successors = 1;
         let mut digits = loop {
+            if Some(successors) == limit {
+                return Ok(Some(NatHead::Successor(term)));
+            }
             match self.nat_head(term, nat, fuel)? {
                 Some(NatHead::Digits(value)) => break value,
                 Some(NatHead::Successor(arg)) => {
@@ -326,6 +334,6 @@ impl Checker<'_> {
                 digits.insert(0, b'1');
             }
         }
-        Ok(Some(digits))
+        Ok(Some(NatHead::Digits(digits)))
     }
 }

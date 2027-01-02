@@ -15,6 +15,12 @@ theorem bleLazyLeft : Nat.ble
     (Nat.succ (Nat.rec (motive := fun _ => Nat) Nat.zero (fun _ acc => acc) (nat_lit 1)))
     Nat.zero = false := rfl
 theorem bleLazyStep : Nat.ble (Nat.succ Nat.zero) (Nat.succ (nat_lit 37)) = true := rfl
+theorem bleMixedRight : Nat.ble (nat_lit 1)
+    (Nat.succ (Nat.rec (motive := fun _ => Nat) Nat.zero (fun _ acc => acc) (nat_lit 1))) = true := rfl
+theorem bleMixedSteps : Nat.ble (nat_lit 2) (Nat.succ (Nat.succ (nat_lit 37))) = true := rfl
+theorem bleMixedLeft : Nat.ble (Nat.succ (Nat.succ (nat_lit 37))) (nat_lit 1) = false := rfl
+theorem bleMixedEqual : Nat.ble (Nat.succ Nat.zero) (nat_lit 1) = true := rfl
+theorem bleMixedShort : Nat.ble (nat_lit 2) (Nat.succ Nat.zero) = false := rfl
 
 theorem determinesComparison (op : Nat → Nat → Bool)
     (base : ∀ right, op 0 right = true)

@@ -2,6 +2,26 @@
 mod ble;
 
 #[test]
+fn mixed_cancellation() {
+    for literal in 0..=110_usize {
+        let digits = literal.to_string();
+        let left = ble::cancellation_limit(digits.as_bytes(), true).unwrap();
+        let right = ble::cancellation_limit(digits.as_bytes(), false).unwrap();
+        for successors in 1..=111_usize {
+            assert_eq!(successors >= left, successors > literal);
+            assert_eq!(successors >= right, literal <= successors);
+        }
+    }
+    let max = usize::MAX.to_string();
+    assert_eq!(ble::cancellation_limit(max.as_bytes(), true), None);
+    assert_eq!(
+        ble::cancellation_limit(max.as_bytes(), false),
+        Some(usize::MAX)
+    );
+    assert_eq!(ble::cancellation_limit(&[b'9'; 1024], false), None);
+}
+
+#[test]
 fn closed_nat_ble() {
     for left in 0..=110_u32 {
         let mut digits = left.to_string().into_bytes();

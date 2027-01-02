@@ -40,6 +40,12 @@ Only saturated monomorphic calls with no loose variables qualify. After
 authorization, inspect the left head first. Zero returns checked true without
 normalizing the right; a successor against zero returns checked false without
 normalizing its predecessor. Cancel pairs of explicit successors and repeat.
+For a literal `n` on the left, seeing `n` right successors suffices: cancelling
+them leaves `ble zero tail`. With `n` on the right, it takes `n + 1` left
+successors to reach `ble (succ tail) zero`. Neither needs the tail. If this
+count does not fit `usize`, or the successor chain ends sooner, use the full
+decimal comparison instead. The count never drives literal expansion.
+
 For a comparison requiring digits, ordinary WHNF stops at a typed literal
 from that same Nat or exposes checked zero and successors.
 For `Magnitude::Small` use the decimal representation of the
@@ -63,8 +69,9 @@ the existing budget. No proof or remaining declaration is skipped.
   The open-only export checks without invoking the shortcut.
 - `cargo test --locked --test nat_ble` exercises the standalone Rust decimal
   operations, including wide and malformed inputs. `bash scripts/check-proof.sh`
-  includes `decimal_comparison`: Kani checks comparison and increment with
-  carry for every pair of canonical one- or two-digit values (two covers).
+  includes `decimal_comparison`: Kani checks comparison, both cancellation
+  thresholds and increment with carry on canonical one- or two-digit values
+  (two covers).
   This does not prove arbitrary widths, allocation, or the adapter.
 - `lean tests/fixtures/NatBle.lean` checks `determinesComparison` by induction
   for all naturals given the three equations. It does not certify the Rust
@@ -77,8 +84,11 @@ the existing budget. No proof or remaining declaration is skipped.
   swap; the checker declines at literal typing. The lazy fixtures check both
   base equations with an unused closed positive recursor. After cancelling
   two matching successor heads, `bleLazyStep` ignores a 100,001-digit right
-  literal. When needed by `bleFirst`, the same literal still exhausts the
-  shared checker's existing product budget.
+  literal. `bleMixedRight` avoids a positive recursor after cancelling a
+  literal one. `bleMixedSteps` and `bleMixedLeft` ignore oversized tails in
+  both directions; `bleMixedEqual` and `bleMixedShort` require inspecting
+  the tail. When needed by `bleFirst`, the same oversized literal still
+  exhausts the shared checker's existing product budget.
   Lean output is only a test oracle.
 
 ## Paired replay (AC-2)
@@ -89,10 +99,12 @@ uses `scripts/stage-nat-ble.sh` to adapt the same reducer to `ce6c864f`'s
 four-field literal and checker storage. It builds both arms in ignored
 scratch directories with the same 100,000-unit limit.
 
-**Revised replay pending.** R-1583 also lacked both operator inputs. The VM
-replay must use the provider snapshot containing the short-circuit fix. The
-paired command reports authorization, comparison and theorem work separately;
-the first comparison includes authorization.
+**Externally blocked.** In R-1635 `--paired` exited before either arm ran:
+both operator inputs were absent. Setup has not reported a VM replay for
+`761e62bddbd2` (P-11288). Run the paired command on the provider snapshot
+containing the mixed-successor fix. Record the baseline stop, authorization,
+both comparisons (the first includes authorization), theorem work and next
+stop. Neither the standalone counts nor Arena outcomes establish this result.
 
 **Historical staged results only.** The staged baseline
 exhausted it on `isValidChar_UInt32` at 11086 (413 declarations). With the

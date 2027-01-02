@@ -65,15 +65,18 @@ grep -F 'ble 18446744073709551616 <= 18446744073709551615: false' "$work/trace"
 grep -F 'ble 100000000000000000000 <= 99999999999999999999: false' "$work/trace"
 grep -F 'ble 0 <= _: true' "$work/trace"
 oversized=1$(printf '%0100000d' 0)
-"$bin/leanexport" NatBle -- bleLazyRight bleLazyLeft bleLazyStep > "$work/lazy-small.ndjson"
+"$bin/leanexport" NatBle -- bleLazyRight bleLazyLeft bleLazyStep bleMixedRight bleMixedSteps \
+    bleMixedLeft bleMixedEqual bleMixedShort > "$work/lazy-small.ndjson"
 grep -qF '"natVal":"37"' "$work/lazy-small.ndjson"
 sed 's/"natVal":"37"/"natVal":"'"$oversized"'"/' "$work/lazy-small.ndjson" > "$work/lazy.ndjson"
 "$bin/leanchecker" --from-export "$work/lazy.ndjson"
 env -i PATH='' "$binary" < "$work/lazy.ndjson"
 run "$work" "$work/lazy.ndjson"
 grep -F 'lazy.ndjson: Ok(())' "$work/progress"
-[[ $(grep -Fc 'ble 0 <= _: true' "$work/trace") == 2 ]]
-grep -F 'ble succ _ <= 0: false' "$work/trace"
+[[ $(grep -Fc 'ble 0 <= _: true' "$work/trace") == 4 ]]
+[[ $(grep -Fc 'ble succ _ <= 0: false' "$work/trace") == 2 ]]
+grep -F 'ble 1 <= 1: true' "$work/trace"
+grep -F 'ble 2 <= 1: false' "$work/trace"
 "$bin/leanexport" NatBle -- bleBase bleOther bleOpen > "$work/open.ndjson"
 "$bin/leanchecker" --from-export "$work/open.ndjson"
 env -i PATH='' "$binary" < "$work/open.ndjson"
