@@ -39,6 +39,11 @@ timeout() {
         rm target/edited
     fi
     rmdir target/proving
+    if [[ $* == '-k 10s 120s cargo kani --lib --target-dir target/proof --harness export::projection::two_field_projection --exact --output-format terse' ]]; then
+        echo " ** ${projection_covers:-2} of 2 cover properties satisfied"
+        echo "VERIFICATION:- ${projection_verdict:-SUCCESSFUL}"
+        return "${projection_status:-0}"
+    fi
 }
 export -f cargo rustc rustup kani timeout
 
@@ -54,7 +59,7 @@ done
 [[ $status == 0 && ! -e target/kani/kani-release.tar.gz ]]
 for pid in "${pids[@]:2}"; do
     log="target/harnesses-$pid"
-    [[ $(sort -u "$log" | wc -l) -ge 64 ]]
+    [[ $(sort -u "$log" | wc -l) -ge 68 ]]
     for harness in kernel::recursor_key kernel::saturated_spine kernel::structure::structure_application lifted_field structure_rule \
                    kernel::product::conversion::proofs::{natural_successor,beta_zeta,projection_and_iota,structure_eta_guard,proof_irrelevance} \
                    kernel::product::proofs::{aligned_binders,variable_lift,variable_edits,spine_edits,let_and_projection_cutoffs,projection_selection} \
@@ -64,6 +69,7 @@ for pid in "${pids[@]:2}"; do
                    enumeration_telescope enumeration_elimination \
                    export::inductive::{motive_universes,schema::binder_relocation,formation::elimination_permissions} \
                    kernel::enumeration::{enumeration_application,enumeration_forwarding} \
+                   kernel::nat_mul_div::proof::{eligibility,multiplication,division,gcd} \
                    export::inductive::elim::proof::{prop_elimination_scope,prop_motive_matches_scope} \
                    export::structure::natural::natural_identity natural::{decimal_and_typing,decimal_overflow} \
                    indexed::schema::proof::indexed_{constructor,elimination,computation} export::recursive::direct_call_operand \
@@ -71,8 +77,15 @@ for pid in "${pids[@]:2}"; do
                    uniform_prefix_at_depth no_family_in_indices; do
         grep -Fq -- "--harness $harness --exact" "$log"
     done
-    grep -Fxq -- '-k 10s 120s cargo kani --lib --target-dir target/proof --harness kernel::definition::complete_signature --exact --output-format terse' "target/harnesses-$pid"
+    grep -Fxq -- '-k 10s 120s cargo kani --lib --target-dir target/proof --harness kernel::definition::complete_signature --exact --output-format terse' "$log"
 done
+
+if projection_covers=1 bash scripts/check-proof.sh >/dev/null ||
+    projection_verdict=FAILED bash scripts/check-proof.sh >/dev/null ||
+    projection_status=124 bash scripts/check-proof.sh >/dev/null; then
+    echo 'Accepted an incomplete or failed projection proof' >&2
+    exit 1
+fi
 
 original="target/harnesses-${pids[2]}"
 [[ -z $(sort "$original" | uniq -d) ]]

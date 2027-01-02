@@ -9,6 +9,11 @@ if [[ ! -x $KANI_HOME/bin/kani ]] || ! version=$(kani --version) ||
     exit 1
 fi
 ulimit -v 4194304
+timeout -k 10s 120s cargo kani --lib --target-dir target/proof --harness export::projection::two_field_projection --exact --output-format terse |
+    awk '{ print }
+         /\*\* 2 of 2 cover properties satisfied/ { covered = 1 }
+         /^VERIFICATION:- SUCCESSFUL$/ { verified = 1 }
+         END { exit !(covered && verified) }'
 timeout -k 10s 120s kani src/export/inductive/arity.rs --target-dir target/proof --harness counts_leading_products --exact --output-format terse
 for harness in enumeration_telescope enumeration_elimination; do
     timeout -k 10s 120s kani src/export/inductive/enumeration/rules.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
@@ -20,7 +25,7 @@ timeout -k 10s 120s kani src/level/atom.rs --target-dir target/proof --harness w
 timeout -k 10s 120s kani src/level/atom.rs --target-dir target/proof --harness guarded_level_rules --exact --output-format terse
 timeout -k 10s 120s kani src/level/substitution.rs --target-dir target/proof --harness exact_simultaneous_bindings --exact --output-format terse
 for harness in export::inductive::{motive_universes,schema::binder_relocation,formation::elimination_permissions} \
-               export::projection::parameter_selection_and_lift export::projection::two_field_projection \
+               export::projection::parameter_selection_and_lift \
                kernel::prefix_reuse_matches_validation kernel::borrowed_tail_checks_both_variables \
                export::v31::proofs::exact_version export::v31::proofs::polymorphic_values \
                export::recursive::direct_call_operand \
@@ -46,6 +51,9 @@ for harness in only_uniform_direct_fields recursive_calls_in_field_order; do
 done
 for harness in strictly_positive_function_fields occurrence::higher_order_ih_preserves_bindings; do
     RUSTFLAGS=--edition=2024 timeout -k 10s 120s kani examples/recursive/proofs.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
+done
+for harness in eligibility multiplication division gcd; do
+    timeout -k 10s 120s cargo kani --lib --target-dir target/proof --harness "kernel::nat_mul_div::proof::$harness" --exact --output-format terse
 done
 for harness in uniform_prefix_at_depth no_family_in_indices; do
     timeout -k 10s 120s kani examples/recursive_indexed/spine.rs --target-dir target/proof --harness "$harness" --exact --output-format terse

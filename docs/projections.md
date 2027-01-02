@@ -67,6 +67,9 @@ This is not general definitional equality or complete `HAdd` support.
   used only for inference and selection. The inference callbacks are assumptions,
   not a proof of inference, universe instantiation or decoding.
 
+**LEAN-77 AC-1.** Kani must verify `two_field_projection` within 120 seconds
+with both field selections reachable. Test: `bash scripts/check-proof.sh`
+
 ## Differential checks
 
 `tests/fixtures/prod-snd.ndjson` is byte-for-byte `good/tutorial/084_Prod.snd.ndjson`
