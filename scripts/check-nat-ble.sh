@@ -41,6 +41,7 @@ if [[ $mode == --paired ]]; then
 fi
 
 [[ $mode == --fixtures ]]
+bash scripts/stage-nat-ble.sh --check-native
 bin=$(lean --print-prefix)/bin
 [[ $("$bin/lean" --githash) == 4b0b4e960f459d46bcc702df65fcda065cba602f ]]
 mkdir -p target

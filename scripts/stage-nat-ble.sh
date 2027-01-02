@@ -3,8 +3,11 @@ cd "$(dirname "$0")/.."
 trial=${1:-target/operator-inputs/trial332}
 mkdir -p target
 work=$(mktemp -d "$PWD/target/ble.XXXXXXXX")
-cp -R "$trial"/{Cargo.toml,Cargo.lock,src,tests,examples} "$work/"
-patch --quiet --fuzz=0 -d "$work" -p1 <<'PATCH'
+if [[ $trial == --check-native ]]; then
+    trap 'rm -rf "$work"' EXIT
+else
+    cp -R "$trial"/{Cargo.toml,Cargo.lock,src,tests,examples} "$work/"
+    patch --quiet --fuzz=0 -d "$work" -p1 <<'PATCH'
 --- a/src/kernel/product.rs
 +++ b/src/kernel/product.rs
 @@ -414,2 +414,5 @@
@@ -15,21 +18,49 @@ patch --quiet --fuzz=0 -d "$work" -p1 <<'PATCH'
 +    result
  }
 PATCH
-if [[ ${2:-} == --baseline ]]; then
-    printf '%s\n' "$work"
-    exit 0
+    if [[ ${2:-} == --baseline ]]; then
+        printf '%s\n' "$work"
+        exit 0
+    fi
 fi
-cp -R src/kernel/product/native "$work/src/kernel/product/"
-sed 's/self\.store\./self./g' src/kernel/product/native.rs > "$work/src/kernel/product/native.rs"
-cd "$work"
-patch --quiet --fuzz=0 -p1 <<'PATCH'
+native=src/kernel/product/native
+mkdir -p "$work/$native"
+cp "$native/ble.rs" "$work/$native/"
+sed 's/self\.store\./self./g' "$native.rs" > "$work/$native.rs"
+patch --quiet --fuzz=0 -d "$work" -p1 <<'PATCH'
 --- a/src/kernel/product/native.rs
 +++ b/src/kernel/product/native.rs
 @@ -2,3 +2,2 @@
  use crate::level::{Level, LevelId};
 -use crate::natural::Magnitude;
  use crate::term::{Expr, ExprId};
-@@ -135,10 +134,4 @@
+@@ -7,1 +5,0 @@
+-mod power;
+@@ -31,3 +29,2 @@
+     comparison: Option<Comparison>,
+-    power: Option<power::Power>,
+ }
+@@ -49,12 +46,1 @@
+-        if child(nat.owner, "pow") == Some(name)
+-            && let Some(add) = child(nat.owner, "add")
+-            && let Some(mul) = child(nat.owner, "mul")
+-        {
+-            self.power = Some(power::Power {
+-                nat,
+-                add,
+-                mul,
+-                name,
+-            });
+-        }
+         if child(nat.owner, "ble") == Some(name)
+@@ -83,5 +69,2 @@
+-        if let Some(result) = self.reduce_ble(name, levels, args, fuel)? {
+-            return Ok(Some(result));
+-        }
+-        self.reduce_power(name, levels, args, fuel)
++        self.reduce_ble(name, levels, args, fuel)
+     }
+@@ -150,10 +133,4 @@
 -    fn monomorphic(&mut self, name: NameId) -> Id {
 -        self.intern(Node::Const(name, 0))
 -    }
@@ -41,7 +72,7 @@ patch --quiet --fuzz=0 -p1 <<'PATCH'
 -            || self.checked_family(op.nat, true).is_none()
 +        if self.checked_family(op.nat, true).is_none()
              || self.checked_family(op.boolean, false).is_none()
-@@ -154,5 +147,5 @@
+@@ -169,5 +146,5 @@
 -        if self.instance(decl.ty, decl, 0)? != ty {
 +        if self.lower(decl.ty, fuel)? != ty {
              return Ok(false);
@@ -49,7 +80,7 @@ patch --quiet --fuzz=0 -p1 <<'PATCH'
 -        let head = self.intern(Node::Definition(op.head, 0));
 +        let head = self.monomorphic(op.head);
          let zero = self.monomorphic(op.nat.first);
-@@ -282,19 +275,9 @@
+@@ -300,19 +277,9 @@
 -        let head = self.whnf(term, fuel)?;
 +        let head = self.whnf_head(term, fuel, true)?;
          match self.nodes[head] {
@@ -75,6 +106,15 @@ patch --quiet --fuzz=0 -p1 <<'PATCH'
 +                Ok(Some(NatHead::Digits(self.digits[index].clone())))
              }
              Node::Const(name, levels)
+PATCH
+if [[ $trial == --check-native ]]; then
+    cmp "$native/ble.rs" "$work/$native/ble.rs"
+    [[ $(grep '^mod ' "$work/$native.rs") == 'mod ble;' ]]
+    grep -Fq 'self.reduce_ble(' "$work/$native.rs"
+    if grep -E 'power|"pow"' "$work/$native.rs"; then exit 1; fi
+    exit 0
+fi
+patch --quiet --fuzz=0 -d "$work" -p1 <<'PATCH'
 --- a/src/term.rs
 +++ b/src/term.rs
 @@ -146,2 +146,3 @@

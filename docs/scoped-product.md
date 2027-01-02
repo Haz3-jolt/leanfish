@@ -1,7 +1,7 @@
 # Scoped product replay
 
-Use locked release builds of merged #77 (`5f3533e419b503fafd61e8322ad76ef3fd63a5db`,
-same sources as `5cbc6db5`) and the integrated candidate. Frozen 493-input
+The historical #77-only comparison used locked release builds of merged #77
+(`5f3533e4`, same sources as `5cbc6db5`) and candidate `f176e746`. Frozen 493-input
 archive SHA-256: `724fa9f521ab5dfe29cae682312253dbb7eb2a58fb99bf2445771cd2145e5d6a`.
 Neither the archive nor the cohort list is used by the checker.
 
@@ -17,8 +17,14 @@ Neither the archive nor the cohort list is used by the checker.
    decisions, crashes or timeouts. The two new accepts outside the cohort are
    `discarded-argument-chain` and `repeated-subproblem`.
 
-Full Mathlib: both exit 2, `optional constructor field` at `Lean.SourceInfo`
-(line 9466). This is not a successful full replay.
+Full Mathlib on that pair: both exited 2 at `Lean.SourceInfo` (line 9466,
+`optional constructor field`).
+
+After [#82 added optional fields](inductives.md), `6c5e312d` versus `839620ae`
+again gave 339 → 355 correct decisions (+6 accepts, +2 invalid, +8 malformed),
+with no regressions. Both now exit 2 on full Mathlib at `Lean.Syntax`
+(line 9824, `nested inductive recursors`). The `6a2839ef` versus `a417094b`
+refresh reproduced the same 493-case results and original 43 transitions.
 
 ## Original 43
 
