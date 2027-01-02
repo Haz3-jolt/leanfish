@@ -29,7 +29,9 @@ context. `Sort u` has universe `succ u`; a variable of type `Sort u` has
 universe `u`. Restore the original context and fold the domain universes
 from innermost to outermost into the body's universe with `imax`. Look up
 normal forms by scope-local ID; never compare IDs as heights. The existing
-normalization limits apply. Where the format permits, a decline restarts the
+normalization limits apply. [Head beta](beta.md) checks computed lambda
+annotations in the value but cannot use a product's universe as its body.
+Where the format permits, a decline restarts the
 whole definition under the [shared inference rules](products.md), including
 when the first domain is an application.
 

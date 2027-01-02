@@ -27,10 +27,14 @@ done
 timeout -k 10s 120s kani src/level/atom.rs --target-dir target/proof --harness wide_parameter_rules --exact --output-format terse
 timeout -k 10s 120s kani src/level/atom.rs --target-dir target/proof --harness guarded_level_rules --exact --output-format terse
 timeout -k 10s 120s kani src/level/substitution.rs --target-dir target/proof --harness exact_simultaneous_bindings --exact --output-format terse
+for harness in auxiliary_freshness auxiliary_binder_shift auxiliary_uniform_arguments auxiliary_inverse; do
+    timeout -k 10s 120s kani examples/nested_aux/term.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
+done
 timeout -k 10s 120s kani src/kernel/product/native/ble.rs --target-dir target/proof --harness decimal_comparison --exact --output-format terse
 for harness in export::inductive::{motive_universes,schema::binder_relocation,formation::elimination_permissions} \
                export::projection::parameter_selection_and_lift \
                kernel::prefix_reuse_matches_validation kernel::borrowed_tail_checks_both_variables \
+               kernel::beta::checked_head_step{,_short,_under_binder,_under_two_binders} \
                export::v31::proofs::exact_version export::v31::proofs::polymorphic_values \
                export::recursive::direct_call_operand \
                export::string::proofs::{constructor,encoder,scalar_and_typing,projection} \

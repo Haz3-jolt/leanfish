@@ -1,9 +1,11 @@
 use crate::CheckError::{self, Invalid, Unsupported};
 use crate::Declarations;
-use crate::context::{BinderType, LocalContext, apply, lookup};
+use crate::context::{BinderType, LocalContext, lookup};
 use crate::level::{LevelId, Scope};
 use crate::term::{Arena, Expr, ExprId, Recursor, Theorem};
+use beta::{Budget, Inferred};
 
+mod beta;
 mod definition;
 #[cfg(any(test, kani))]
 pub(crate) mod delta;
@@ -118,6 +120,7 @@ pub(super) enum Judgment<'a> {
 
 struct Simple<'a> {
     declarations: &'a Declarations,
+    budget: Budget,
     allows_scoped_products: bool,
     remaining: usize,
 }
@@ -126,6 +129,7 @@ impl<'a> Simple<'a> {
     fn new(declarations: &'a Declarations, allows_scoped_products: bool) -> Self {
         Self {
             declarations,
+            budget: Budget::new(),
             allows_scoped_products,
             remaining: product::VISITS,
         }
@@ -142,6 +146,20 @@ impl<'a> Simple<'a> {
             return Err(product::DOMAIN);
         }
         check_domain(arena, context, domain, scope, self.declarations)
+    }
+
+    fn theorem_domain(
+        &mut self,
+        arena: &'a Arena,
+        context: &mut LocalContext,
+        domain: ExprId,
+        scope: &mut Scope<'a>,
+    ) -> Result<BinderType, CheckError> {
+        if matches!(arena.get(domain), Expr::App { .. }) {
+            infer::<false>(arena, domain, context, scope, self)?.as_type()
+        } else {
+            self.binder(arena, context, domain, scope)
+        }
     }
 }
 
@@ -210,13 +228,13 @@ fn check_simple<'a>(
         if domain != annotation {
             break;
         }
-        let binder = simple.binder(arena, &mut context, *domain, &mut scope)?;
+        let binder = simple.theorem_domain(arena, &mut context, *domain, &mut scope)?;
         context.push(binder);
         ty = *body;
         value = *proof;
     }
     let expected = check_prop(arena, ty, &mut context, &mut scope, simple)?;
-    if infer::<false>(arena, value, context, &mut scope, simple)? != expected {
+    if infer::<false>(arena, value, &mut context, &mut scope, simple)?.ty != expected {
         return Err(Invalid("proof type mismatch"));
     }
     Ok(())
@@ -409,31 +427,39 @@ fn borrowed_tail_checks_both_variables() {
     );
 }
 
-fn check_prop(
-    arena: &Arena,
+fn check_prop<'a>(
+    arena: &'a Arena,
     mut ty: ExprId,
     context: &mut LocalContext,
-    scope: &mut Scope,
-    simple: &mut Simple,
+    scope: &mut Scope<'a>,
+    simple: &mut Simple<'a>,
 ) -> Result<Vec<BinderType>, CheckError> {
     let prefix = context.len();
-    loop {
+    let goal = loop {
         match *type_head(arena, ty, scope, simple.declarations)? {
             Expr::Pi { domain, body } => {
-                let binder = simple.binder(arena, context, domain, scope)?;
+                let binder = simple.theorem_domain(arena, context, domain, scope)?;
                 context.push(binder);
                 ty = body;
             }
-            Expr::BVar(index) => {
-                context.push(check_goal(context, index)?);
-                return Ok(context.drain(prefix..).rev().collect());
+            Expr::BVar(index) => break check_goal(context, index)?,
+            Expr::App { .. } => {
+                let goal = infer::<false>(arena, ty, context, scope, simple)?;
+                if goal.ty != [BinderType::Sort(0)] {
+                    return Err(Invalid("expected a proposition"));
+                }
+                break goal.as_type()?;
             }
-            Expr::Const { .. } | Expr::App { .. } | Expr::Let { .. } | Expr::Proj { .. } => {
+            Expr::Const { .. } | Expr::Let { .. } | Expr::Proj { .. } => {
                 return Err(Unsupported("dependent proposition"));
             }
             _ => return Err(Invalid("expected a proposition")),
         }
-    }
+    };
+    context.push(goal);
+    let mut expected = context.drain(prefix..).rev().collect();
+    expand_result(&mut expected)?;
+    Ok(expected)
 }
 
 fn expand_result(ty: &mut Vec<BinderType>) -> Result<(), CheckError> {
@@ -448,12 +474,13 @@ fn expand_result(ty: &mut Vec<BinderType>) -> Result<(), CheckError> {
 }
 
 enum Frame {
+    Annotation(ExprId),
     Lambda(usize),
     Function {
         application: ExprId,
         argument: ExprId,
     },
-    Argument(Vec<BinderType>),
+    Argument(Inferred),
 }
 
 fn recursor_spine(stack: &[Frame], arity: usize) -> Option<(usize, ExprId)> {
@@ -618,31 +645,34 @@ fn compact_recursor<'a, const DEFINITION: bool>(
 fn infer<'a, const DEFINITION: bool>(
     arena: &'a Arena,
     mut value: ExprId,
-    mut context: LocalContext,
+    context: &mut LocalContext,
     scope: &mut Scope<'a>,
     simple: &mut Simple<'a>,
-) -> Result<Vec<BinderType>, CheckError> {
+) -> Result<Inferred, CheckError> {
     let mut pending = Vec::new();
     let mut recursors = std::collections::HashMap::new();
-    let (mut prefix, mut next_prefix) = (0usize, 0usize);
+    let mut prefix = 0;
+    let mut prefixes = 1..=usize::MAX;
     'visit: loop {
-        let mut replacement = None;
-        let mut ty = match *arena.get(value) {
+        let mut inferred = match *arena.get(value) {
             Expr::Text(_) | Expr::Nat(_) | Expr::Let { .. } | Expr::Proj { .. } => {
                 return Err(Unsupported("dependent term"));
             }
             Expr::Lam { domain, body } => {
-                let binder = simple.binder(arena, &mut context, domain, scope)?;
+                if matches!(arena.get(domain), Expr::App { .. }) {
+                    pending.push(Frame::Annotation(body));
+                    value = domain;
+                    continue;
+                }
+                let binder = simple.binder(arena, context, domain, scope)?;
                 context.push(binder);
                 pending.push(Frame::Lambda(prefix));
-                next_prefix = next_prefix
-                    .checked_add(1)
-                    .ok_or(Unsupported("binder overflow"))?;
-                prefix = next_prefix;
+                prefix = prefixes.next().ok_or(Unsupported("binder overflow"))?;
                 value = body;
                 continue;
             }
             Expr::App { function, argument } => {
+                simple.budget.spend(1)?;
                 pending.push(Frame::Function {
                     application: value,
                     argument,
@@ -651,10 +681,12 @@ fn infer<'a, const DEFINITION: bool>(
                 continue;
             }
             Expr::BVar(index) => {
-                replacement = Some(BinderType::Var(index));
-                let mut ty = vec![infer_variable(&context, index)?];
+                let mut ty = vec![infer_variable(context, index)?];
                 expand_result(&mut ty)?;
-                ty
+                Inferred {
+                    body: (ty.len() == 1).then_some(BinderType::Var(index)),
+                    ty,
+                }
             }
             Expr::Const { name, ref levels } => {
                 let decl = simple
@@ -664,7 +696,8 @@ fn infer<'a, const DEFINITION: bool>(
                 if levels.len() != decl.params.len() {
                     return Err(Invalid("universe arity mismatch"));
                 }
-                match (&decl.recursor, &decl.inductive) {
+                let mut body = None;
+                let ty = match (&decl.recursor, &decl.inductive) {
                     (Some(_), Some(info)) if simple.allows_scoped_products => {
                         let (start, application) =
                             recursor_spine(&pending, product::recursor_arity(info)?)
@@ -685,7 +718,7 @@ fn infer<'a, const DEFINITION: bool>(
                                     arena,
                                     simple,
                                     scope,
-                                    &context,
+                                    context,
                                     decl,
                                     levels,
                                     &pending[start..],
@@ -695,7 +728,7 @@ fn infer<'a, const DEFINITION: bool>(
                                         arena,
                                         simple,
                                         scope,
-                                        &context,
+                                        context,
                                         application,
                                     )?,
                                     other => other?,
@@ -703,7 +736,7 @@ fn infer<'a, const DEFINITION: bool>(
                             }
                         };
                         pending.truncate(start);
-                        replacement = selected;
+                        body = selected;
                         vec![result]
                     }
                     (Some(Recursor::Structure(_)), _) => {
@@ -724,69 +757,68 @@ fn infer<'a, const DEFINITION: bool>(
                         signature.reverse();
                         signature
                     }
-                }
+                };
+                Inferred { ty, body }
             }
             Expr::Pi { .. } if DEFINITION => {
-                let sort = definition::product_sort(
-                    arena,
-                    value,
-                    &mut context,
-                    scope,
-                    simple.declarations,
-                )?;
-                vec![BinderType::Sort(sort)]
+                let sort =
+                    definition::product_sort(arena, value, context, scope, simple.declarations)?;
+                Inferred {
+                    ty: vec![BinderType::Sort(sort)],
+                    body: None,
+                }
             }
             Expr::Pi { .. } => {
                 if !simple.allows_scoped_products {
                     return Err(Unsupported("product as a term"));
                 }
-                let arrow = check_domain(arena, &mut context, value, scope, simple.declarations);
-                replacement = Some(match arrow {
+                let arrow = check_domain(arena, context, value, scope, simple.declarations);
+                let body = match arrow {
                     Err(product::DOMAIN) => return Err(Unsupported("product as a term")),
                     result => result?,
-                });
-                vec![BinderType::Sort(0)]
+                };
+                Inferred {
+                    ty: vec![BinderType::Sort(0)],
+                    body: Some(body),
+                }
             }
-            Expr::Sort(level) => vec![BinderType::Sort(scope.sort_type(level)?)],
+            Expr::Sort(level) => Inferred {
+                ty: vec![BinderType::Sort(scope.sort_type(level)?)],
+                body: Some(BinderType::Sort(scope.sort(level)?)),
+            },
         };
         while let Some(frame) = pending.pop() {
             match frame {
+                Frame::Annotation(body) => {
+                    context.push(inferred.as_type()?);
+                    pending.push(Frame::Lambda(prefix));
+                    prefix = prefixes.next().ok_or(Unsupported("binder overflow"))?;
+                    value = body;
+                    continue 'visit;
+                }
                 Frame::Lambda(parent) => {
                     prefix = parent;
-                    ty.push(context.pop().expect("lambda binder"));
+                    inferred.ty.push(context.pop().expect("lambda binder"));
                 }
                 Frame::Function { argument, .. } => {
-                    if ty.len() < 2 {
+                    if inferred.ty.len() < 2 {
                         return Err(Invalid("expected a function"));
                     }
-                    pending.push(Frame::Argument(ty));
+                    simple.budget.spend(inferred.ty.len())?;
+                    pending.push(Frame::Argument(inferred));
                     value = argument;
                     continue 'visit;
                 }
-                Frame::Argument(mut function) => {
-                    if let [domain @ BinderType::Sort(_)] = ty.as_slice()
-                        && function.last() == Some(domain)
-                        && replacement.is_none()
-                    {
-                        return Err(Unsupported("computed type argument"));
+                Frame::Argument(function) => {
+                    inferred = function.apply(inferred)?;
+                    if matches!(inferred.ty[0], BinderType::Arrow(..)) {
+                        expand_result(&mut inferred.ty)?;
+                        inferred.body = None;
                     }
-                    if matches!(replacement, Some(BinderType::Arrow(..)))
-                        && function
-                            .iter()
-                            .any(|entry| matches!(entry, BinderType::Arrow(..)))
-                    {
-                        return Err(Unsupported("nested product substitution"));
-                    }
-                    let length = apply(&mut function, &ty, replacement)
-                        .ok_or(Invalid("argument type mismatch"))?;
-                    function.truncate(length);
-                    expand_result(&mut function)?;
-                    ty = function;
                 }
             }
-            replacement = None;
         }
-        return Ok(ty);
+        return Ok(inferred);
     }
 }
 
@@ -821,10 +853,11 @@ mod tests {
             infer::<true>(
                 &terms.arena,
                 value,
-                LocalContext::new(),
+                &mut LocalContext::new(),
                 &mut scope,
                 &mut Simple::new(&declarations, true),
             )
+            .map(|inferred| inferred.ty)
         };
         let structure = Recursor::Structure(StructureRecursor {
             family,
@@ -929,6 +962,49 @@ mod tests {
             assert_eq!(cached, fresh, "{theorem:?}");
             cached
         }
+    }
+
+    #[test]
+    fn pending_applications_charge_shared_spines_before_visiting_arguments() {
+        let binders = 64;
+        let applications = 8;
+        let mut terms = Terms::default();
+        let [domain, zero, _] = terms.primitives();
+        let mut function = zero;
+        for _ in 0..binders {
+            function = terms.add(Expr::Lam {
+                domain,
+                body: function,
+            });
+        }
+        let mut argument = zero;
+        for _ in 0..applications {
+            argument = terms.add(Expr::App { function, argument });
+        }
+        let check = |steps: usize, mut context| {
+            let declarations = Declarations::new();
+            let mut simple = Simple::new(&declarations, false);
+            simple.budget.spend(Budget::LIMIT - steps).unwrap();
+            let mut scope = Scope::new(&terms.arena.levels, &[]).unwrap();
+            infer::<false>(
+                &terms.arena,
+                argument,
+                &mut context,
+                &mut scope,
+                &mut simple,
+            )
+            .err()
+        };
+        let cost = applications * (1 + binders + 1);
+        assert_eq!(
+            check(cost - 1, vec![]),
+            Some(Unsupported("beta work limit"))
+        );
+        assert_eq!(check(cost, vec![]), Some(Invalid("unbound variable")));
+        assert_eq!(
+            check(cost, vec![BinderType::Sort(0)]),
+            Some(Invalid("argument type mismatch"))
+        );
     }
 
     #[test]
@@ -1137,10 +1213,11 @@ mod tests {
         if infer::<false>(
             arena,
             theorem.value,
-            LocalContext::new(),
+            &mut LocalContext::new(),
             &mut scope,
             &mut simple,
-        )? != expected
+        )?
+        .ty != expected
         {
             return Err(Invalid("proof type mismatch"));
         }
