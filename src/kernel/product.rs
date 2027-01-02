@@ -6,6 +6,7 @@ use crate::term::{Arena, Expr, ExprId, NameId, Signature, Theorem};
 use std::collections::{HashMap, hash_map::Entry};
 
 mod conversion;
+pub(crate) mod native;
 mod projection;
 #[cfg(kani)]
 mod proofs;
@@ -260,6 +261,8 @@ pub(crate) struct Checker<'a> {
     pending: Vec<ExprId>,
     constants: HashMap<(NameId, usize), (Id, Id)>,
     declared_types: HashMap<NameId, DeclaredType>,
+    native_disabled: bool,
+    ble_checked: Option<bool>,
     store: Store<'a>,
 }
 
@@ -319,6 +322,7 @@ struct Store<'a> {
     levels: Vec<Vec<usize>>,
     lowered: HashMap<(NameId, usize, u32), Id>,
     aliases: HashMap<NameId, SortAlias>,
+    predecessors: crate::natural::Decimals,
     remaining: usize,
 }
 
@@ -595,6 +599,8 @@ impl<'a> Checker<'a> {
             pending: Vec::new(),
             constants: HashMap::new(),
             declared_types: HashMap::new(),
+            native_disabled: false,
+            ble_checked: None,
             store: Store {
                 arena,
                 declarations,
@@ -606,6 +612,7 @@ impl<'a> Checker<'a> {
                 levels: vec![Vec::new()],
                 lowered: HashMap::new(),
                 aliases: HashMap::new(),
+                predecessors: Default::default(),
                 remaining: VISITS,
             },
         })

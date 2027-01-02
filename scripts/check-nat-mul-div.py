@@ -55,9 +55,8 @@ def frozen(binary, archive):
                 if (lean.returncode != 1 or b"type mismatch, 'div_seven_zero'" not in lean.stdout
                         or b"Eq (Nat.div 7 0) 7" not in lean.stdout):
                     raise SystemExit(f"unexpected Lean division outcome: {lean}")
-                declarations = [(17, "inductive"), (27, "def"), (1345, "def")]
-                literal, stop, tag, head = 1340, 1534, "def", 291
-                status, diagnostic = 2, "unsupported: positive natural recursor"
+                declarations = [(17, "inductive"), (27, "def"), (1345, "def"), (1534, "def")]
+                literal, stop, tag, head = 1340, 5523, "thm", 962
             else:
                 if lean.returncode != 0 or b"default kernel accepts" not in lean.stdout:
                     raise SystemExit(f"changed Lean forgery outcome: {lean}")
@@ -66,7 +65,7 @@ def frozen(binary, archive):
                                 (126, "def"), (131, "def"), (136, "def"),
                                 (147 + offset, "def"), (159 + offset, "thm")]
                 literal, stop, tag, head = 139, 164 + offset, "thm", 35
-                status, diagnostic = 1, "invalid: product type mismatch"
+            status, diagnostic = 1, "invalid: product type mismatch"
             lines = data.splitlines(keepends=True)
             if len(lines) < stop or json.loads(lines[stop - 1]).get(tag, {}).get("name") != head:
                 raise SystemExit(f"{name}: expected {tag} {head} at line {stop}")

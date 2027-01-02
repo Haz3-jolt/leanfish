@@ -8,11 +8,31 @@ mod proofs;
 #[cfg(test)]
 mod tests;
 
-fn peel_successor(value: Magnitude) -> Checked<Option<Magnitude>> {
+fn peel_successor(
+    value: Magnitude,
+    large: impl FnOnce(u32) -> Checked<Magnitude>,
+) -> Checked<Option<Magnitude>> {
     match value {
         Magnitude::Small(n) => Ok(n.checked_sub(1).map(Magnitude::Small)),
-        Magnitude::Interned(_) => Err(Unsupported("large natural successor comparison")),
+        Magnitude::Interned(id) => large(id).map(Some),
     }
+}
+
+fn successor_view(
+    nat: Option<&crate::export::CheckedNat>,
+    owner: NameId,
+    literal: Natural,
+    large: impl FnOnce(u32) -> Checked<Magnitude>,
+) -> Checked<(NameId, Node)> {
+    let [family, zero, succ] = nat.ok_or(CONVERSION)?.constants();
+    if owner != family || literal.family != family {
+        return Err(CONVERSION);
+    }
+    let field = match peel_successor(literal.value, large)?.ok_or(CONVERSION)? {
+        Magnitude::Small(0) => Node::Const(zero, 0),
+        value => Node::Nat(Natural { family, value }),
+    };
+    Ok((succ, field))
 }
 
 fn eta_constructor(info: &InductiveInfo) -> Option<&ConstructorInfo> {
@@ -84,6 +104,17 @@ fn classify(
 }
 
 impl Checker<'_> {
+    fn large_predecessor(&mut self, id: u32) -> Checked<Magnitude> {
+        let store = &mut self.store;
+        store
+            .arena
+            .naturals
+            .predecessor(&mut store.predecessors, id, |len| {
+                store.remaining = store.remaining.checked_sub(len).ok_or(super::LIMIT)?;
+                Ok(())
+            })
+    }
+
     fn lift(&mut self, term: Id, shift: usize) -> Checked<Id> {
         self.store.rewrite(term, Edit::Lift(shift))
     }
@@ -201,10 +232,19 @@ impl Checker<'_> {
         } else {
             self.whnf(argument, fuel)?
         };
-        if matches!(self.store.nodes[value], Node::Nat(_)) {
-            return Err(Unsupported("positive natural recursor"));
-        }
-        let (mut head, mut actuals) = self.spine(value)?;
+        let (mut head, mut actuals) = if let Node::Nat(literal) = self.store.nodes[value] {
+            self.store.visit()?;
+            let (succ, field) =
+                successor_view(self.store.arena.nat.as_ref(), info.family, literal, |id| {
+                    self.large_predecessor(id)
+                })?;
+            (
+                self.store.intern(Node::Const(succ, 0)),
+                vec![self.store.intern(field)],
+            )
+        } else {
+            self.spine(value)?
+        };
         let needs_eta = eta_constructor(info).is_some_and(
             |ctor| !matches!(self.store.nodes[head], Node::Const(name, _) if name == ctor.name),
         );
@@ -259,6 +299,10 @@ impl Checker<'_> {
                 Node::Definition(name, levels) => {
                     let decl = self.store.declarations.get(&name).ok_or(CONVERSION)?;
                     let body = decl.body.ok_or(CONVERSION)?;
+                    if let Some(result) = self.native(name, levels, &args, fuel)? {
+                        term = result;
+                        continue;
+                    }
                     self.instance(body, decl, levels)?
                 }
                 Node::Const(name, levels) if !args.is_empty() => {
@@ -524,7 +568,9 @@ impl Checker<'_> {
                     {
                         return Err(CONVERSION);
                     }
-                    let Some(previous) = peel_successor(remaining)? else {
+                    let Some(previous) =
+                        peel_successor(remaining, |id| self.large_predecessor(id))?
+                    else {
                         return Ok(false);
                     };
                     remaining = previous;
