@@ -1,9 +1,11 @@
 # Prop elimination: isolated recursor check
 
-**This isolated motive check does not authorize release acceptance.** The
-pinned base already decides all five targets through [inductive formation
-and elimination](inductives.md). The additional check neither publishes
-declarations nor consults Lean or test metadata.
+When can a recursor use a proof to produce data rather than another proof?
+For example, a constructor that hides a data witness shouldn't let a caller
+recover it just by setting `hasLargeElim`. The release checker decides this
+during [inductive formation and elimination](inductives.md). The separate
+[motive check](../src/export/inductive/elim.rs) below tests part of that rule
+in isolation. It doesn't authorize acceptance or publish declarations.
 
 ## Rule and integration contract
 
@@ -49,25 +51,27 @@ constructor telescopes, recursive occurrence facts and checked result
 applications (including the head, universes and index typing). Leave facts
 absent when unresolved. Neither these inputs nor formation, positivity,
 other flags, full recursor typing or computation rules follow from this check.
-LEAN-59's release path checks the field universe bound, impredicativity,
-K, projections and eta in `formation.rs`, then matches the full eliminator
-and rules in `schema.rs` before `CheckedGroup` publication. Its
+The release path checks the field universe bound, impredicativity, K,
+projections and eta in [formation.rs](../src/export/inductive/formation.rs),
+then matches the full eliminator and rules in
+[schema.rs](../src/export/inductive/schema.rs) before `CheckedGroup` publication. Its
 `permits_large` uses the validated flags, not just the maximum scope above.
 Freshness here does not replace `motive_target`'s generated-name check.
 Do not substitute this single-family view for those checks: it has neither
 the group's validated flags nor a representation for all normalized levels.
 
-## Differential (R-1398)
+## Compare with Lean
 
-Use Rust 1.100.0, Python 3 and the bundled `lean`, `leanexport` and `leanchecker`
-from Lean 4.38.0-rc1 (`4b0b4e960f459d46bcc702df65fcda065cba602f`) on PATH:
+Use Rust 1.100.0, Python 3 and `lean`, `leanexport` and `leanchecker` from the
+[pinned Lean distribution](../tests/fixtures/README.md) on `PATH`. Export
+`ARCHIVE` to the absolute path of the [frozen archive](performance.md#local-arena-replay).
+Run the [comparison script](../scripts/check-prop-elim.sh) from the repository root:
 
 ```bash
-export ARCHIVE=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
 bash scripts/check-prop-elim.sh
 ```
 
-`PropElim.lean` compiled (0); `BadPropElim.lean` failed (1) with `Type mismatch`:
+Expect `PropElim.lean` to compile (0) and `BadPropElim.lean` to fail (1) with `Type mismatch`:
 `α : Type` where `Prop` was expected. There is no export of the failed source.
 With automatic index promotion enabled, `PromotedIndex` has two parameters and
 no field. Disabling it for `DirectIndex` leaves a data field and an index.
@@ -82,39 +86,29 @@ removes rules. `forged` appends a fresh sort, replacement motive and recursor
 telescope and a one-field computation RHS to `Secret`, asserting large
 elimination. Lean rejects it for impredicativity, not a parser error.
 
-| Stream | Lean exit | Release exit / first blocker | Isolated motive check |
-|---|---:|---|---|
-| Genuine `SealedProof`, `fromProof` | 0 | 0 / accepted | pass / not scored |
-| Genuine `Secret`, `fromSecret` | 0 | 0 / accepted | pass / not scored |
-| Genuine controls | 0 | 0 / accepted | not scored |
-| Synthetic `smaller` | 0 | 0 / accepted | pass |
-| Synthetic `forged` | 1 | 1 / forbidden large elimination | invalid |
-| good/tutorial/072_boolPropRec | 0 | 0 / accepted | pass |
-| good/tutorial/074_existsRec | 0 | 0 / accepted | pass |
-| good/tutorial/076_sortElimPropRec | 0 | 0 / accepted | pass |
-| bad/bugs/large-elim-index-occurs | 1 | 1 / constructor field universe | invalid |
-| bad/bugs/large-elim-param | 1 | 1 / recursor universe | invalid |
+Both checkers must accept `SealedProof`, `fromProof`, `Secret`, `fromSecret`,
+the controls, `smaller` and the frozen tutorials `072_boolPropRec`,
+`074_existsRec` and `076_sortElimPropRec`. Both must reject three streams
+with exit 1. Lean rejects all three for large elimination. Leanfish reports
+`forbidden large elimination` for `forged`, but catches the frozen attacks
+earlier: `constructor field universe` for `large-elim-index-occurs` and
+`recursor universe` for `large-elim-param`. A decline fails the comparison.
 
-Lean rejects both frozen attacks for large elimination. Release rejects them
-earlier, so only the synthetic forgery demonstrates direct release rejection
-at that check. The differential requires all decisions and exact release
-rejection reasons; a decline is no longer a passing result here.
-
-The last column is **not** an export verdict. In `elim/tests.rs` the script's
-additional tests decode the original non-group records including constants
-with an empty declaration map,
-check the final group's structure and supply independently specified
-family facts. The production adapter checks the actual motive, prefix and
-flag against those assumptions. The two frozen attacks pass structure but
-fail that comparison. The CLI regression starts from the checked `HiddenAt`
+The [isolated tests](../src/export/inductive/elim/tests.rs) don't give export
+verdicts. They skip `fromProof`, `fromSecret` and the controls. For the other
+streams they decode non-group records with an empty declaration map, check
+the final group's structure and supply independently specified family facts.
+The adapter checks the actual motive, prefix and flag against those assumptions.
+Both frozen attacks pass structure but fail that comparison, as does `forged`.
+The [CLI regression](../tests/cli/prop_elim.rs) starts from the checked `HiddenAt`
 export, rejects extra computation rules and a forged large flag, and requires
 `unsupported: inductive result requires reduction` for both scopes when a
 let hides the family result sort.
 
-## Implementation proofs and gates
+## Bounded proofs
 
 `bash scripts/test-kani-setup.sh` runs `scripts/check-proof.sh` with Kani 0.69.0.
-Both elimination harnesses use unwind 3,
+Both [elimination harnesses](../src/export/inductive/elim/proof.rs) use unwind 3,
 including unwinding assertions:
 
 - `prop_elimination_scope` compares `eligibility` with a case table on zero,
@@ -123,66 +117,21 @@ including unwinding assertions:
   last field), proof/data and recursion bits, and Prop, positive or one
   parameter result. At a parameter result the data alternative uses that
   same level. Covers: proof singleton, hidden witness, bare index restriction
-  and possibly-zero alternatives (4/4).
+  and possibly-zero alternatives.
 - `prop_motive_matches_scope` checks `check_motive` against a codomain-based
   specification for empty and two-nullary Prop families with one inherited
   level, 0–2 recursor levels with arbitrary 32-bit names, symbolic flag and
   Prop, parameter or positive codomain. Covers: permitted fresh, permitted
-  restricted and forbidden consistent-looking fresh (3/3).
+  restricted and forbidden consistent-looking fresh.
 
 These are bounded implementation checks, not proofs of the adapter, decoder,
 universe normalization, unknown-input handling, arbitrary sizes or consistency.
 
-## Local paired replay (R-1398)
+## Check release coverage
 
-T-552 merges `61faa1a5388083e8221919538f86070d2e0d1b76` into C-41 head
-`7d4cc5265065f5238e5124570d8f80fc57363171`. This is **not** the independent
-post-publication replay.
-
-With separate locked release builds of that base and local merge,
-`python3 -B scripts/check-arena.py "$ARCHIVE" "$BASE_BIN" "$HEAD_BIN"`
-reported all 493 public cb9adefe outcomes and first blockers unchanged:
-
-| Inputs | Decisions on both | Declines on both |
-|---|---|---|
-| 258 good | 172 accepted | 86 |
-| 235 bad | 128 invalid, 29 malformed | 78 |
-
-Zero wrong or lost decisions, crashes, timeouts or other execution errors.
-The separate `structures::frozen_progress` diagnostic on both trees counted
-392,959 parsed records, 12,044 verified declarations and 2,146 published groups.
-Of 164 declines, 79 first stopped on positive natural recursors (56 definitions,
-23 theorems), 20 on nested inductive recursors and 20 on scoped product limits.
-The 196 losses in P-9290 against the stale head do not recur locally.
-**Zero new fully checked declarations
-or complete decisions relative to the pinned base.** Full Mathlib was not mounted.
-
-## Independent replay (AC-14, HOLD)
-
-P-9290 measured `5eb7a196` against `61faa1a5`, not this merge. Neither
-that report nor the local comparison closes AC-14.
-
-After Factory refreshes and publishes C-41, pin the full SHAs once. With
-up-to-date remote refs, run `verify_pair` before building and again after
-measurement **without reassigning either SHA**:
-
-```bash
-set -euo pipefail
-base_sha=$(git rev-parse origin/main)
-head_sha=$(factory change status C-41 | jq -er .head_sha)
-verify_pair() {
-    test "$base_sha" = "$(git rev-parse origin/main)" &&
-    test "$head_sha" = "$(git rev-parse origin/factory/lean-32)" &&
-    test "$base_sha" = "$(git merge-base "$base_sha" "$head_sha")"
-}
-verify_pair
-printf 'base=%s head=%s\n' "$base_sha" "$head_sha"
-```
-
-On mismatch, refresh through Factory and repeat. The independent operator
-must build both pinned revisions with `cargo build --release --locked`, run
-the public comparison above and replay full Mathlib separately on both via
-stdin. Record both full revisions, decision transitions, first blockers and
-execution errors on the item board. Require zero wrong or lost decisions and
-zero errors, uninterrupted proofs, passing CI and independent review on that
-same published head. The isolated adapter remains outside release authorization.
+Passing the isolated tests doesn't extend release coverage. The historical
+local comparison recorded at `980cb04a4576aa904062e6c39812ba81452cebc6:docs/prop-elim.md`
+found no change from the [downloadable subset baseline](performance.md#local-arena-replay).
+It didn't include full Mathlib. For an [independent replay](structures.md#independent-operator-replay),
+pin both revisions before building, confirm the pair hasn't changed after
+measurement and report the separate full-stream results, not just prefix progress.

@@ -6,22 +6,23 @@ The 3.2.0 decoder requires a `natVal` JSON string of one or more ASCII
 decimal digits after unescaping. It checks the expression index and syntax
 even if the literal is unused. The 3.1.0 profile still declines this tag.
 
-`CheckedGroup::natural` consumes the result of the [inductive
-checker](inductives.md), not a name or the export flags alone. Require exactly
-the family, two constructors in checked index order and the checked direct
-recursor. Require the canonical names and monomorphic signatures
+[`CheckedGroup::natural`](../src/export/structure/natural.rs) consumes the
+result of the [inductive checker](inductives.md), not a name or the export
+flags alone. It requires exactly the family, two constructors in checked
+index order and the checked direct recursor. It checks the canonical names
+and monomorphic signatures
 `Nat : Sort 1`, `Nat.zero : Nat`, `Nat.succ : Nat → Nat`, including empty
 universe lists on all three references to the family. `check_records` installs
 the witness only after atomic publication. An axiom, alias, forward reference
 or merely isomorphic group cannot authorize even an unused literal.
 
-After removing leading zeros, decode zero as the checked `Nat.zero` constant.
-Store positive values up to the 32-bit unsigned maximum directly. If a
-decimal step overflows, intern the full significant digits and use their
-arena slot as the identity. The arena stores one immutable digit
-slice per distinct large value. A separate tag keeps these identities distinct
-from small numbers. The checker never expands a literal into a chain of
-constructors.
+After removing leading zeros, [the decoder](../src/natural.rs) represents
+zero as the checked `Nat.zero` constant. It stores positive values up to the
+32-bit unsigned maximum directly. If a decimal step overflows, it interns
+the significant digits. The decoder and [arena](../src/term.rs) share one
+immutable digit slice per distinct large value. Its arena slot identifies
+the value, with a separate tag to distinguish slots from small numbers.
+The checker never expands a literal into a chain of constructors.
 
 The scoped checker infers the authenticated family constant as the type.
 Lifting and substitution preserve the closed leaf. Comparing a literal with
@@ -31,12 +32,13 @@ The same predecessor operation supplies the field for positive literal iota.
 [Authenticated closed Nat.ble](nat-ble.md) compares the actual digits of
 both input literals and computed predecessors, not their slot numbers.
 
-## Positive literal iota (LEAN-81)
+## How `Nat.rec` sees a positive literal
 
-After finding a checked recursor and reducing its major, require the literal
-and recursor to belong to the published Nat family. Expose `Nat.succ` at the
-empty universe instance with one field: `Nat.zero` for one, otherwise the
-compact predecessor. Ordinary iota selects and instantiates the validated
+To compute `Nat.rec` on `5`, the [conversion engine](../src/kernel/product/conversion.rs)
+only needs to see `Nat.succ 4`. After reducing the major argument, it checks
+that the literal and recursor belong to the published Nat family. It exposes
+`Nat.succ` at the empty universe instance with one field: `Nat.zero` for one,
+otherwise the compact predecessor. Ordinary iota selects and instantiates the validated
 successor RHS. It receives the original motive and both minors followed by
 the field; trailing arguments are reapplied. The RHS supplies the recursive
 call on that field, shared as syntax, not normalized in advance. Ignoring the
@@ -52,17 +54,13 @@ visits decline. The newly reachable `Lean.SourceInfo` has a root `optParam`
 field whose annotation Lean omits in the generated eliminator. See the
 [checked constructor annotation rule](inductives.md) for validation.
 
-AC-1: Compare pinned Lean with release stdin for zero, positive, dependent,
-overapplied large and boundary cases, bad branches, wrong results and forged
-rules. Check resource failure, sharing and the bounded proofs.
-Test: `bash scripts/check-naturals.sh && bash scripts/check-release.sh target/release/leanfish && cargo test --locked --lib local_predecessors && bash scripts/check-proof.sh`
+## Replaying the change
 
-AC-2: On AWS build both exact published revisions with `cargo build --locked
---release` and record both commit and binary hashes on the board. Require a
-new decision on the frozen 493 with no losses, wrong verdicts or errors;
-check full Mathlib separately on both and report first blockers. Repeat on
-refresh and require CI and independent review on that same head.
-Test: `check_positive_nat_pair "$ARCHIVE" "$BASE" "$HEAD" "$MATHLIB"`
+Build `edc9e216` and `5f3533e4` separately with `cargo build --release --locked`.
+Set `BASE` and `HEAD` to the two executables in that order, `ARCHIVE` to the
+[frozen `cb9adefe` archive](performance.md#local-arena-replay) and `MATHLIB`
+to the separate full Mathlib export. This comparison expects a new decision
+between these specific revisions, not between arbitrary builds.
 
 ```bash
 check_positive_nat_pair() (
@@ -80,25 +78,32 @@ check_positive_nat_pair() (
         previous=$status
     done
 )
+check_positive_nat_pair "$ARCHIVE" "$BASE" "$HEAD" "$MATHLIB"
 ```
 
-Local locked release comparison against `edc9e216` on `cb9adefe`: 177 → 178
-valid accepts and 158 → 161 invalid rejections; 158 → 154 declines, no losses,
-wrong verdicts or execution errors. Of the 75 former positive recursor stops,
-43 reach the scoped product limit and 19 decline
-an expression. This is not independent replay or a full Mathlib result.
+On those 493 downloadable inputs, local valid accepts rose from 177 to 178
+of 258 and rejections from 158 to 161 of 235 bad inputs. Declines fell from
+158 to 154, with no losses, wrong verdicts or execution errors. Of the 75
+former positive recursor stops, 43 reached the scoped product limit and 19
+declined an expression. This isn't an official score or a full Mathlib result.
 
 ## Checks
 
-AC-1: Verify syntax, missing and forged groups, wrong types, canonical
-indices and a 120,000-digit literal via stdin. Test: `cargo test --locked --test cli naturals::`
+Run `cargo test --locked --test cli naturals::` for [stdin cases](../tests/cli/naturals.rs)
+covering syntax, missing and forged groups, wrong types, canonical indices
+and a 120,000-digit literal. Run `cargo test --locked --lib local_predecessors`
+for sharing and budget failure and `bash scripts/check-release.sh target/release/leanfish`
+to check the [release binary](../CONTRIBUTING.md).
 
-`bash scripts/check-naturals.sh` uses the pinned Lean v4.38.0-rc1 tools to
+With the [pinned Lean distribution](../tests/fixtures/README.md) selected,
+put its `bin` directory on `PATH` with `export PATH="$(lean --print-prefix)/bin:$PATH"`.
+Run `bash scripts/check-naturals.sh` to
 regenerate `tests/fixtures/naturals.ndjson` from `Naturals.lean`, probe the
-scanner and empty environment, and compare successful declarations, unequal
-indices and a wrong type. The default Lean kernel accepts a literal behind
-an axiom named Nat or a renamed group with binary successor; neither is
-sufficient here. These comparisons are test-only.
+scanner and empty environment, and compare zero, positive, dependent,
+overapplied large and boundary cases. It also checks unequal indices, a
+wrong type, bad branches, wrong results and forged rules. The default Lean
+kernel accepts a literal behind an axiom named Nat or a renamed group with
+binary successor; neither is sufficient here. These comparisons are test-only.
 
 `bash scripts/check-proof.sh` includes `natural_identity` (four signatures,
 symbolic canonical names, family sort and polymorphism, direct marker and
@@ -115,35 +120,19 @@ normalization or end-to-end kernel soundness.
 
 ## Historical integrated prefix replay
 
-AC-2: Check through the definitions
-at 365 and 1462, not just the `natVal` records at 352 and 1441.
-Test: `cargo test --release --locked --lib natural::mathlib_literal_declarations -- --ignored --exact < "$absolute_prefix"`
-
-With `absolute_prefix` pointing to the supplied `mathlib-11086.ndjson`,
-run the following in the release checkout:
+If you have the separate `mathlib-11086.ndjson` prefix, set `absolute_prefix`
+to its absolute path. It isn't part of the [downloadable suite](performance.md#local-arena-replay).
+The first test checks through the definitions at records 365 and 1462,
+not just the `natVal` records at 352 and 1441. The second reports progress
+through the supplied file, including the first unsupported record if any.
 
 ```sh
+cargo test --release --locked --lib natural::mathlib_literal_declarations -- --ignored --exact < "$absolute_prefix"
 echo "$absolute_prefix" | cargo test --release --locked --lib structures::frozen_progress -- --ignored --exact --nocapture
 ```
 
-The base kernel at `9f68136a` stopped at 352 (`natVal`, 25 declarations, 6 groups).
-With this decoder and witness, the integrated product `View` and `Node`
-carry the same closed literal through lowering and infer `Const(family, 0)`
-(empty universe instance). Inductive schema copies require equal leaves.
-The integrated recursor must decline a positive literal major when no
-constructor view is available. The replay reached 3124 (174 declarations,
-30 groups), in `Nat.le_of_ble_eq_true.match_1_1`: reduction of `Bool.rec`
-needs `Nat.beq (Bool.ctorIdx true) (Bool.ctorIdx false)`. Without that
-decline the integrated comparison reports a product type mismatch against
-`False`. The integrated build stopped at the same record on the full export.
-This measures progress through a prefix. Full Mathlib checking remains open.
-
-In a separate scratch-only conversion probe, exposing one checked successor
-for the matching recursor major moved the stop to `Nat.pow_pos._f` at 8915
-(314 declarations). Using the same view against an explicit checked successor
-reached `Lean.SourceInfo` at 9466 (347 declarations, 43 groups), with an
-`invalid: inductive eliminator or rule` diagnostic. The probe charged the
-full digit length before copying, interned predecessors locally and checked
-budget failure and pending-expression rollback. Neither probe adds a
-production reduction rule; the next mismatch is not a claim that Lean's
-export is invalid.
+The progress test can pass even when the checker declines. At
+`61faa1a5388083e8221919538f86070d2e0d1b76`, the release checker couldn't
+expose a successor for a compact positive literal. The prefix observations
+and experimental reductions in that revision's `docs/naturals.md` predate
+the checked rule above. Neither a probe nor a longer prefix verifies Mathlib.

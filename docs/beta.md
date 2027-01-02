@@ -1,6 +1,11 @@
-# Checked head beta (LEAN-23)
+# Checked head beta reduction
 
-`src/kernel/beta.rs` pairs the inferred type vector with an optional body.
+In `(fun X Y : Prop => X) P Q`, substituting `P` for `X` must leave it
+pointing past the binder for `Y`. Otherwise the second application returns
+`Q` instead of `P`. The simple checker can do this substitution as it
+checks the application, without first normalizing the whole term.
+
+[`Inferred`](../src/kernel/beta.rs) pairs the inferred type vector with an optional body.
 When present, the body is a variable, sort or checked proposition arrow
 beneath exactly `ty.len() - 1` lambdas. A lambda adds a domain without
 changing that body. The converse does not hold: a function type does not
@@ -82,66 +87,89 @@ The replay checks the revision of `lean` beside `leanchecker-paranoid`.
 CI runs both isolated pairs with `--fixtures` on each revision. The archive
 replay runs those pairs first, then tutorials 006–009.
 
-For qualification, use a clean checkout with current remote refs. The setup
-test checks the proof runner snapshot, including all four beta commands and
-the separate `decimal_comparison` command, before running the proofs. Pin the
-full `BASE_REV` and `HEAD_REV` from the independent measurement request and
-set `BASE` to a separate locked release executable built from `BASE_REV`.
-Check both ancestry and publication: a provider merge can contain current
-main while C-21 still points to its stale first parent. Repeat `verify_pair`
-with refreshed refs and the **same pins** when collecting the final results.
+From the repository root, check capture, unused operands, computed
+annotations, scope and the work limit. The last command compares the
+fixtures with Lean, without an Arena download.
+
+```sh
+cargo test --locked --test cli beta::
+cargo test --locked --lib pending_applications_charge_shared_spines_before_visiting_arguments
+cargo build --release --locked
+bash scripts/check-beta.sh target/release/leanfish --fixtures
+```
+
+For the [implementation proofs](soundness.md#machine-checked-obligations),
+run `bash scripts/test-kani-setup.sh` followed by
+`bash scripts/test-application-and-substitution.sh`. The setup test checks
+the proof runner snapshot, including all four beta commands and the separate
+`decimal_comparison` command, before running the proofs.
+
+## Compare two revisions
+
+Use the [frozen archive and checksum](performance.md#local-arena-replay)
+and set `ARCHIVE` to its path. Set `BASE_REV` and `HEAD_REV` to full commit
+IDs available locally. Run this from the repository root. It builds both
+revisions separately and uses the current scripts and fixtures for both.
+The beta script allows a tutorial decline, so read its output as well as
+its status. A decline isn't agreement with Lean.
 
 ```bash
 set -euo pipefail
-verify_pair() {
-    test "$(git rev-parse origin/main)" = "$BASE_REV"
-    test "$(git rev-parse HEAD)" = "$HEAD_REV"
-    git merge-base --is-ancestor "$BASE_REV" "$HEAD_REV"
-    test "$(git rev-parse origin/factory/lean-23)" = "$HEAD_REV"
-    test "$(factory change status C-21 | jq -er .head_sha)" = "$HEAD_REV"
-    git diff --quiet HEAD
-}
-verify_pair
+git merge-base --is-ancestor "$BASE_REV" "$HEAD_REV"
 printf 'base=%s head=%s\n' "$BASE_REV" "$HEAD_REV"
-bash scripts/test-kani-setup.sh
-bash scripts/test-application-and-substitution.sh
-cargo build --release --locked
-HEAD_BIN=${CARGO_TARGET_DIR:-target}/release/leanfish
-ARCHIVE=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
-bash scripts/check-beta.sh "$BASE" "$ARCHIVE"
-bash scripts/check-beta.sh "$HEAD_BIN" "$ARCHIVE"
-python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD_BIN"
-verify_pair
+mkdir -p target
+pair=$(mktemp -d target/beta.XXXXXXXX)
+for revision in "$BASE_REV" "$HEAD_REV"; do
+    mkdir "$pair/$revision"
+    git archive "$revision" | tar -x -C "$pair/$revision"
+    cargo build --locked --release --bin leanfish \
+        --manifest-path "$pair/$revision/Cargo.toml" --target-dir "$pair/$revision/target"
+    bash scripts/check-beta.sh "$pair/$revision/target/release/leanfish" "$ARCHIVE"
+done
+python3 scripts/check-arena.py "$ARCHIVE" \
+    "$pair/$BASE_REV/target/release/leanfish" "$pair/$HEAD_REV/target/release/leanfish"
 ```
 
-R-1882 compared `edc9e216395f` locally with the provider merge `cc199eaa3a23`
-plus proof-only changes. Both locked builds agree with pinned Lean on the
-isolated pairs (0/1 each), tutorials 006–009 (0/0/0/1) and the three cases
-lost in P-12974: `nat-log2-not-native`, `nat-log2-not-native-bad` and
-`nat-lit-ble` (0/1/0). All 493 public outcomes agree: 177 accepted, 129
-invalid, 29 malformed, 158 unsupported. Restoring LEAN-70 is not a beta
-gain. This pair does not cover the later base `5f3533e4` in P-13168 or
-full Mathlib and does not qualify the published revision.
+For a proposed change, check that the published base and head still match
+the pins before and after the run. Ancestry alone doesn't establish that
+the tested merge was published. Require CI (including proofs and the pinned
+Lean comparison), independent review and independent replays of the archive
+and full Mathlib on that pair. Report Mathlib separately. Check for losses,
+wrong decisions and errors. Repeat if either revision changes.
 
-### Historical baseline
+## Historical comparisons
 
-The historical results below are from R-933, comparing `69dfb2566ac5`
-with its merge into `71dacf56d88d`.
-The reference is Lean `4b0b4e960f45`.
-Exit 0 accepts, 1 rejects and 2 declines.
+These local comparisons aren't official results. Both use `cb9adefe`
+(258 good and 235 bad inputs, excluding nine large valid cases and full
+Mathlib) and Lean `4b0b4e960f45`. Exit 0 accepts, 1 rejects and 2 declines.
+The merge commits are in the history of pull request 21, not the squash on
+`main`. Resolve the IDs with `git rev-parse` in a checkout with that history.
 
-| Input | Lean | Base | Merge | Merge result |
-| --- | ---: | ---: | ---: | --- |
-| Isolated `beta.ndjson` | 0 | 2 | 0 | Checked proof of `P` |
-| Capture mutation | 1 | 2 | 1 | Proof of `Q` does not prove `P` |
-| `Switch.on` in a beta annotation | 0 | 2 | 0 | Selected `Q` |
-| `Switch.off` mutation | 1 | 2 | 1 | Selected `P` instead of `Q` |
-| Computed `unpack` branch annotation | 0 | 2 | 0 | Checked branch and payload |
-| Value instead of type in annotation | 1 | 2 | 1 | Argument type mismatch |
-| `006_betaReduction` | 0 | 2 | 2 | Definition result `ie=10` |
-| `007_betaReduction2` | 0 | 2 | 2 | Definition result `ie=10` |
-| `008_forallSortWhnf` | 0 | 2 | 2 | Product domain `ie=11` |
-| `009_forallSortBad` | 1 | 2 | 2 | Product domain `ie=11` |
+For `edc9e216395f` versus `86a1766ce849` (merge `cc199eaa3a23` with
+proof changes), the comparison above matched Lean on both isolated pairs
+(0/1 each) and tutorials 006–009 (0/0/0/1). All 493 public outcomes agreed:
+177 accepted, 129 invalid, 29 malformed, 158 unsupported. Both already
+decided `nat-log2-not-native`, `nat-log2-not-native-bad` and `nat-lit-ble`
+(0/1/0). These aren't beta gains.
+
+### Before shared conversion
+
+Compare `69dfb2566ac5` with `ed2f3252c951`, its merge into `71dacf56d88d`.
+For this older pair, run the archive comparison without the `check-beta.sh`
+line: the base declined all six isolated inputs, which would stop that
+script on the first fixture. The merge and Lean agreed on all three pairs:
+
+- `beta.ndjson` proved `P`. The capture mutation returned a proof of `Q`
+  instead and failed.
+- `Switch.on` selected `Q` in an annotation. `Switch.off` selected `P`
+  instead and failed.
+- The computed `unpack` branch annotation checked along with its payload.
+  Substituting a value for the type caused an argument type mismatch.
+
+Both builds declined the definition result at `ie=10` in tutorials
+`006_betaReduction` and `007_betaReduction2` and the product domain at
+`ie=11` in `008_forallSortWhnf` and `009_forallSortBad`. Lean accepted
+the first three and rejected the last.
 
 `enumeration_preserves_pending_beta_and_annotation` appends the synthetic
 `beta-enumeration.ndjson` suffix to `enumeration.ndjson`. The definition
@@ -158,7 +186,7 @@ constants; 006–007 also use a product argument. The isolated decisions
 are **not Arena gains**. `structure_minor_checks_computed_annotation` changes
 the branch domain of `unpack` to `(fun X : Type u => X) α` or substitutes
 `value : α` for `α`. The recursor checks both operand types but supplies no
-body for beta reduction. In earlier CLI pairs (R-630), Lean and the merge
+body for beta reduction. In additional CLI pairs, Lean and the merge
 agree on arrow capture and unused neutral proof arguments (0/1 each). A
 constant applied in a goal requires unfolding (Lean 0, merge 2); both reject
 its ill-typed operand mutation.
@@ -170,25 +198,3 @@ matched: zero gains, losses, wrong decisions or errors. Only tutorials
 `computed type argument`. Relative to `71dacf56d88d`, the merge restores
 10 accepts and 13 rejections previously blocked at group size or structure
 shape. These recoveries are already present on the pinned base.
-This sample excludes nine large valid cases and full Mathlib.
-Per P-6049, retain HOLD for independent paired cb9adefe and full Mathlib
-measurements, CI and independent review on the same published revision.
-The local comparison uses the pinned merge parent, not the later `26a35317856e`.
-
-## Acceptance checks
-
-AC-1: Check capture, typed unused operands, scope, computed annotations,
-arguments and termination. Tests: `cargo test --locked --test cli beta::`
-and `cargo test --locked --lib pending_applications_charge_shared_spines_before_visiting_arguments`
-
-AC-2: Match Lean on the isolated pair, report tutorial decisions separately
-and verify both substitution steps. Test: `bash scripts/check-beta.sh "$HEAD_BIN" "$ARCHIVE" && bash scripts/check-proof.sh`
-
-AC-3: Require CI (including the combined proofs and pinned Lean replay) and
-independent review on `HEAD_REV`. Factory must independently compare both
-cb9adefe and full Mathlib on that same pair without wrong decisions, losses
-or errors. If the base or published head changes, repeat qualification;
-matching local verdicts alone do not qualify a new pair.
-Test: the [guarded release pair](#release-stdin), including the proof-runner
-snapshot regression and public comparison, plus Factory's independent full
-Mathlib replay.

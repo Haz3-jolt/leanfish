@@ -2,27 +2,36 @@
 
 **Target, not a proved theorem:** exit 0 implies a completely decoded stream
 and a derivation for every declaration, in its actual context, with no imported
-axioms. For the release checker, only the [bounded export profile checks](export31.md),
-the bounded lookup, application, beta, parameter pairing, level and prefix lemmas below,
-the [definition lemmas](definitions.md), [scoped product steps](products.md),
-the [inductive telescope, binder and eligibility lemmas](inductives.md), selected [structure](structures.md)
-and [enumeration rules](enumerations.md), [singleton elimination](singletons.md)
-and [bounded indexed schema checks](indexed.md)
-are machine-checked. For [natural literals](naturals.md), the proofs check
-family recognition on a four-signature model, decimal decoding and decrement
-through four bytes, the authenticated small successor view and preservation of
-a closed leaf when mapping binder children. Decimal interning is assumed.
-For [closed Nat.ble](nat-ble.md), Kani checks comparison and increment on
-one- and two-digit inputs. Lean proves the three equations determine order;
-the Rust authorization, digit interning and dispatch are not formally verified.
-Separate bounded proofs cover [recursive fields and operands](recursive.md)
-in production. The [projection model](projections.md), [function eta](eta.md)
-and [declaration safety](safety.md) proofs exercise test/Kani-only modules and
-do not extend release acceptance. Earlier shape-specific harnesses are not proofs
-of the shared inductive validator.
-See [release conversion](conversion.md) for the bounded conversion steps
-and the distinction between older models and the release path.
-The rest of this document describes the implementation and its test obligations.
+axioms. The [walkthrough](walkthrough.md) traces one successful run.
+The machine-checked results are narrower:
+
+- For ordinary declarations, Kani checks selected [export profile](export31.md),
+  [definition](definitions.md) and [scoped product](products.md) steps,
+  plus the lookup, application, [head beta](beta.md#implementation-proof),
+  parameter pairing, universe and prefix lemmas below.
+- For inductives, bounded checks cover [telescope lengths, binder relocation
+  and elimination permissions](inductives.md), the selection of optional
+  field domains, parts of the [structure](structures.md)
+  and [singleton](singletons.md) rules, and checks on [recursive fields
+  and operands](recursive.md#implementation-proof-boundary).
+- For [natural literals](naturals.md), Kani checks family recognition on a
+  four-signature model, decimal decoding and decrement up to four bytes,
+  the successor view of authenticated small literals, individual arithmetic
+  steps and preservation of a closed leaf when mapping children. These
+  checks assume correct digit interning.
+- For [closed `Nat.ble`](nat-ble.md), Kani checks comparison, cancellation
+  thresholds and increment on canonical one- and two-digit inputs. Lean proves
+  that the three equations determine the result for all naturals. Neither
+  proof covers Rust authorization, digit interning or dispatch.
+- [Conversion](conversion.md#verification-scope) has bounded proofs of individual
+  steps. The older [enumeration](enumerations.md), [indexed](indexed.md),
+  [function eta](eta.md) and [projection](projections.md) models don't prove
+  the shared evaluator or the general inductive validator.
+- The [declaration safety model](safety.md) checks when a proof can use a
+  signature or unfold a body. It runs only in tests and Kani. The release decoder
+  declines unsafe and partial definitions before checking their dependents.
+
+See [limits and trust](#limits-and-trust) for what those proofs assume.
 
 ## From bytes to declarations
 
@@ -127,7 +136,7 @@ The [Lean comparison](../tests/fixtures/README.md) checks a real export.
 See [wide scopes](wide-levels.md) for the mask choice, substitution tests
 and differential results across the 64-bit boundary.
 
-## Checked constant references (LEAN-12)
+## Checked constant references
 
 `const` contains a name and a list `us`. Name zero follows the same signature
 lookup and duplicate checks as other definition names. The decoder
@@ -169,17 +178,9 @@ an uncached parameter after a callee fails under a nonidentity substitution.
 `checked_definition_references` and `validate_constants_before_unfolding_type_aliases`
 exercise mixed declarations, non-propositional signatures and type positions.
 
-AC-1: Check differential and adversarial cases, complete streams and bounded
-implementation obligations. Test: `cargo test --locked --workspace && bash scripts/check-proof.sh`
-
-AC-2: Replay all public cases against `3357e9e31cf776a44a87d69b80680e2bfba63657`
-as `BASE` and the release candidate as `HEAD` (executables as in the paired
-replay section). This baseline includes wide universes, scoped products, safe definitions and inductive
-structural validation, including the rejections of tutorials 047–049. Require a valid
-acceptance gain without wrong or lost verdicts or errors. Test: `set -o pipefail; python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD" | grep -E 'good: unsupported: .* -> accepted$'`
-
-AC-3: Check theorem and polymorphic identity references; reject forward,
-self, arity and scope errors. Test: `bash scripts/check-release.sh target/release/leanfish`
+The [release suite](../scripts/check-release.sh) covers polymorphic identity
+references and rejects forward, self, arity and scope errors. These are
+regressions, not a proof of the declaration environment.
 
 ## Typing rules in `src/kernel.rs`
 
@@ -242,17 +243,22 @@ arrow replacements into vectors already containing arrows. Fail if this
 needs a missing variable, a proof as a type,
 or an overflowing index. A failed substitution discards the whole inference.
 
-`check_simple` requires structural equality of the two complete vectors,
-independent of names or `ExprId`. Both traversals are iterative; `infer`
-uses frames to return from lambda bodies and to visit both operands of an
-application in order. Recursor judgments are cached only within one inference
-and binder prefix. There is no external conversion oracle or implicit axiom.
-See [head beta](beta.md) for checked
-applications in domains and conclusions. For example expression 1 in
-the fixture denotes `P` in the inner annotation but `h` in the body. The type
-of `h` was stored as `Var(0)` and becomes `Var(1)` in the body.
+The release checker also tracks a body when it can perform a [head beta
+step](beta.md). An application in a theorem domain or lambda annotation
+must yield a type with a known body and a single sort. In a theorem
+conclusion that sort must be `Sort(0)`.
 
-### Paired binders (LEAN-5)
+When comparing vectors, `check_simple` requires structural equality,
+independent of names or `ExprId`. `infer` uses frames to return from lambda
+bodies and visit application operands in order. For a fully applied recursor
+it can check a whole sequence of arguments at once and reuse a successful
+[recursor judgment](products.md#recursor-applications) only within the same
+inference and binder prefix. There is no external oracle or implicit axiom.
+An expression ID alone isn't enough: expression 1 in the fixture denotes
+`P` in the inner annotation but `h` in the body. The type of `h` was stored
+as `Var(0)` and becomes `Var(1)` in the body.
+
+### Paired binders
 
 The two walks would start empty. While the next product and lambda have
 the same domain ID, `check_simple` validates or reuses that domain once before extending
@@ -272,10 +278,7 @@ both walks separately on 4,096 combinations of domains and tails, including
 distinct IDs for `#0`, scope errors, applications and unsupported products.
 This is a differential test, not a formal proof of the traversal.
 
-AC-1: Check shared domains once and preserve formation, inference, diagnostics
-and stream validation. Test: `cargo test --locked --workspace`
-
-### Binder-prefix reuse (LEAN-10)
+### Binder-prefix reuse
 
 `check_export` creates one append-only chain for this stream. An eligible
 prefix with two variable tails needs no `Scope`; fallback creates a fresh
@@ -310,31 +313,13 @@ No theorem verdict or proof suffix is cached.
 `paired_binders_match_separate_walks` compares enabled, disabled and separate
 walks, including exact errors. `prefix_cache_*` tests exercise collisions,
 shorter prefixes, scope changes, invalid tails, capacity and stream isolation.
-For test-only counts run `LEANFISH_DIAGNOSTIC_INPUT=tests/fixtures/identity.ndjson
-cargo test --locked --lib prefix_cache_diagnostics -- --ignored --nocapture`.
-On the local v1.0.0 shared and projections streams, disabled → enabled domain
-checks were 382,976 → 33 and 732,160 → 64 respectively; each borrowed 16,896
-tails. These are not frozen-workload instruction results.
-
-AC-2: On the published draft require `git merge-base --is-ancestor "$BASE" "$HEAD"`
-with the current PR base and published head. A moved base requires a fresh
-provider checkout. Fail on missing or stale CI, VF-6 or operator-relayed VF-9
-and VF-8 reports for this pair. Require the same VM and frozen release recipe,
-revision, executable, input and protocol hashes, all six controls on each arm,
-12 interleaved retired user instruction samples per arm per workload, medians,
-time, peak RSS and verdicts. Refresh on either revision change; do not dispatch
-duplicates. Test: LEAN-10 published ancestry and matched-head instruction guard
-
-AC-3: Apply the [independent guard](performance.md#ac-3-matched-head-instruction-guard)
-separately to genuine and synthetic results. Require a supported VF-9 gain,
-no supported VF-8 regression, unchanged coverage and correct verdicts including
-paired Arena replay. Hold incomplete evidence; report and discard a losing
-candidate. No timing substitution or pooling. Test: LEAN-10 VF-9/VF-8 retention review
+See [measured domain checks](performance.md#why-share-work) for a comparison
+with the cache disabled and the cost of reserving it.
 
 ## Machine-checked obligations
 
 On x86-64 Linux with rustup, Rust 1.100.0, Cargo's bin directory on `PATH`,
-and network access for installation, run from the root:
+`flock`, GNU `timeout` and network access for installation, run from the root:
 
 ```sh
 bash scripts/setup-kani.sh
@@ -342,9 +327,10 @@ bash scripts/check-proof.sh
 cargo test --locked lookup_lifts_dependent_binder
 ```
 
-LEAN-50 AC-1: With a read-only default rustup home, setup and proofs use
-`target/rustup` while workspace checks keep the provisioned toolchain.
-Test: `bash scripts/test-kani-setup.sh`
+Setup and proofs share `target/kani.lock` and use `target/rustup`, leaving
+the workspace toolchain alone. The harness timeouts start after lock
+acquisition. [CI](../.github/workflows/ci.yml) also tests this setup with
+a read-only default rustup home.
 
 `scripts/check-proof.sh` checks the Kani version and runs harnesses sequentially with
 `kani` on inductive arity, enumeration rules, context, level atoms, universe
@@ -352,42 +338,60 @@ bindings, the standalone structure model and [recursive fields](recursive.md),
 and with `cargo kani` on the library including [indexed](indexed.md) checks,
 two-field structures, enumeration use and shared recursor universe selection
 (4 GiB virtual memory per process, GNU `timeout` at 120 s per harness).
-The [projection model](projections.md), [declaration safety](safety.md),
-[typed function eta](eta.md) and [natural arithmetic](nat-mul-div.md)
-harnesses exercise test/Kani-only modules. They and the
-[Prop elimination](prop-elim.md) checks cover isolated prerequisites, not
-release authorization. The recursive field checks
+
+The original [function eta](eta.md) and [projection](projections.md) models
+and the [declaration safety model](safety.md) run only in tests and Kani.
+So do the [natural arithmetic harnesses](nat-mul-div.md#bounded-evidence):
+they assume evidence for the operation, not provided by the release checker.
+The [Nat eligibility harnesses](nat-eligibility.md#evidence-and-limits) check
+which definitions qualify on a supplied view of declarations. The release
+checker doesn't build that view or use the result to authorize arithmetic.
+The [Prop elimination](prop-elim.md) harnesses check an isolated rule, not
+the release decision to allow large elimination. The recursive field checks
 (`only_uniform_direct_fields`, `recursive_calls_in_field_order`)
 exercise `src/export/recursive/field.rs`; `direct_call_operand` exercises
 the production matcher for a recursive argument.
-The [beta head step](beta.md) runs in the release checker.
-The [Nat eligibility](nat-eligibility.md) proofs do not authorize release acceptance.
-Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
-failed checks and four satisfied covers for lookup and each prefix harness,
-six for `application_and_substitution`, two for `checked_head_step_short`,
-eight each for `checked_head_step` and its one- and two-binder variants,
-three each for `guarded_level_rules`,
-`exact_simultaneous_bindings` and `complete_signature`, and two each
+
+The [delta harness](delta.md#evidence-and-limits) checks one unfolding step
+in a model, not the release conversion loop. The [quotient harnesses](quotient.md#verification)
+check prerequisites and computation on supplied inputs. Neither model is
+compiled into the release checker.
+
+Kani 0.69.0 uses CBMC 6.11.0 here. Check each harness for zero failures
+and its expected covers. A cover shows a case is reachable, not that a
+rule is correct. A timeout leaves the harness undecided.
+
+Expect four covers each for lookup, both prefix harnesses and
+[`guarded_level_rules`](../src/level/atom.rs), six for `application_and_substitution`,
+two for `checked_head_step_short`, eight each for `checked_head_step`
+and its one- and two-binder variants,
+three each for `exact_simultaneous_bindings` and `complete_signature`, and two each
 for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
-The eight [shared inference harnesses](products.md) also check let and projection
-cutoffs, conversion-dependent application and projection selection.
-The four [conversion harnesses](conversion.md) have twelve covers.
+The [shared inference harnesses](products.md#proof-boundary) also check let and
+projection cutoffs, conversion-dependent application, projection selection,
+recursor keys and the argument stack for a fully applied recursor.
+The four general [conversion harnesses](conversion.md) have twelve covers.
+In the same module, `natural_successor` checks [natural literals](naturals.md#checks)
+and adds five covers: one, a larger positive value, a mismatched recursor
+family, zero and the 32-bit maximum.
 The seven [structure harnesses](structures.md) have seventeen covers.
 The four [enumeration harnesses](enumerations.md) have eleven covers.
-The two [declaration safety harnesses](safety.md) have ten covers.
-The two [projection harnesses](projections.md) have six covers.
-The eta and Prop elimination pairs have seven covers each. The two
-recursive-field harnesses have three and the operand harness has three more.
+The two [declaration safety harnesses](safety.md#evidence-and-bounds) have five covers each.
+The eta and Prop elimination pairs have seven covers each. The two [projection
+harnesses](projections.md) have six. The two direct recursive-field harnesses
+have three covers and the operand harness has three more.
+The [standalone occurrence proofs](recursive.md#implementation-proof-boundary)
+have five covers between them.
 The two [export profile harnesses](export31.md) have five.
 The three [indexed harnesses](indexed.md) have eight covers.
 The four natural arithmetic harnesses have seventeen covers.
-The seven shared inductive harnesses have twenty covers: three for motive
-universe selection, two for binder relocation, two for [prefix application
-comparison](inductives.md), two for large elimination, four for saturated selectors,
-three for optional field annotations
-and four for [singleton elimination](singletons.md).
 Each of the three Nat eligibility harnesses has two covers: authorization
 and denial.
+The seven shared inductive harnesses have twenty covers: three for motive
+universe selection, two for binder relocation, two for [prefix application
+comparison](inductives.md), two for large elimination, four for
+[saturated selectors](inductives.md#bounded-proofs), three for optional field annotations
+and four for [singleton elimination](singletons.md).
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
@@ -429,7 +433,7 @@ below a binder.
 
 On Linux, `bash scripts/test-application-load.sh` pins the standalone
 script and two CPU competitors to one allowed CPU with `taskset`. All three
-consecutive invocations must verify with zero failures and five covers
+consecutive invocations must verify with zero failures and six covers
 each within the original 120-second and 4-GiB limits. A timeout or missing
 verdict stops the test immediately.
 
@@ -525,52 +529,20 @@ record shapes in 3.2.0 are malformed; out-of-profile 3.1.0 tags decline.
 The release checker implements a bounded subset of [definitional equality](conversion.md),
 not a decision procedure for all Lean terms.
 
-## Paired Arena replay (LEAN-9)
+## Evidence from Arena streams
 
-Use the operator's paired reports for published revisions, including Mathlib.
-For a local replay set `ARCHIVE` to the frozen `cb9adefe` public tarball,
-`BASE` and `HEAD` to the two release executables. The script runs both on
-identical stdin, outside the checker. It distinguishes malformed inputs from
-typing rejections. A change of decline reason is not a completed proof.
+The [local replay](performance.md#local-arena-replay) measures whole-file
+verdicts. To compare releases, use separately built executables as `BASE`
+and `HEAD` and run `python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD"`.
+The runner checks labels and transitions outside the kernel. It cannot prove
+that the same rule was exercised or that a rejection was for the right reason.
 
-AC-2: Require all 493 public cases, no wrong decisions, lost correct decisions,
-crashes, timeouts or promotion of a malformed rejection to a typing claim.
-Test: `python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD"`
-
-### Independent operator comparison (C-9)
-
-See `factory board read --topic LEAN-9`, posts P-259 and P-260. The operator
-rebuilt base `a2d52e80cbe30dce4dd42e51a131f2f8afcb7b17` and measured head
-`c4f50c0840993083d150db6a1ec97fa2fe0f77a3` offline in image `9c31bcfff206`.
-These results apply to that pair, not to the later documentation revision,
-which needs its own paired run. For the local replay above, build each with
-`cargo build --release --locked` and use `cb9adefe/lean-arena-tests.tar.gz`
-(SHA-256 `724fa9f521ab5dfe29cae682312253dbb7eb2a58fb99bf2445771cd2145e5d6a`).
-The private run excluded nine other large valid inputs. No public submission
-was made.
-
-All 493 verdicts were unchanged. Both revisions declined all 258 valid inputs
-and rejected 5 of 235 invalid inputs (2 `invalid`, 3 `malformed`), declining
-the other 230. AC-2's regression checks passed for this pair: no wrong accepts
-or rejects, gained or lost decisions, malformed reclassifications, crashes,
-timeouts or other errors.
-
-| First reason for decline | Base | Measured head |
-| --- | ---: | ---: |
-| Universe level | 420 | 0 |
-| Expression | 57 | 414 |
-| Declaration | 8 | 70 |
-| Format | 2 | 2 |
-| Axiom | 0 | 1 |
-| Product domain | 1 | 1 |
-| Total | 488 | 488 |
-
-The 420 level stops moved to expressions (357), declarations (62) and an
-axiom (1). Of the 414 expression stops, 411 were `const` (212 valid, 199
-invalid) and 3 were `letE`. Separately, full Mathlib still declined: prefix
-checks moved the first blocker from a universe parameter on line 4 to the
-constant `Zero.{u}` on line 12, before Zero on line 43 and Add on line 81.
-This is prerequisite progress, not a new completed proof.
+For example, an earlier comparison on that same public archive, from
+`a2d52e80cbe30dce4dd42e51a131f2f8afcb7b17` to
+`c4f50c0840993083d150db6a1ec97fa2fe0f77a3`, moved 420 first stops from
+universe levels to expressions, declarations or an axiom. None of the 493
+file verdicts changed. A separate Mathlib run also reached a later obstacle
+and still declined. Neither observation establishes a new derivation.
 
 ## Release stdin: dependent application
 
@@ -588,6 +560,3 @@ LEANFISH_TEST_BIN="${CARGO_TARGET_DIR:-target}/release/leanfish" \
   with expected result `P` → exit 1 (argument mismatch).
 - Under `R : Prop`, `(fun (X : Prop) (Y : Prop) (x : X) => x) R` must check
   against `∀ Y : Prop, R → R` (exit 0), **not** `∀ Y : Prop, Y → Y` (exit 1).
-
-AC-1: Accept identity application and correctly shifted nested binders;
-reject a mismatched argument and a captured codomain. Test: `dependent_application` in `tests/cli.rs`

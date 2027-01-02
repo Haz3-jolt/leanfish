@@ -6,14 +6,11 @@ go through `src/export/inductive/formation.rs` and `schema.rs`, then
 `CheckedGroup::publish`. This includes [field-bearing structures](structures.md);
 no shape-specific validator can bypass these steps.
 
-- AC-1: Release stdin checks the group, including constructor types, motives,
-  minors and computation rules. A failed last member leaves the prior table
-  unchanged. Test: `bash scripts/check-structures.sh` (includes `structures::general_groups`)
-- AC-2: Regenerate renamed, dependent, higher-order, indexed and mutual cases
-  with pinned Lean; compare both checkers, including forged binders, result
-  indices, recursive targets and rules. Test: `bash scripts/check-structures.sh && bash scripts/check-recursive-occurrence.sh`
-- AC-3: Compare locked binaries independently of test labels; only complete
-  correct decisions count. Test: `python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD"`
+A mutual group can have the right names and arities but a forged rule for
+its last constructor. The validator checks constructor types, motives,
+minor premises and computation rules before publishing **any** member.
+See the [stdin regressions](../tests/cli/inductives.rs) and the rollback
+checks in `structures::general_groups`, run by `bash scripts/check-structures.sh`.
 
 ## What is checked
 
@@ -64,7 +61,8 @@ shape before enforcing the ordinary recursor correspondence.
    K exception below does not authorize large elimination in this case.
 3. Scan every occurrence of every group name. Recursive fields must expose
    `Π ys, F params indices`, including empty `ys`. At the codomain only,
-   `Formation::recursive_target` also recognizes one saturated application
+   [`Formation::recursive_target`](../src/export/inductive/formation.rs)
+   also recognizes one saturated application
    of a previously checked definition `fun x₁ … xₙ => xᵢ`. Unfolding and
    substituting all arguments returns the original argument `i` unchanged:
    no binder remains to capture it. The selected argument must itself be
@@ -123,7 +121,7 @@ shape before enforcing the ordinary recursor correspondence.
    uses these IDs for computation after checking the applied telescope.
    Neither the legacy adapter nor the family signature alone licenses iota.
 
-Nested auxiliaries (including the isolated LEAN-41/44 work), noncanonical
+Nested auxiliaries, noncanonical
 telescopes requiring conversion, and excess work are not generalized here.
 The schema expansion budget is two million steps per group, in addition to
 the [product](products.md) and level limits. A sparse bitmap lets the flat
@@ -148,12 +146,14 @@ matched target IDs. Matching is syntactic, not a
 complete decision procedure for conversion. The checker does not certify
 arbitrary equivalent exports or check Lean's consistency.
 
+## Integration and boundary tests
+
 `Combined.lean` includes a two-field `Duo`, a dependent bundle over a list,
 indexed higher-order `Route`, mutually recursive `Stem`/`Twigs` and mutually
 indexed `Walk`/`Passage` with different index counts. The projection theorem
-`selection` is a separate integration fixture: `choose` type-checks, but its
-projection equation still requires conversion. The declaration-only
-differential does not claim that theorem.
+`selection` tests [conversion](conversion.md) as well as formation.
+`bash scripts/check-structures.sh` checks that equation with Lean and the
+release binary, then changes the return type of `choose` to test rejection.
 
 `scripts/check-structures.sh` also runs `check-inductive-boundaries.py` on
 pinned exports. It checks duplicated `Mixer` and `Parcel` records, changed
@@ -247,10 +247,9 @@ the alias as the domain of a function returning `Prop`. `large_structure_rollbac
 checks that none of these forgeries or the mistyped dependent index in
 `DepIndex` publishes a group or alters prior declarations.
 
-The earlier local pinned Lean checks at two extreme boundaries are inconclusive:
-`leanchecker` was killed on the valid 31,250×128 case and exceeded 90 seconds
-on both shared 225,000-parameter inputs. No Lean verdict is claimed for the
-additional extreme inputs. To replay separately on a larger VM, run
+Earlier Lean runs on extreme inputs were inconclusive. No Lean verdict
+is claimed for those cases. To replay separately on a larger VM with GNU
+time, Python 3 and the [fixture toolchain](../tests/fixtures/README.md), run
 the following from the repository root. Expect exit 0 for each valid input
 and exit 1 with `Invalid recursor` for each forgery. A timeout or signal
 does not count as a verdict.
@@ -275,6 +274,8 @@ using a checked alias, `Sort (max u u)`, an unequal successor and a loose
 variable. The equivalent level is rejected in generated recursor and rule
 annotations. Both an alias chain and beta-equivalent constructor parameter
 domains pass through shared conversion.
+
+## Bounded proofs
 
 Kani checks `motive_universes` for two family levels and three possible fresh
 names, `schema::binder_relocation` for up to four source slots, eight local
@@ -301,6 +302,14 @@ do not establish arbitrary telescope formation, positivity scanning, complete
 schema matching or publication. Legacy standalone schema harnesses are not
 proofs of the new general cases.
 
+In [formation](../src/export/inductive/formation.rs), `optional_field_annotation`
+checks the production recognizer and field selection on one and two layers
+with symbolic names, indices, optional universe argument, result sort and
+definition body. Partial or unrelated applications stay intact; unauthenticated
+annotations cause a decline. The harness assumes an acyclic decoded arena,
+correct name lookup and prior definition and constructor checking. It doesn't
+prove general substitution, arbitrary nesting or the type checker.
+
 `bash scripts/check-proof.sh` includes `counts_leading_products` in
 `src/export/inductive/arity.rs`. Kani checks the production walk's count and
 terminal node against a bottom-up specification for every starting node of
@@ -311,47 +320,67 @@ the grouping checks, unbounded traversal, or soundness of inductive types.
 
 ## Lean differential
 
-For LEAN-88, use Lean `4b0b4e96` and release binaries built on merged #77
-(`5f3533e4`, same tree as `5cbc6db5`), replacing its temporary optional-field decline with the
-checked implementation in `src/export/inductive/formation.rs` for the
-candidate. The earlier `edc9e216` alone stops at positive Nat recursion
-before `Lean.SourceInfo`.
+### Optional constructor fields
 
-- AC-1: Check `Origin`, dependent defaults in `Fallback`, stacked annotations
-  in `Layered`, a changed binder and default, malformed types, defaults,
-  levels, minor and rule domains, and renamed or forged wrappers. The paired
-  replay below also checks the original Mathlib prefix with pinned Lean.
-  Test: `bash scripts/check-structures.sh && bash scripts/check-optional-fields.sh "$BASE" "$CANDIDATE" "$MATHLIB" "$ARCHIVE"`
-- AC-2: `formation::optional_field_annotation` checks the production recognizer
-  and field selection on one and two layers with symbolic names, indices,
-  optional universe argument, result sort and definition body. It checks
-  that partial or unrelated applications are preserved and unauthenticated
-  annotations decline. It assumes an acyclic decoded arena, correct name
-  lookup and prior definition and constructor checking. It does not prove
-  general substitution, arbitrary nesting or the type checker.
-  Test: `bash scripts/check-proof.sh`
-- AC-3: On the frozen Mathlib stream the accepted prefix advances from
-  9,465 to 9,823 lines (347 to 362 declarations); the next decline moves
-  from `Lean.SourceInfo.synthetic.canonical` to nested recursors for
-  `Lean.Syntax`. Both full runs exit 2. On `cb9adefe`, 339/493 decisions
-  stay correct (178 accepted, 132 invalid, 29 malformed). Of 154 declines,
-  one good and one bad move to nested recursors; no losses, wrong answers
-  or errors. These are local comparisons, not official Arena scores.
-  Test: `bash scripts/check-optional-fields.sh "$BASE" "$CANDIDATE" "$MATHLIB" "$ARCHIVE"`
+With the [pinned Lean tools](../tests/fixtures/README.md) (`4b0b4e96`) and
+`jq` on `PATH`, run `bash scripts/check-structures.sh`. It checks `Origin`,
+dependent defaults in `Fallback` and stacked annotations in `Layered`.
+It varies binder visibility and the default, then tests bad types, defaults,
+levels, minor and rule domains, and renamed or forged wrappers.
 
-For recursive selectors, `tests/cli/recursive.rs` builds direct and pointwise
-variants of `Branch`, each with a one-operand forged recursive call. The
-pointwise variants discard either the same family application or the parameter.
-The differential also checks a discarded argument of the wrong universe.
+To replay the change, set `BASE` and `CANDIDATE` to locked release binaries
+from `5f3533e4` and `6c5e312d`. The base already supports [positive natural
+literals in recursors](naturals.md), so both builds reach `Lean.SourceInfo`.
+Set `ARCHIVE` to the [frozen Arena archive](performance.md#local-arena-replay)
+and `MATHLIB` to the separate full Mathlib export for that workload.
 
-- LEAN-76 AC-1: Check original field typing, positivity, generated calls,
-  trailing records, pinned Lean agreement and the bounded selector proof.
-  Test: `cargo build --release --locked && bash scripts/check-conversion.sh && bash scripts/check-proof.sh`
-- LEAN-76 AC-2: Compare the 493 streams against `61faa1a5`. Require three
-  `good: unsupported: nested recursive occurrence -> accepted` transitions
-  in aggregate. The independent paired run must confirm that only tutorials
-  055, 118 and 119 changed. Full Mathlib is replayed separately by the operator.
-  Aggregate test: `set -o pipefail; python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD" | grep -Ex '  3 good: unsupported: nested recursive occurrence -> accepted'`
+```sh
+bash scripts/check-optional-fields.sh "$BASE" "$CANDIDATE" "$MATHLIB" "$ARCHIVE"
+```
+
+The [script](../scripts/check-optional-fields.sh) checks the original
+`Lean.SourceInfo` prefix and four mutations against Lean. The local Mathlib
+comparison advanced from 9,465 to 9,823 lines (347 to 362 declarations).
+The first decline moved from `Lean.SourceInfo.synthetic.canonical` to nested
+recursors for `Lean.Syntax`. **Both full runs exited 2.** On `cb9adefe`, both
+decided 339 of 493 inputs correctly: 178 of 258 good accepted, 132 invalid
+and 29 malformed out of 235 bad. Of 154 declines, one good and one bad moved
+to nested recursors. There were no lost decisions, wrong answers or errors.
+This was a local comparison, not an official score.
+
+### Recursive selectors
+
+The [selector tests](../tests/cli/recursive.rs) build direct and pointwise
+variants of `Branch`. The pointwise variants discard either a repeated
+family application or the parameter. Even a discarded argument must type
+check: giving it the wrong universe invalidates the declaration. The tests
+also change one operand of a generated recursive call, check positivity
+and append a malformed record after a valid group.
+
+With the [pinned Lean tools](../tests/fixtures/README.md) (including
+`leanchecker-paranoid`) and `jq` on `PATH`, compare the generated cases
+with Lean. Run the [bounded proofs](#bounded-proofs) separately after
+[setting up Kani](../CONTRIBUTING.md#choose-additional-checks):
+
+```sh
+cargo build --release --locked
+bash scripts/check-conversion.sh
+bash scripts/check-proof.sh
+```
+
+For a local comparison, set `ARCHIVE` to the [frozen 493-case
+archive](performance.md#local-arena-replay) and `BASE` and `HEAD` to the
+release binaries built at `61faa1a53880` and `35f6812faa23`, respectively.
+
+```bash
+set -o pipefail
+python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD" |
+  grep -Ex '  3 good: unsupported: nested recursive occurrence -> accepted'
+```
+
+This checks the count, not the identities. Compare both binaries on each
+unmodified archive member to confirm that only tutorials 055, 118 and 119
+changed. This is not an official score. Full Mathlib needs a separate run.
 
 Use the [identity fixture's pinned Lean toolchain](../tests/fixtures/README.md)
 with `lean` and `leanexport` on PATH. The checked-in NDJSON is unmodified
@@ -380,143 +409,18 @@ field from `Sprout α` to `Sprout α → Sprout α` preserves the outer binder
 count. Even lying about `isRec` cannot make this pass the checker. The
 structural pass alone does **not** detect the negative occurrence.
 
-## Pinned merge replay (LEAN-59, R-1007)
+## Reading failures
 
-Locked release from `b24bf52a696dbd86dfe3b38478e1cf341b96f68b` compared
-with its merge into `f4b90f798f4648ecbe7247386682c457d2c321b3`. Binary
-SHA256 respectively `acde52422bca5d5eed54cb5584f42db79cf911b9fb41cf1b9858112ae83c001b`
-and `8ab4064bb67d376b0d6b3526efca3c25f4196a20b0da19392e8042de4b9c8680`.
-Local `scripts/check-arena.py` replay on `cb9adefe`:
+Earlier structural experiments replaced levels and constants to reach a
+group before the decoder could handle those expressions. Such a transformed
+input can expose an arity error, but cannot establish a verdict for the
+original stream. Likewise, rejecting a placeholder recursor with inconsistent
+counts does not demonstrate a positivity check. Compare unmodified files
+using the [release replay](performance.md#local-arena-replay).
+Historical comparisons of the inductive validator before integration are
+archived at `33c54438ad98691354c79accf37a49d319593d74:docs/inductives.md`.
 
-| Frozen 493 | Pinned base | Merge |
-|---|---:|---:|
-| Valid accepted / declined | 53 / 205 | 100 / 158 |
-| Invalid rejected / declined | 68 / 167 | 100 / 135 |
-| Wrong acceptances / wrong rejections / process errors | 0 / 0 / 0 | 0 / 0 / 0 |
-| Parsed records / published signatures / groups | 39594 / 1995 / 558 | 48651 / 3215 / 930 |
-| First blocker inductive / projection / definition / theorem | 250 / 3 / 78 / 8 | 22 / 106 / 113 / 18 |
-
-No decisions lost against either parent. The first parent's verdicts are
-unchanged. Among 293 remaining declines, `structures::frozen_progress`
-reports 170 later stops, 123 unchanged and none earlier vs the pinned base.
-The 79 new decisions relative to that base are:
-
-- `good/other`: proof-param-ok.
-- `good/renovation`: 002, 004, 006, 011, 019, 024, 028, 030, 033–035,
-  037–039, 042, 055, 057, 063, 068, 072, 076, 085, 088, 096, 116, 125, 134, 139.
-- `good/tutorial`: 038–041, 058–060, 064–071, 074, 120, 122.
-- `bad/bugs`: inductive-universe-offset, large-elim-param, nat-rec-k-lie,
-  nested-in-nonuniform, rec-k-lie.
-- `bad/other`: mutual-index-member.
-- `bad/renovation`: 003, 005, 007, 009, 010, 012, 018, 025–027, 029,
-  031, 032, 047–052, 059–061, 074, 075, 090, 122.
-
-Only the 53 common valid accepts were measured, alternating binary order
-per file. Cachegrind 3.22.0, one run per arm including startup, summed
-25,978,088 → 26,669,875 simulated instruction references (+2.66%). Native
-GNU time `%M`, three runs per arm: median of per-file medians 2664 → 2676
-KiB, maximum of medians 3496 → 3480 KiB. These are not hardware counters
-or evidence of a speedup. Full Mathlib, independent operator measurements,
-CI and review on the new merge are separate gates.
-
-## Local VM comparison (LEAN-59, R-952)
-
-Locked release from `26a35317856e6a6635420729cc6333c6354a6dc6` versus
-the unstaged candidate on that tree. Binary SHA256 respectively
-`7255c7e3fd1c5b1f06abb974295ba88c7ee0b961aad9cd8cd9be787904489834`
-and `e3009071daed0ecf5b21b3037ca45377473e9df5b19e95ff483ea3c57d2b7df8`.
-This is not an independent replay of a published head. The same `cb9adefe`
-archive identified below was used for both, via `scripts/check-arena.py`.
-
-| Frozen 493 | Base | Candidate |
-|---|---:|---:|
-| Valid accepted / declined | 43 / 215 | 100 / 158 |
-| Invalid rejected / declined | 57 / 178 | 100 / 135 |
-| Wrong acceptances / wrong rejections / process errors | 0 / 0 / 0 | 0 / 0 / 0 |
-| Parsed records / published signatures | 36541 / 1677 | 48651 / 3215 |
-| First blocker inductive / projection / definition / theorem | 290 / 3 / 63 / 6 | 22 / 106 / 113 / 18 |
-
-No losses. On the 293 remaining declines, `structures::frozen_progress`
-reports 188 later stops, 105 unchanged record positions and none earlier.
-The 22 group stops are 16 nested, three parameter conversions, one product
-conversion, one result requiring reduction and one mixed mutual universe.
-Full decisions gained (numeric prefixes identify unique cases in each folder):
-
-- `good/other`: format-version-escaped, proof-param-ok.
-- `good/renovation`: 001, 002, 004, 006, 011, 019, 021, 022, 024, 028,
-  030, 033–039, 042, 044, 055, 057, 063, 068, 072, 076, 077, 080, 083,
-  085, 088, 096, 116, 125, 134, 139.
-- `good/tutorial`: 038–042, 058–060, 064–071, 074, 120, 122.
-- `bad/bugs`: inductive-universe-offset, large-elim-param, level-imax-normalization,
-  nat-rec-k-lie, nested-in-nonuniform, rec-k-lie, unit-rec-rule.
-- `bad/other`: mutual-index-member.
-- `bad/renovation`: 003, 005, 007–010, 012, 018, 023, 025–027, 029, 031,
-  032, 045–054, 059–061, 074, 075, 090, 122.
-- `bad/tutorial`: 130–132.
-
-Only the same 43 fully accepted files on both sides were measured, alternating
-binary order per path. One Cachegrind 3.22.0 run each: total user-mode `Ir`
-21,791,564 → 22,283,638 (+2.26%, includes startup, **not** hardware counters).
-Separate native GNU time `%M`, three runs per side per file: maximum of
-per-file medians 3468 → 3392 KiB, median 2636 KiB on both. These small runs
-do not demonstrate a memory improvement. `perf_event_paranoid=4` prevents
-local hardware counting. On the supplied **512-record prefix only**, the
-first Mathlib stop advances from inductive 190 to projection 197. Full
-Mathlib, independent exact-head measurements, CI and review remain external
-gates; no full Mathlib or Arena result is claimed.
-
-## Frozen replay (LEAN-11, R-59)
-
-Local paired **unmodified** stdin runs: `a2d52e80` vs this worktree on that
-base (Rust 1.100.0, locked release, 10 s limit per file). This is not a
-measurement of the later universe or constants integration. Public `cb9adefe`
-archive SHA256 `724fa9f521ab5dfe29cae682312253dbb7eb2a58fb99bf2445771cd2145e5d6a`.
-
-| Public exports | Base | With structural checks |
-|---|---:|---:|
-| Valid accepted / declined | 0 / 258 | 0 / 258 |
-| Invalid rejected / declined | 5 / 230 | 7 / 228 |
-| Wrong answers / crashes / timeouts | 0 / 0 / 0 | 0 / 0 / 0 |
-
-Only `047_inductBadNonSort2` and `049_inductTooFewParams` changed, both
-from declaration decline to invalid telescope arity. The seven rejections
-are four invalid and three malformed. First declines: 420 universe level,
-57 expression, 6 declaration, 2 format, 1 product domain. No checked groups.
-
-For the targeted replay use the release binary from each checkout. The
-second invocation is a **test-only projection** to reach the group before
-levels and forward constants are supported. It keeps name and expression
-indices and Pi edges, not typing. Never count its results as Arena verdicts.
-
-```bash
-archive=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
-mkdir -p target/arena
-tar -xzf "$archive" -C target/arena
-bin="${CARGO_TARGET_DIR:-target}/release/leanfish"
-for file in target/arena/{good/tutorial/{036_empty,062_emptyRec},bad/tutorial/{048_inductLevelParam,049_inductTooFewParams,054_indNeg}}.ndjson; do
-  echo "$file"
-  "$bin" < "$file" || echo "raw: $?"
-  jq -c 'select(has("il")|not) | if has("sort") then .sort=0 elif has("const") then {ie,bvar:0} else . end' "$file" |
-    "$bin" || echo "projected: $?"
-done
-```
-
-On this base with the patch, raw `049` exits 1; the other four exit 2 on
-levels. Projected `036` and `062` reach the semantics decline; `048` and
-`049` fail level uniqueness and arity respectively. Projected `054` has a
-placeholder recursor with zero motives and minors: its rejection is **not**
-a positivity check. In a separate structural cross-check of all public good
-groups, retaining canonical names and Pi spines, 1,925 reached the semantics
-decline and 17 declined nested recursors. These are group occurrences, not
-completed files.
-
-**Independent draft measurements pending:** the public archive does not
-include full Mathlib or the nine large valid inputs. Request paired raw
-verdicts, first blockers and fully checked declaration counts from the
-operator on the published revision; no Mathlib gain is claimed here.
-`Empty` occurs at line 10 before its group at 18 and a later definition;
-the operator reports `Zero.{u}` at line 12 before line 81 in Mathlib.
-For additional fragments, the inductives owner must check scoped references, parameter
+To support another fragment, check scoped references, parameter
 and index typing, constructor results, universes, recursive occurrences and
 strict positivity, elimination restrictions, generated recursors and their
 computation rules together. Only then publish the entire group atomically.

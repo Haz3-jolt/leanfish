@@ -1,16 +1,19 @@
-# Checked closed Nat.ble (LEAN-70)
+# Checking closed `Nat.ble` comparisons
 
-The shared checker's `whnf` tries `src/kernel/product/native.rs` on a
-published `Node::Definition` before ordinary unfolding. This rule applies
-only to closed `Nat.ble`, not to arbitrary recursors on positive literals.
-The separate direct-recursion schemas of #38 do not justify `Nat.ble`.
+How can the checker tell that `Nat.ble 55297 4294967296` returns `true`
+without building billions of successors? Before unfolding a published
+definition, `whnf` tries a [shortcut](../src/kernel/product/native.rs).
+It applies only to closed `Nat.ble` calls. Ordinary `Nat.rec` on a
+[positive literal](naturals.md) instead exposes one successor at a time.
+The separate [direct-recursion
+schemas](nat-eligibility.md) don't authorize this shortcut.
 
 ## Authorization
 
 After checking and publishing a safe definition, `check_records` resolves
-candidates by canonical hierarchical components. These are not permissions.
-The checker uses only
-its own immutable declaration table, never an inductive overlay. It requires
+candidates by canonical hierarchical components. A name alone isn't enough.
+The checker uses its own immutable declaration table, never an inductive
+overlay. It requires
 the actual checked, monomorphic `Nat → Nat → Bool` body and two `Type` families
 with no parameters, indices, K, eta or projections. It checks the ordered
 constructors and their types, including `Nat.succ : Nat → Nat`, and matching
@@ -22,11 +25,9 @@ prior checking of all definition bodies and their dependencies.
 With all native dispatch disabled, introduce distinct fresh `x y : Nat` and
 require these **open** judgments in the same checker:
 
-| Term | Required result |
-| --- | --- |
-| `ble zero y` | WHNF `Bool.true` |
-| `ble (succ x) zero` | WHNF `Bool.false` |
-| `ble (succ x) (succ y)` | definitionally equal to `ble x y` |
+- `ble zero y` must reduce to `Bool.true`.
+- `ble (succ x) zero` must reduce to `Bool.false`.
+- `ble (succ x) (succ y)` must be definitionally equal to `ble x y`.
 
 This checks the semantics of the actual body, `Nat.ble._f`,
 `Nat.ble.match_1`, `Nat.brecOn` and their dependencies by ordinary conversion,
@@ -35,6 +36,8 @@ prove the same equations. Stuck projections in the third equation need
 conversion of their receivers, not syntactic WHNF identity. Authorization
 lasts only for this checker. A failed guard falls back to ordinary reduction;
 errors, including exhausted fuel, propagate.
+
+## Comparing the operands
 
 Only saturated monomorphic calls with no loose variables qualify. After
 authorization, inspect the left head first. Zero returns checked true without
@@ -59,18 +62,16 @@ the existing budget. No proof or remaining declaration is skipped.
 
 ## Evidence and limits
 
-- AC-1: `bash scripts/check-nat-ble.sh --fixtures` needs only the repository,
-  Rust and pinned Lean `4b0b4e960f459d46bcc702df65fcda065cba602f` on `PATH`.
+- Run `bash scripts/check-nat-ble.sh --fixtures` with Rust and the
+  [pinned Lean distribution](../tests/fixtures/README.md) on `PATH`.
   It runs the deliverable release binary with an empty `PATH` and uses
   `structures::frozen_progress` in the same crate's release tests to check
-  authorization and work. Before integration `bleFirst` declined at a positive
-  natural recursor. The seven closed comparisons now reduce. The two examples
-  `55297 ≤ 4294967296` and `1114113 ≤ 4294967296` took 5,506 and 5,508 visits
-  respectively, each including 5,350 for authentication in its own declaration.
-  The open-only export checks without invoking the shortcut.
+  authorization and work. It checks that seven closed comparisons reduce
+  and that the open-only export checks without invoking the shortcut.
 - `cargo test --locked --test nat_ble` exercises the standalone Rust decimal
   operations, including wide and malformed inputs. `bash scripts/check-proof.sh`
-  includes `decimal_comparison`: Kani checks comparison, both cancellation
+  includes [`decimal_comparison`](../src/kernel/product/native/ble.rs):
+  Kani checks comparison, both cancellation
   thresholds and increment with carry on canonical one- or two-digit values
   (two covers).
   This does not prove arbitrary widths, allocation, or the adapter.
@@ -95,26 +96,22 @@ the existing budget. No proof or remaining declaration is skipped.
   exhausts the shared checker's existing product budget.
   Lean output is only a test oracle.
 
-## Paired replay (AC-2)
+## Historical paired replay
 
-Test: `bash scripts/check-nat-ble.sh --paired` with `trial332/` and
-`mathlib-11260.ndjson` in `target/operator-inputs/`. This separate diagnostic
-uses `scripts/stage-nat-ble.sh` to adapt the same reducer to `ce6c864f`'s
-four-field literal and checker storage. It builds both arms in ignored
-scratch directories with the same 100,000-unit limit.
+This experiment used a staged checker, not the release binary. To repeat
+it at `fa80b507c222ce9708b5f8f7c69b710e69df5e5d`, put an archive of
+`ce6c864fd59eea130f8c9cf341b234bf2aea7ee9` unpacked as `trial332/` and the
+first 11,260 lines of the Mathlib export as `mathlib-11260.ndjson` under
+`target/operator-inputs/`. These are separate inputs, not part of the
+[downloadable suite](performance.md#local-arena-replay). Run
+`bash scripts/check-nat-ble.sh --paired` with Rust 1.100.0. The
+[staging script](../scripts/stage-nat-ble.sh) adapts the shortcut to the
+older literal representation. Both builds use the same 100,000-unit limit.
 
-**Externally blocked.** In R-1635 `--paired` exited before either arm ran:
-both operator inputs were absent. Setup has not reported a VM replay for
-`761e62bddbd2` (P-11288). Run the paired command on the provider snapshot
-containing the mixed-successor fix. Record the baseline stop, authorization,
-both comparisons (the first includes authorization), theorem work and next
-stop. Neither the standalone counts nor Arena outcomes establish this result.
-
-**Historical staged results only.** The staged baseline
-exhausted it on `isValidChar_UInt32` at 11086 (413 declarations). With the
-hook the theorem consumed 9,969 units; `55297 ≤ 4294967296` took 5,922
-(including 5,709 for authorization) and `1114113 ≤ 4294967296` took 179.
-Both returned true. Next stop: `Char.ofNatAux`, 11108, work budget, 415
-declarations. The earlier `a990e938` integrated baseline stops on `natVal`
-at 352 (25 declarations). These are prefix diagnostics, not full Mathlib
-or Arena results, and do not imply the production checker reaches that prefix.
+The baseline checked 413 declarations before exhausting the budget at
+record 11,086, `isValidChar_UInt32`. With the shortcut the theorem used
+9,969 units. `55297 ≤ 4294967296` used 5,922 (including 5,709 for
+authorization) and `1114113 ≤ 4294967296` used 179. Both returned true.
+The modified checker exhausted the budget at record 11,108 after checking
+415 declarations. Neither finished the prefix. This isn't a Mathlib
+verification, a measure of release progress or an Arena score.

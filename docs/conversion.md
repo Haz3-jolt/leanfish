@@ -1,28 +1,20 @@
-# Release conversion (LEAN-61)
+# When do two terms count as equal?
 
-AC-1. Compare dependent terms under binders and check applications, lets,
-transparent definitions, validated recursor computation and projections.
-Respect opacity, declaration order, scope and universe instantiation. Require
-typing evidence for eta, K and proof irrelevance. Cycles, missing premises and
-exhausted budgets never establish equality.
-Test: `cargo test --locked --workspace && cargo build --locked --release && bash scripts/check-release.sh target/release/leanfish`
-
-AC-2. Compare independently exported compositions against pinned Lean; reject
-invalid arguments, captured variables, changed universes, unequal endpoints and
-data substituted for proofs. Use one conversion path and never reuse judgments
-under a shadowed context.
-Test: `cargo test --locked --lib typed_comparison_does_not_reuse_a_shadowed_context && cargo build --locked --release && bash scripts/check-conversion.sh && bash scripts/check-indexed.sh && bash scripts/check-products.sh`
-
-AC-3. Run the proof gate and compare the exact published pair on the VM,
-including the full Mathlib stream, CI and independent review. Test: `bash scripts/test-kani-setup.sh` and the Factory paired replay on the published revisions.
+An argument can have the right type even if the exported nodes don't match.
+For example, a checked definition might give the expected type another name.
+The release checker can unfold that definition and compare the results.
+It can't do the same with a theorem: only the theorem's type is available.
+Conversion works under binders and within a work budget. Neither a cycle nor
+an exhausted budget establishes equality.
 
 ## Judgment and assumptions
 
-`src/kernel/product/conversion.rs` extends the scoped `Checker` in
+[Conversion](../src/kernel/product/conversion.rs) extends the scoped `Checker` in
 `src/kernel/product.rs`. It uses the existing arena and its declaration-local
 interned syntax. Constant instances refer to normalized level vectors. The
 interner identifies syntax, **not** typing judgments or conversion results.
-There is no conversion cache. The compact checker can still discharge exact
+The checker doesn't cache equality judgments between arbitrary terms.
+The compact checker can still discharge exact
 judgments without conversion. On a supported profile its `Unsupported` result
 restarts the complete judgment with a fresh scoped checker. An invalid
 judgment never triggers a second chance. No external verdict enters this path.
@@ -83,16 +75,14 @@ judgment never triggers a second chance. No external verdict enters this path.
   test. Declaration order forbids such cycles in ordinary definitions. These
   are work limits, not a bound on input size or memory consumption.
 
-The code absorbs the beta, delta, proof, function eta, structure eta and
-uniqueness rules from LEAN-23/26/27/28/30/31 and adapts the retained
-`47c645efbc02` projection guard and field selection to typed nodes. The
-previous separate structure, indexed and enumeration computation paths no
-longer decide reductions. Their bounded models and the original eta and
-projection models do **not** prove the replacement evaluator.
+The [compact recursor checks](products.md) can still decide certain
+applications directly. Bounded proofs of specialized application checks
+or the original [eta](eta.md) and [projection](projections.md) models do
+**not** establish correctness of the shared evaluator.
 
 ## Verification scope
 
-The new Kani harnesses in `src/kernel/product/conversion/proofs.rs` exercise
+The [Kani harnesses](../src/kernel/product/conversion/proofs.rs) exercise
 production helpers: beta versus zeta operand and spine consumption (0–3
 arguments), exact constructor slicing (0–6 arguments) and overflow-safe
 major position, structure eta eligibility (0–2 constructors, arbitrary flags
@@ -103,82 +93,46 @@ abstract conversion callback. These are conditional steps, not proofs of
 inference, recursion, general eta, uniqueness, scope restoration, descriptor
 construction, the entire level solver or end-to-end soundness.
 
-Run `cargo build --release --locked` before the differential scripts. Use
-Lean `4b0b4e960f459d46bcc702df65fcda065cba602f` (4.38.0-rc1), with its
-`bin` directory on `PATH`. `check-conversion.sh` exports each source case
-independently and uses `jq` to mutate the recursive group. The composed
-case combines let, polymorphic delta, recursor
-computation and projection. The script requires matching exits on nineteen valid
-and eighteen invalid inputs, including matching diagnostic categories. It runs
-`check-eta.sh` with `--generated-only` for the four archive-independent cases.
+Run `cargo test --locked --lib typed_comparison_does_not_reuse_a_shadowed_context`
+for a scope regression. To compare with Lean, use `jq` and the
+[pinned toolchain](../tests/fixtures/README.md) on `PATH`:
+
+```sh
+cargo build --release --locked
+bash scripts/check-conversion.sh
+bash scripts/check-indexed.sh
+bash scripts/check-products.sh
+```
+
+The [conversion script](../scripts/check-conversion.sh) exports each source
+case independently and uses `jq` to mutate the recursive group. The composed
+case combines let, polymorphic unfolding, recursor computation and projection.
+The script requires matching exits on valid and invalid inputs and checks
+diagnostic categories. It runs
+`check-eta.sh` with `--generated-only` for the archive-independent cases.
 `let_parameter_copies` and `let_field_relocation` compare shared, fresh and
 relocated let domains with pinned Lean, including mismatched bodies and a
 captured value. An additional unreachable let must still block release acceptance.
-The script also compares four ordinary let successes and four one-change
-failures against `leanchecker-paranoid`: a let in a binder domain (both
-`nondep` flags), a dependent body, and reduction in a theorem type.
+
+For [ordinary lets](products.md#verification), the script compares four
+valid examples and four single edits that invalidate them against
+`leanchecker-paranoid`. The examples cover a let in a binder domain with
+each value of `nondep`, a dependent body and reduction in a theorem type.
+
 The direct-recursion controls distinguish convertible constructor domains from
 exact generated recursor and rule annotations. Neutral majors and partial
 constructors and recursors have disabled-eta controls.
-The pair and singleton tests also change the selected field or minor. The
-indexed suite now requires acceptance of the four computed call variants;
-constructor-domain conversion, weak elimination and the incomplete indexed
-stream still decline. The fixture and test names are never consulted by Rust.
+The pair and singleton tests also change the selected field or minor.
+The [indexed suite](indexed.md) checks computed calls, convertible constructor
+domains and small elimination. The fixture and test names are never consulted
+by the checker.
 
-## Local paired replay
+## Interpreting measurements
 
-Rust 1.100.0 locked release, base `26a35317856e6a6635420729cc6333c6354a6dc6`
-versus the unstaged R-950 checkout. Binary SHA-256s, for identifying these
-local measurements only: `7255c7e3fd1c5b1f06abb974295ba88c7ee0b961aad9cd8cd9be787904489834`
-and `0b861576a7c3aa85f59d7cc42a34aeada4d85dd312e60a06d484694eaa4f2775`.
-The Factory provider assigns the head Git SHA after handoff.
-
-```sh
-archive=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
-python3 scripts/check-arena.py "$archive" "$base" "$head"
-bash scripts/check-eta.sh "$head" "$archive"
-for binary in "$base" "$head"; do
-    bash scripts/check-structures.sh --frontier target/operator-inputs/mathlib-512.ndjson "$binary"
-done
-```
-
-| Frozen 493 | Base | Candidate |
-| --- | ---: | ---: |
-| Valid accepted / declined | 43 / 215 | 67 / 191 |
-| Bad invalid / malformed / declined | 29 / 28 / 178 | 39 / 28 / 168 |
-| Wrong accept / wrong reject / crashes / timeouts | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
-
-No losses. All 34 new decisions (paths omit `.ndjson`):
-
-* Good `other/names-same-spelling`, `perf/identical-nesting`.
-* Good `renovation/`: `017_lBoolElim`, `067_pBoxGet`, `071_pBoxEta`, `138_etaRuleK`.
-* Good `tutorial/`: `006_betaReduction`, `007_betaReduction2`, `008_forallSortWhnf`,
-  `018_levelParams`, `030_peano1`, `031_peano2`, `032_peano3`, `033_letType`,
-  `034_letTypeDep`, `035_letRed`, `069_eqRec`, `070_nRec`, `099_ruleK`,
-  `103_proofIrrelevance`, `105_proofIrrelevanceWhnf`, `106_proofIrrelevanceUnderBinder`,
-  `113_funEta`, `114_funEtaDep`.
-* Bad `bugs/`: `anonymous-name-nat-ble`, `def-undeclared-universe`,
-  `def-undeclared-universe-imax`, `large-elim-prop-bool`.
-* Bad `renovation/133_notUnitLikePi` and `tutorial/`: `009_forallSortBad`,
-  `088_projNotStruct`, `100_ruleKbad`, `104_proofIrrelevanceBad`, `115_funEtaBad`.
-
-Both stop at `HAdd`, record 190 (`structure shape`) on the supplied 512-record
-Mathlib prefix. This is not a completed workload or a full Mathlib result.
-
-Generate the two synthetic inputs with `python3 bench/generate.py target/bench61`.
-For each completed input and each binary, measure `valgrind --tool=cachegrind
-"$binary" < "$input"` once (Valgrind 3.22, simulated user-mode instruction
-references, **not** hardware retired instructions). Separately use
-`/usr/bin/time -f %M "$binary" < "$input"` with empty environment, ten pairs
-alternating order, and report median peak RSS in KiB. All runs exited 0.
-
-| Input | Base Ir | Candidate Ir | Base RSS | Candidate RSS |
-| --- | ---: | ---: | ---: | ---: |
-| Synthetic projections | 210216068 | 209324117 | 7994 | 8734 |
-| Synthetic shared | 210618449 | 210565035 | 8156 | 8916 |
-| Genuine `tests/fixtures/structures.ndjson` | 858863 | 1192316 | 2606 | 2698 |
-
-RSS increased on both synthetic workloads and instruction references rose on
-the genuine export. No overall speedup claimed. `perf_event_paranoid=4`
-prevents local hardware counts. Full Mathlib, independent exact published-pair
-replay and hardware measurements, CI and review remain operator gates.
+The pre-integration report at
+`33c54438ad98691354c79accf37a49d319593d74:docs/conversion.md` used a local
+candidate and a Mathlib prefix. Its simulated instruction references are
+not retired hardware instructions. For a reproducible snapshot of the
+combined checker, see the [local replay](performance.md#local-arena-replay).
+For a release comparison use [separate builds](structures.md#independent-operator-replay)
+and check the entire Mathlib stream, not just its prefix.

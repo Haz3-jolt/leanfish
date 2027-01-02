@@ -1,4 +1,12 @@
-# Shared dependent inference (LEAN-60)
+# Scoped products and shared dependent inference
+
+In a dependent product `∀ x : A, B x`, the result type can mention the
+argument. Checking `f a` therefore involves both comparing the type of `a`
+with `A` and substituting `a` into the result. The [compact checker](../src/kernel.rs)
+handles simple cases with vectors of binder types. The [shared checker](../src/kernel/product.rs)
+can represent types such as `B a` that don't fit in those vectors.
+
+## Recursor applications
 
 Checked formation supplies two adapters for fully applied recursors. The
 iterative walk can check a constant enumeration motive with variable
@@ -7,19 +15,22 @@ a different one. A definition unpacking a single plain field can use the
 same iterative walk for its minor and payload. Nested structure elimination
 uses the shared checker to avoid unbounded recursion through the adapter.
 
-For other applications the iterative walk calls the shared checker. It imports the local binder types in
+For other fully applied recursors the iterative walk calls the shared
+checker. It imports the local binder types in
 order, sharing the caller’s universe scope and the remaining checker budget.
 The checker validates every argument against the published recursor type.
 Only a local type variable or a sort can return to the compact continuation.
 A pending projection or let or a richer result type sends the whole
 declaration through shared checking. A subsequent compact type mismatch is
-decisive. It no longer retries the entire declaration.
+decisive and doesn't trigger a retry.
 
 Within one inference call, each lambda entry receives a fresh context ID.
 Leaving the lambda restores the parent ID. Cache successful recursor judgments
 by context ID, recursor name, universe arguments and ordered argument keys.
 A lambda key includes both leaves. Constants include every level and other
-subterms require the original arena ID. The cache dies with the universe scope.
+subterms require the original arena ID. The cache lasts only for that call.
+
+## Shared checking
 
 When the [format profile](export31.md) permits it, `check_declaration` restarts
 both walks after `Unsupported` from the compact checker. Both theorem and
@@ -37,11 +48,13 @@ level normalization, erasure of binder names and info, and checked
 simplifications such as sort identity application. Infer each use of an open
 expression in its own context. Within a product telescope, reuse successful
 domain judgments only when the checked term needs no enclosing binders.
+Disable general domain reuse inside lets, where lookup can replace an open
+variable by a closed value.
+
 A [positive natural literal](naturals.md) is a closed leaf. Its type is the
 checked family constant with no universe arguments. Moving the literal under
 a binder preserves its value and type.
-Disable general domain reuse inside lets, where lookup can replace an open
-variable by a closed value.
+
 Key an application by both immediate operands. For a domain or operand,
 use the normalized universe for a sort, the name and normalized universe
 arguments for a constant, and the expression ID otherwise. Still charge
@@ -176,7 +189,7 @@ is closed. Other terms use ordinary inference, including non-sort arguments.
 * `formation`: only a sort permits appending the original domain to a
   one-entry context. Arbitrary domain and body types must both be sorts; using a
   numeric `imax` callback yields zero exactly for a zero body. The shared
-  LEAN-14 `level::product_universes` checks the fold up to four domains over
+  `level::product_universes` checks the fold up to four domains over
   three numeric levels. Actual sort IDs are **not** numbers to maximize:
   production uses the guarded level join, not the proof callback.
 * `recursor_key`: in a six-node arena, compare two independently encoded
@@ -209,23 +222,25 @@ They assume correct subjudgments, interning, scoped sort IDs, callback
 implementations and context construction. They do not verify the whole
 normalizer, recursion, parser, dispatch, final comparison or executable.
 
-## Verification and integration
+## Verification
 
-`cargo test --locked let_matches_lambda_application` compares inferred types
-and weak head forms against lambda application under zero to five further
-binders. It checks unbound values and domains, and that inference restores
-the prefix and removes the local binding on both success and failure.
+The [workspace and release checks](../CONTRIBUTING.md#build-and-test)
+exercise dependent applications, forward references and forged fields.
+For example, `projection_receiver_head` compares direct and abbreviated
+`Parcel Prop`, a different verified family and a reducible applied alias.
 
-LEAN-60 AC-1: Check universes, constants, dependent application and binder
-scope across products, lambdas, lets and verified projections; reject invalid
-arguments, unverified bodies, forward references and forged fields.
-`projection_receiver_head` compares direct and abbreviated `Parcel Prop`,
-a different verified family and a reducible applied alias.
-Test: `cargo test --locked --workspace && bash scripts/check-release.sh target/release/leanfish`
+`cargo test --locked let_matches_lambda_application` compares a `let` with
+the corresponding lambda application under zero to five more binders.
+Their inferred types and weak head normal forms must agree. Both must reject
+unbound variables in values or binder domains. On success or failure, let
+inference must restore the prefix and remove the local binding.
 
-LEAN-60 AC-2: `paired_binders_match_separate_walks` compares the compact
-decisions with shared checking on 4,096 generated type/value pairs in each
-declaration mode. `shared_product_signature_is_formed_once` checks both dense
+`paired_binders_match_separate_walks` generates 4,096 type/value pairs and
+tries each as both a theorem and a definition. When the compact checker
+returns `Unsupported`, the test skips the comparison for that mode.
+Otherwise it checks that both paths agree on whether to accept the pair.
+
+`shared_product_signature_is_formed_once` checks both dense
 DAGs and balanced trees shared between a declared binder and a lambda in both
 modes. With closed telescope domain reuse, both decisions now fit at 24,996,
 24,998 and 25,000 leaves. Reusing the checked binder also resolves both cases
@@ -253,103 +268,30 @@ additionally checks `instHAdd`, `chooseRight` on a newly constructed renamed
 pair and forged companions (including changing just the return field type). Set
 `MATHLIB_PREFIX` to a Mathlib export prefix to test through record 244.
 `--combined` also requires the projection equation after conversion integration.
-Test: `bash scripts/check-inference.sh` and, on the integrated release, `bash scripts/check-inference.sh --combined`
+After the release build, put the [pinned Lean distribution](../tests/fixtures/README.md)
+on `PATH` and run `bash scripts/check-inference.sh --combined`.
 
-### LEAN-60 AC-3: local review replay
+Earlier measurements of inference in isolation are archived at
+`33c54438ad98691354c79accf37a49d319593d74:docs/products.md`. Use the
+[local replay](performance.md#local-arena-replay) for integrated results.
 
-R-1272, locked scratch merge of `ac1320054b48` and `d8e1cbf2392c`, versus
-the latter: on `cb9adefe` valid accepts 100 → 118 of 258, invalid rejections
-100 → 102 of 235 (74 invalid, 28 malformed), declines 293 → 273. No losses,
-wrong answers or errors against either parent. The first parent had 147
-decisions. Pinned `leanchecker-paranoid` confirmed all 20 new decisions:
+### Scoped product regressions
 
-* Accept `names-same-spelling`, `identical-nesting`, `056_pPairFst`,
-  `062_lAndLeft`, `067_pBoxGet`, `069_pAndNoEtaRight`, `086_projMaybeProp`,
-  `087_projMaybePropPast`, `030_peano1`, `033_letType`, `034_letTypeDep`,
-  `035_letRed`, `045_rbTreeDef`, `076_sortElimPropRec`, `083_And.right`,
-  `084_Prod.snd`, `085_PProd.snd` and `095_projDataIndexRec`.
-* Reject `proj-of-prop` and `087_projOutOfRange`.
+Run `cargo test --locked --test cli products::` for nested and dependent
+products, escaped variables, non-sort components, wrong arguments,
+universe errors and forward references. With the [pinned Lean distribution](../tests/fixtures/README.md)
+on `PATH`, run `bash scripts/check-products.sh` after the release build.
+It compares independent theorems, the definition `keepPredicate` and
+malformed and ill-typed mutations via `leanchecker --from-export` and
+release stdin. Both check `proofConversion` via conversion. The external tools are test-only.
 
-On the supplied 11,086-record Mathlib prefix the first blocker moves from
-projection 197 (13 signatures, four groups) to `natVal` 352 (25 signatures,
-six groups). Ending at 197 still declines; prefixes through 244 and 351 pass.
-This is not full Mathlib. All five local v1 controls matched. Twelve paired
-rounds measured peak KiB 8,872 → 8,516 (`projections`) and 9,068 → 8,616
-(`shared`). Single Callgrind instruction-reference counts on these completed
-streams were 200,879,979 → 196,028,802 and 201,224,051 → 191,853,467.
-Hardware retired instructions were unavailable. Published-pair measurements,
-full Mathlib, CI and independent review remain separate requirements.
-
-R-1191, before publication: `eef75463ee49` and the corrected release match
-on all 32 shared-signature controls. `83e11784` lost both decisions at
-20,000 and 24,996 balanced leaves in each mode. All 493 `cb9adefe` verdicts
-match `83e11784` (147 correct, 346 declines). Pinned `leanchecker-paranoid`
-accepted all 14 gains over `eef75463ee49` listed below. In 12 paired rounds
-against that base all five local controls matched; peak RSS in KiB was
-8,436 → 8,456 (`projections`) and 8,632 → 8,648 (`shared`). Retired
-instruction counters and full Mathlib were unavailable locally.
-
-R-1159, before publication: both new CLI regressions pass with `eef75463ee49`
-and the corrected release, but `ae7a8704` declines the 125-constructor and
-larger shared-signature positives. The corrected release matches `ae7a8704`
-on all 493 `cb9adefe` cases, retaining the 14 gains listed below. In 12 paired
-rounds against `eef75463ee49`, all five local controls matched; maximum RSS
-in KiB was 8,452 → 8,472 (`projections`) and 8,648 → 8,664 (`shared`). Retired
-instruction counters were unavailable. This is not a published-head replay.
-
-Locked release, `eef75463ee49` versus the R-1104 checkout, before publication:
-`cb9adefe` valid accepts 64 → 78 of 258, invalid rejections 69 → 69 of 235
-(41 invalid, 28 malformed), declines 360 → 346. No losses, wrong answers or
-errors. Pinned `leanchecker` accepted all 14 gains: `names-same-spelling`,
-`identical-nesting`, `056_pPairFst`, `067_pBoxGet`, `030_peano1`, `033_letType`,
-`034_letTypeDep`, `035_letRed`, `064_twoBoolRec`, `066_prodRec`, `068_punitRec`,
-`069_eqRec`, `070_nRec` and `084_Prod.snd`. On the supplied 6,678-record Mathlib
-prefix the first decline moved from projection 197 (13 signatures, four groups)
-to structure formation at 324 (20 signatures, five groups). Stopping at 197
-still declines; the genuine prefix through 244 checks and its mutation fails.
-
-The existing canonical binder reader now builds `Pi`/`Lam` without two
-temporary `Field` values. Singleton declaration groups compare canonical names
-without allocating a set. Boxing the enumeration descriptor costs one allocation
-per enumeration recursor but restores the x86-64 signature size from 80 to the
-base's 72 bytes. `bench/run.py --samples 12` (local corpus v1, all five controls
-matched) measured peak KiB 8,456 → 8,508 on `projections` and 8,632 → 8,700 on
-`shared`. Single Callgrind instruction-reference counts on those completed
-streams were 210,329,794 → 198,461,106 and 210,677,168 → 198,135,414 respectively.
-These are **not** retired hardware instructions; local counters were unavailable.
-
-Test: `python3 scripts/check-arena.py "$archive" "$base" "$head"` and
-`python3 -B bench/run.py "$base" --head "$head" --samples 12`. Require fresh
-published-pair VF-9 and VF-8 reports with all controls, retired instruction
-medians and peak memory. Neither previous failure is cleared by local diagnostics.
-Also require VF-6 (binder arithmetic only), full proofs, pinned differentials,
-493-case and full Mathlib replay, CI and independent review on that revision.
-
-### Original scoped product regressions (LEAN-22)
-
-AC-1: Accept nested and dependent products; reject escaped variables,
-non-sort components, wrong arguments, wrong universes and forward references.
-Test: `cargo test --locked --test cli products::`
-
-AC-2: With Lean v4.38.0-rc1 (`lean`, `leanexport`, `leanchecker`) on `PATH`,
-compare independent theorems, the definition `keepPredicate` and malformed
-and ill-typed mutations via
-`leanchecker --from-export` and release stdin. Both check `proofConversion`.
-The external tools
-are test-only. Test: `cargo build --locked --release && bash scripts/check-products.sh && bash scripts/check-proof.sh`
-
-`safe_product_definition` exercises the LEAN-14 dispatch boundary: the identity
+`safe_product_definition` exercises the definition boundary: the identity
 on `Prop → Prop` checks as a definition, not as a theorem. Changing its result
 to `Prop` is invalid; a forward value reference is malformed and partial
 definitions still decline. Both walks share `Scope::product_sort`.
 
-Local locked release replay against `f12a9b2ba103` on the 493 public cases:
-`029_defEqLambda` now checks and `bad/bugs/open-term-cache-context` is
-rejected, both matching Lean. No wrong or lost decisions or errors occurred.
-Four other changes are **only** later declines: `106_proofIrrelevanceUnderBinder`
-requires conversion and `030`–`032` reach unsupported expressions.
-
-AC-3: Require independent
-paired cb9adefe and full Mathlib replay on the integrated revision, no wrong
-or lost decisions or errors, CI and review before claiming gains. The local
-493-case script does not include Mathlib. Test: `python3 scripts/check-arena.py "$archive" "$base" "$head"` and Factory paired Mathlib replay
+To see the boundary in the [public archive](performance.md#local-arena-replay),
+feed the original files to the locked release at `eef75463ee4932f5950d07bb4b23786732f87c82`.
+Tutorial `029_defEqLambda` checks and `bad/bugs/open-term-cache-context`
+is rejected. Tutorial 106 requires conversion and 030–032 stop at a constant
+in a type. Those declines are not completed checks.
