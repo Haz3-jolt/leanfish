@@ -55,7 +55,7 @@ export LEAN_PATH="$directory"
 for module in GeneralStructures Combined; do
     "$bin/lean" -R tests/fixtures -o "$directory/$module.olean" "tests/fixtures/$module.lean"
 done
-for family in Mixer Couplet Collision Crate HAdd Prod Array Certificate; do
+for family in Mixer Couplet Collision Crate HAdd Prod Array Certificate Origin Fallback Layered; do
     "$bin/leanexport" GeneralStructures -- "$family" > "$directory/$family.ndjson"
 done
 "$bin/leanexport" Combined -- Duo Route Stem Twigs Evidence Choice Bundle True And Exists Acc Walk Passage > "$directory/groups.ndjson"
@@ -73,7 +73,8 @@ env -i PATH='' "$binary" < "$directory/wrong-return.ndjson" 2> "$directory/error
 grep -Fx 'invalid: product type mismatch' "$directory/errors"
 sed 's/Duo/TwoParts/g; s/Route/Connection/g; s/Twigs/Children/g; s/Passage/Bridge/g' "$directory/groups.ndjson" > "$directory/renamed.ndjson"
 sed 's/"str":"outParam"/"str":"semiOutParam"/' "$directory/HAdd.ndjson" > "$directory/annotation.ndjson"
-for family in Mixer Couplet Collision Crate HAdd Prod Array Certificate groups renamed annotation; do
+sed '/"ie":30}/s/"default"/"implicit"/; s/"arg":10,"fn":27/"arg":12,"fn":27/' "$directory/Origin.ndjson" > "$directory/implicit.ndjson"
+for family in Mixer Couplet Collision Crate HAdd Prod Array Certificate groups renamed annotation Origin Fallback Layered implicit; do
     stream="$directory/$family.ndjson"
     "$bin/leanchecker" --from-export "$stream"
     env -i PATH='' "$binary" < "$stream"
@@ -89,6 +90,22 @@ reject() {
     grep -Fx "invalid: ${4:-inductive eliminator or rule}" "$directory/errors"
 }
 reference_checker="$bin/leanchecker"
+reject 's/"arg":8,"fn":26/"arg":10,"fn":26/' 'application type mismatch' Origin 'product type mismatch'
+reject 's/"arg":10,"fn":27/"arg":8,"fn":27/' 'application type mismatch' Origin 'product type mismatch'
+reject 's/"arg":1,"fn":21/"arg":15,"fn":21/' 'application type mismatch' Fallback 'product type mismatch'
+reject 's/"us":\[2\]/"us":[0]/' 'application type mismatch' Origin 'product type mismatch'
+reject 's/"us":\[2\]/"us":[]/' 'incorrect number of universe levels' Origin 'universe arity mismatch'
+reject '/"ie":30}/s/"type":28/"type":27/' 'type expected' Origin 'expected a type'
+reject '/"ie":35}/s/"type":8/"type":7/' 'Invalid recursor Origin.rec' Origin
+reject '/"ie":44,/s/"type":8/"type":7/' 'Invalid recursor Origin.rec' Origin
+reject 's/"name":16,"type":8/"name":16,"type":28/g' 'Invalid recursor Origin.rec' Origin
+reject 's/"str":"optParam"/"str":"otherWrapper"/' 'Invalid recursor Origin.rec' Origin
+sed 's/"name":4,"type":1/"name":4,"type":0/g; s/"arg":10,"fn":27/"arg":8,"fn":27/' "$directory/Origin.ndjson" > "$directory/lookalike.ndjson"
+"$reference_checker" --from-export "$directory/lookalike.ndjson"
+status=0
+env -i PATH='' "$binary" < "$directory/lookalike.ndjson" 2> "$directory/errors" || status=$?
+[[ $status == 2 ]]
+grep -Fx 'unsupported: unchecked optional field annotation' "$directory/errors"
 reject 's/"body":10,"name":8,"type":5/"body":10,"name":8,"type":9/' 'Invalid recursor Duo.rec'
 reject 's/"arg":9,"fn":8/"arg":7,"fn":8/' 'invalid occurrence of datatype'
 reject 's/"arg":9,"fn":60/"arg":21,"fn":60/' 'Invalid recursor Route.rec'
