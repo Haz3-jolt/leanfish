@@ -66,7 +66,7 @@ application_command() {
 }
 application_command application_and_substitution > target/one-shot
 for pid in "${pids[@]:2}"; do
-    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 85 ]]
+    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 86 ]]
     grep -F application_and_substitution "target/harnesses-$pid" | diff -u target/one-shot -
     grep -Fxq -- '-k 10s 120s kani src/kernel/product/native/ble.rs --target-dir target/proof --harness decimal_comparison --exact --output-format terse' "target/harnesses-$pid"
     for harness in kernel::beta::checked_head_step{,_short,_under_binder,_under_two_binders}; do
@@ -77,7 +77,7 @@ for pid in "${pids[@]:2}"; do
                    kernel::product::proofs::{let_lookup,nested_zeta} \
                    kernel::product::conversion::proofs::{natural_successor,beta_zeta,projection_and_iota,structure_eta_guard,proof_irrelevance} \
                    kernel::product::proofs::{aligned_binders,variable_lift,variable_edits,spine_edits,let_and_projection_cutoffs,projection_selection} \
-                   export::inductive::formation::{singleton_elimination,saturated_selector} \
+                   export::inductive::formation::{singleton_elimination,saturated_selector,optional_field_annotation} \
                    field_parameters telescope_arguments export::projection::{parameter_selection_and_lift,two_field_projection} \
                    export::inductive::schema::proofs::{prefix_application,structure_formation,structure_rule} \
                    kernel::prefix_reuse_matches_validation kernel::delta::checked_delta_step \
