@@ -156,6 +156,38 @@ fn standalone_definitions() {
 }
 
 #[test]
+fn beta_with_product_values() {
+    let prefix = append(
+        &sorts(),
+        &[
+            binder(8, "lam", 7, 4),
+            app(9, 8, 0),
+            binder(10, "lam", 0, 1),
+            app(11, 10, 4),
+            binder(12, "lam", 9, 1),
+            binder(13, "lam", 11, 1),
+            app(14, 8, 4),
+        ],
+    );
+    for (ty, value, expected) in [
+        (0, 9, ""),
+        (7, 9, "invalid"),
+        (0, 11, ""),
+        (4, 12, "invalid"),
+        (7, 12, "invalid"),
+        (4, 13, "invalid"),
+        (0, 14, "invalid"),
+    ] {
+        let stream = append(&prefix, &[definition(1, ty, value)]);
+        compare(&stream, expected, i32::from(!expected.is_empty()));
+    }
+    let mut polymorphic = definition(1, 0, 11);
+    polymorphic["def"]["levelParams"] = json!([2]);
+    let restricted = append(&prefix.replace("3.2.0", "3.1.0"), &[polymorphic]);
+    assert!(verdict(&restricted, "unsupported").contains("3.1.0 polymorphic definition value"));
+}
+
+#[test]
 fn scoped_definition_types() {
     let prefix = append(
         &sorts(),

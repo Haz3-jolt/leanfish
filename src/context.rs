@@ -23,6 +23,29 @@ pub fn lookup(context: &[BinderType], index: usize) -> Option<BinderType> {
     lift(context[context.len().checked_sub(shift)?], shift)
 }
 
+pub fn instantiate(
+    component: BinderType,
+    depth: usize,
+    replacement: Option<BinderType>,
+) -> Option<BinderType> {
+    use BinderType::{Arrow, Sort, Var};
+    let substitute = |index: usize| match index.cmp(&depth) {
+        std::cmp::Ordering::Less => Some(Var(index)),
+        std::cmp::Ordering::Greater => Some(Var(index - 1)),
+        std::cmp::Ordering::Equal => lift(replacement?, depth),
+    };
+    Some(match component {
+        Sort(level) => Sort(level),
+        Var(index) => substitute(index)?,
+        Arrow(from, to) => {
+            let (Var(left), Var(right)) = (substitute(from)?, substitute(to)?) else {
+                return None;
+            };
+            Arrow(left, right)
+        }
+    })
+}
+
 pub fn apply(
     function: &mut [BinderType],
     argument: &[BinderType],
@@ -37,25 +60,12 @@ pub fn apply(
     if codomain.is_empty() || !matches {
         return None;
     }
+    let actual = replacement.filter(|value| match value {
+        Arrow(..) => *domain == Sort(0),
+        Var(_) | Sort(_) => matches!(domain, Sort(_)),
+    });
     for (depth, component) in codomain.iter_mut().rev().enumerate() {
-        let substitute = |index: usize| match index.cmp(&depth) {
-            std::cmp::Ordering::Less => Some(Var(index)),
-            std::cmp::Ordering::Greater => Some(Var(index - 1)),
-            std::cmp::Ordering::Equal => match (*domain, replacement?) {
-                (Sort(_), value @ Var(_)) | (Sort(0), value @ Arrow(..)) => lift(value, depth),
-                _ => None,
-            },
-        };
-        *component = match *component {
-            Sort(level) => Sort(level),
-            Var(index) => substitute(index)?,
-            Arrow(from, to) => {
-                let (Var(left), Var(right)) = (substitute(from)?, substitute(to)?) else {
-                    return None;
-                };
-                Arrow(left, right)
-            }
-        };
+        *component = instantiate(*component, depth, actual)?;
     }
     Some(codomain.len())
 }
@@ -203,6 +213,10 @@ fn check_application(length: usize, mismatch_length: usize) {
             Var(index) if index > depth => {
                 lowered = true;
                 Var(index - 1)
+            }
+            Var(_) if matches!((argument[0], replacement), (Sort(_), Some(Sort(_)))) => {
+                kani::cover!(depth >= 2);
+                replacement.unwrap()
             }
             Var(_) if matches!((argument[0], replacement), (Sort(0), Some(Arrow(..)))) => {
                 let Some(Arrow(from, to)) = replacement else {
