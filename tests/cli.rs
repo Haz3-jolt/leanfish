@@ -14,6 +14,8 @@ mod indexed;
 mod inductives;
 #[path = "cli/lets.rs"]
 mod lets;
+#[path = "cli/nat_mul_div.rs"]
+mod nat_mul_div;
 #[path = "cli/naturals.rs"]
 mod naturals;
 #[path = "cli/products.rs"]
