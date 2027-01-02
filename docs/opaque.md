@@ -99,8 +99,8 @@ Local locked `scripts/check-arena.py` replay, **not independent evidence**:
 
 | Revision | Valid accepted | Invalid rejected | Declined |
 | --- | ---: | ---: | ---: |
-| Base `a34c43517832eb822e54b44c312feeef8b46355a` | 172/258 | 157/235 | 164 |
-| Provider merge `a1ea8024b441bf2d176395df6990a23cdf48bbe5` | 172/258 | 159/235 | 162 |
+| Base `2652890f749a6e7f79c2d39d08a896d6417c9fa4` | 172/258 | 157/235 | 164 |
+| Provider merge `b91d48d8a9760a2978332dec8965753596e185d9` | 172/258 | 159/235 | 162 |
 
 All 329 decisions survived. Only the two opaque rejections above changed
 from declines to decisions. There were no losses, wrong decisions or execution
@@ -109,20 +109,24 @@ cases and full Mathlib were not measured locally.
 
 ## Independent replay
 
-Pin the published revisions once, not the local provider merge. With current
-remote refs, run `verify_pair` before and after measurement without changing
-either pin. The ancestry check excludes a stale head even if it preserves every
-base decision.
+In a clean checkout of the published C-45 head with both histories fetched,
+pin the revisions once. Check live branch tips, not just cached tracking refs.
+The ancestry check excludes divergent tips even when all decisions survive.
 
 ```bash
 set -euo pipefail
-base_sha=$(git rev-parse origin/main)
-head_sha=$(factory change status C-45 | jq -er .head_sha)
+remote_tip() { git ls-remote --exit-code --refs origin "refs/heads/$1" | cut -f1; }
+published_head() { factory change status C-45 | jq -er .head_sha; }
+base_sha=$(remote_tip main)
+head_sha=$(published_head)
+readonly base_sha head_sha
 verify_pair() {
-    test "$base_sha" = "$(git rev-parse origin/main)" &&
-    test "$head_sha" = "$(git rev-parse origin/factory/lean-43)" &&
-    git merge-base --is-ancestor "$base_sha" "$head_sha" &&
-    test "$head_sha" = "$(git rev-parse HEAD)"
+    test "$base_sha" = "$(remote_tip main)" &&
+    test "$head_sha" = "$(remote_tip factory/lean-43)" &&
+    test "$head_sha" = "$(published_head)" &&
+    test "$head_sha" = "$(git rev-parse HEAD)" &&
+    git diff --quiet HEAD -- &&
+    git merge-base --is-ancestor "$base_sha" "$head_sha"
 }
 verify_pair
 printf 'base=%s head=%s\n' "$base_sha" "$head_sha"
@@ -130,8 +134,9 @@ printf 'base=%s head=%s\n' "$base_sha" "$head_sha"
 
 Build both clean revisions with `cargo build --locked --release`. Run
 `python3 scripts/check-arena.py "$archive" "$base_binary" "$head_binary"`
-and replay full Mathlib separately on stdin with each binary. Refresh the refs
-and repeat `verify_pair`; on mismatch, refresh through Factory and remeasure.
+and replay full Mathlib separately on stdin with each binary. Run `verify_pair`
+again in the **same shell** after both suites, without resetting the pins.
+On mismatch, discard the comparison, refresh through Factory and remeasure.
 Record both SHAs, gains, declines, losses, wrong decisions and errors for each
 suite on LEAN-43. Require zero losses, wrong decisions and errors, green CI
-including the full Kani suite, and independent review of that same head.
+including both complete Kani suites, and independent review of that same head.
