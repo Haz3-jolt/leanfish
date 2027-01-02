@@ -78,7 +78,7 @@ application_command() {
 application_command application_and_substitution > target/one-shot
 for pid in "${pids[@]:2}"; do
     log="target/harnesses-$pid"
-    [[ $(sort -u "$log" | wc -l) -ge 90 ]]
+    [[ $(sort -u "$log" | wc -l) -ge 94 ]]
     grep -F application_and_substitution "$log" | diff -u target/one-shot -
     for harness in kernel::recursor_key kernel::saturated_spine kernel::structure::structure_application lifted_field structure_rule \
                    auxiliary_{freshness,binder_shift,uniform_arguments,inverse} decimal_comparison \
