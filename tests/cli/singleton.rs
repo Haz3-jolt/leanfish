@@ -27,6 +27,28 @@ fn cases(mut check: impl FnMut(&str, &str)) {
     );
     check(&EXPORT.replace("Witness", "Evidence"), "");
     let token = isolated(1);
+    let record = token.lines().last().unwrap();
+    let prefix = &token[..token.len() - record.len() - 1];
+    for (path, expected) in [
+        ("/inductive/types/0/type", "unsupported"),
+        ("/inductive/ctors/0/type", "invalid"),
+        ("/inductive/recs/0/rules/0/rhs", "invalid"),
+    ] {
+        let mut group: serde_json::Value = serde_json::from_str(record).unwrap();
+        let term = group.pointer_mut(path).unwrap();
+        let body = serde_json::from_value(term.take()).unwrap();
+        *term = serde_json::json!(15);
+        let wrapped = super::append(
+            prefix,
+            &[
+                serde_json::json!({"il":3,"succ":1}),
+                serde_json::json!({"ie":14,"sort":3}),
+                super::lets::binding(15, 14, 0, body),
+                group,
+            ],
+        );
+        check(&wrapped, expected);
+    }
     let computed_sort = token
         .replace(
             r#"{"inductive":"#,
