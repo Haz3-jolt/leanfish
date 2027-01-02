@@ -16,9 +16,12 @@ run() {
 }
 
 if [[ $mode == --paired ]]; then
-    inputs=$(realpath "${2:-target/operator-inputs}")
+    inputs=$(realpath -m "${2:-target/operator-inputs}")
     prefix=$inputs/mathlib-11260.ndjson
-    [[ -s $prefix && -d $inputs/trial332/src ]]
+    if [[ ! -s $prefix || ! -d $inputs/trial332/src ]]; then
+        echo "Missing paired inputs: need mathlib-11260.ndjson and trial332/src under $inputs" >&2
+        exit 1
+    fi
     base=$(bash scripts/stage-nat-ble.sh "$inputs/trial332" --baseline)
     work=$(bash scripts/stage-nat-ble.sh "$inputs/trial332")
     trap 'rm -rf "$base" "$work"' EXIT
@@ -27,7 +30,10 @@ if [[ $mode == --paired ]]; then
     grep -F 'declaration NameId(1817) remaining=0 Err(Unsupported("work budget"))' "$base/trace"
     run "$work" "$prefix"
     grep -F 'verified=415 first unsupported 11108 def: work budget' "$work/progress"
-    grep -E '^declaration NameId\(1817\) remaining=[1-9][0-9]+ Ok' "$work/trace"
+    remaining=$(sed -nE 's/^declaration NameId\(1817\) remaining=([1-9][0-9]+) Ok.*/\1/p' "$work/trace")
+    [[ $remaining =~ ^[0-9]+$ ]] && (( remaining < 100000 )) || exit 1
+    echo "isValidChar_UInt32 work=$((100000 - remaining))/100000"
+    grep -E '^ble auth=true work=[0-9]+$' "$work/trace"
     for left in 55297 1114113; do
         grep -E "^ble $left <= 4294967296: true work=[0-9]{1,4}$" "$work/trace"
     done
@@ -57,7 +63,17 @@ for left in 55297 1114113; do
 done
 grep -F 'ble 18446744073709551616 <= 18446744073709551615: false' "$work/trace"
 grep -F 'ble 100000000000000000000 <= 99999999999999999999: false' "$work/trace"
-grep -F 'ble 0 <= 1: true' "$work/trace"
+grep -F 'ble 0 <= _: true' "$work/trace"
+oversized=1$(printf '%0100000d' 0)
+"$bin/leanexport" NatBle -- bleLazyRight bleLazyLeft bleLazyStep > "$work/lazy-small.ndjson"
+grep -qF '"natVal":"37"' "$work/lazy-small.ndjson"
+sed 's/"natVal":"37"/"natVal":"'"$oversized"'"/' "$work/lazy-small.ndjson" > "$work/lazy.ndjson"
+"$bin/leanchecker" --from-export "$work/lazy.ndjson"
+env -i PATH='' "$binary" < "$work/lazy.ndjson"
+run "$work" "$work/lazy.ndjson"
+grep -F 'lazy.ndjson: Ok(())' "$work/progress"
+[[ $(grep -Fc 'ble 0 <= _: true' "$work/trace") == 2 ]]
+grep -F 'ble succ _ <= 0: false' "$work/trace"
 "$bin/leanexport" NatBle -- bleBase bleOther bleOpen > "$work/open.ndjson"
 "$bin/leanchecker" --from-export "$work/open.ndjson"
 env -i PATH='' "$binary" < "$work/open.ndjson"
@@ -98,7 +114,7 @@ mutate swapped-bool '64s/"false"/"true"/;65s/"true"/"false"/' "$fallback"
 mutate swapped-nat '88s/"zero"/"succ"/;89s/"succ"/"zero"/' 'natVal: unchecked natural type' 0
 mutate bad-rule 's/"rhs":56}/"rhs":59}/' 'Err(Invalid("inductive eliminator or rule"))'
 mutate wrong-result 's/"arg":47,"fn":389/"arg":45,"fn":389/' "$invalid"
-mutate over-budget "s/4294967296/1$(printf '%0100000d' 0)/" 'thm: scoped product limit' 0
+mutate over-budget "s/4294967296/$oversized/" 'thm: scoped product limit' 0
 run "$work" "$work"/{ok,forged,ok}.ndjson
 [[ $(grep -Fc 'ok.ndjson: Ok(())' "$work/progress") == 2 ]]
 grep -F "forged.ndjson: $invalid" "$work/progress"

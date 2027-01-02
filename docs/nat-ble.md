@@ -36,9 +36,13 @@ conversion of their receivers, not syntactic WHNF identity. Authorization
 lasts only for this checker. A failed guard falls back to ordinary reduction;
 errors, including exhausted fuel, propagate.
 
-Only saturated monomorphic calls with no loose variables qualify. Ordinary
-WHNF stops at a typed literal from that same Nat or exposes checked zero and
-successors. For `Magnitude::Small` use the decimal representation of the
+Only saturated monomorphic calls with no loose variables qualify. After
+authorization, inspect the left head first. Zero returns checked true without
+normalizing the right; a successor against zero returns checked false without
+normalizing its predecessor. Cancel pairs of explicit successors and repeat.
+For a comparison requiring digits, ordinary WHNF stops at a typed literal
+from that same Nat or exposes checked zero and successors.
+For `Magnitude::Small` use the decimal representation of the
 value; for `Interned` read the canonical digits in this arena and charge
 their length before copying. Decimal carry accounts for each explicit successor. Canonical
 decimal lengths decide unequal widths; at equal width the first differing
@@ -70,8 +74,11 @@ the existing budget. No proof or remaining declaration is skipped.
   swapped constructors, an incorrect result and cross-export isolation.
   Some bad streams decline at a positive natural recursor after native
   refusal; this is not a rejection. Pinned Lean accepts the Nat constructor-name
-  swap; the checker declines at literal typing. A 100,001-digit operand also
-  checks in Lean but exhausts the shared checker's existing product budget.
+  swap; the checker declines at literal typing. The lazy fixtures check both
+  base equations with an unused closed positive recursor. After cancelling
+  two matching successor heads, `bleLazyStep` ignores a 100,001-digit right
+  literal. When needed by `bleFirst`, the same literal still exhausts the
+  shared checker's existing product budget.
   Lean output is only a test oracle.
 
 ## Paired replay (AC-2)
@@ -82,8 +89,12 @@ uses `scripts/stage-nat-ble.sh` to adapt the same reducer to `ce6c864f`'s
 four-field literal and checker storage. It builds both arms in ignored
 scratch directories with the same 100,000-unit limit.
 
-**Historical staged results only.** The revised-head paired replay is pending
-because the operator inputs were unavailable in R-1526. The staged baseline
+**Revised replay pending.** R-1583 also lacked both operator inputs. The VM
+replay must use the provider snapshot containing the short-circuit fix. The
+paired command reports authorization, comparison and theorem work separately;
+the first comparison includes authorization.
+
+**Historical staged results only.** The staged baseline
 exhausted it on `isValidChar_UInt32` at 11086 (413 declarations). With the
 hook the theorem consumed 9,969 units; `55297 ≤ 4294967296` took 5,922
 (including 5,709 for authorization) and `1114113 ≤ 4294967296` took 179.

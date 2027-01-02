@@ -20,6 +20,11 @@ struct Comparison {
     boolean: Family,
 }
 
+enum NatHead {
+    Successor(Id),
+    Digits(Vec<u8>),
+}
+
 #[derive(Default)]
 pub(crate) struct Native {
     comparison: Option<Comparison>,
@@ -187,7 +192,7 @@ impl Checker<'_> {
         let Some(op) = self.store.arena.native.comparison else {
             return Ok(None);
         };
-        let [left, right] = *args else {
+        let [mut left, mut right] = *args else {
             return Ok(None);
         };
         if name != op.head
@@ -209,11 +214,45 @@ impl Checker<'_> {
                 return Ok(None);
             }
         }
-        let Some(left) = self.closed_nat(left, op.nat, fuel)? else {
-            return Ok(None);
-        };
-        let Some(right) = self.closed_nat(right, op.nat, fuel)? else {
-            return Ok(None);
+        let (left, right) = loop {
+            let Some(first) = self.nat_head(left, op.nat, fuel)? else {
+                return Ok(None);
+            };
+            if matches!(&first, NatHead::Digits(value) if value == b"0") {
+                #[cfg(test)]
+                eprintln!("ble 0 <= _: true work={}", before - self.store.remaining);
+                return Ok(Some(self.monomorphic(op.boolean.second)));
+            }
+            let Some(second) = self.nat_head(right, op.nat, fuel)? else {
+                return Ok(None);
+            };
+            match (first, second) {
+                (NatHead::Successor(first), NatHead::Successor(second)) => {
+                    left = first;
+                    right = second;
+                }
+                (NatHead::Successor(_), NatHead::Digits(value)) if value == b"0" => {
+                    #[cfg(test)]
+                    eprintln!(
+                        "ble succ _ <= 0: false work={}",
+                        before - self.store.remaining
+                    );
+                    return Ok(Some(self.monomorphic(op.boolean.first)));
+                }
+                (NatHead::Digits(first), NatHead::Digits(second)) => break (first, second),
+                (NatHead::Successor(term), NatHead::Digits(second)) => {
+                    let Some(first) = self.successor_digits(term, op.nat, fuel)? else {
+                        return Ok(None);
+                    };
+                    break (first, second);
+                }
+                (NatHead::Digits(first), NatHead::Successor(term)) => {
+                    let Some(second) = self.successor_digits(term, op.nat, fuel)? else {
+                        return Ok(None);
+                    };
+                    break (first, second);
+                }
+            }
         };
         let Some(result) = ble::compare(&left, &right) else {
             return Ok(None);
@@ -238,36 +277,47 @@ impl Checker<'_> {
         Ok(())
     }
 
-    fn closed_nat(&mut self, mut term: Id, nat: Family, fuel: usize) -> Checked<Option<Vec<u8>>> {
-        let mut successors = 0;
+    fn nat_head(&mut self, term: Id, nat: Family, fuel: usize) -> Checked<Option<NatHead>> {
         let succ = self.monomorphic(nat.second);
+        let head = self.whnf(term, fuel)?;
+        match self.store.nodes[head] {
+            Node::Nat(value) if value.family == nat.owner => {
+                let small;
+                let digits = match value.value {
+                    Magnitude::Small(number) => {
+                        small = number.to_string();
+                        small.as_bytes()
+                    }
+                    Magnitude::Interned(index) => self.store.arena.digits[index as usize].as_ref(),
+                };
+                self.charge_digits(digits.len())?;
+                Ok(Some(NatHead::Digits(digits.to_vec())))
+            }
+            Node::Const(name, levels)
+                if name == nat.first && self.store.levels[levels].is_empty() =>
+            {
+                Ok(Some(NatHead::Digits(vec![b'0'])))
+            }
+            Node::App(function, arg) if function == succ => Ok(Some(NatHead::Successor(arg))),
+            _ => Ok(None),
+        }
+    }
+
+    fn successor_digits(
+        &mut self,
+        mut term: Id,
+        nat: Family,
+        fuel: usize,
+    ) -> Checked<Option<Vec<u8>>> {
+        let mut successors = 1;
         let mut digits = loop {
-            let head = self.whnf(term, fuel)?;
-            match self.store.nodes[head] {
-                Node::Nat(value) if value.family == nat.owner => {
-                    let small;
-                    let digits = match value.value {
-                        Magnitude::Small(number) => {
-                            small = number.to_string();
-                            small.as_bytes()
-                        }
-                        Magnitude::Interned(index) => {
-                            self.store.arena.digits[index as usize].as_ref()
-                        }
-                    };
-                    self.charge_digits(digits.len())?;
-                    break digits.to_vec();
-                }
-                Node::Const(name, levels)
-                    if name == nat.first && self.store.levels[levels].is_empty() =>
-                {
-                    break vec![b'0'];
-                }
-                Node::App(function, arg) if function == succ => {
+            match self.nat_head(term, nat, fuel)? {
+                Some(NatHead::Digits(value)) => break value,
+                Some(NatHead::Successor(arg)) => {
                     successors += 1;
                     term = arg;
                 }
-                _ => return Ok(None),
+                None => return Ok(None),
             }
         };
         for _ in 0..successors {

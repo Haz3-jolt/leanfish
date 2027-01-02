@@ -9,6 +9,12 @@ theorem bleOpen (left right : Nat) :
     Nat.ble (Nat.succ left) (Nat.succ right) = Nat.ble left right := rfl
 theorem bleCarry : Nat.ble (Nat.succ 99999999999999999999) 99999999999999999999 = false := rfl
 theorem bleClosedZero : Nat.ble Nat.zero (Nat.succ Nat.zero) = true := rfl
+theorem bleLazyRight : Nat.ble Nat.zero
+    (Nat.rec (motive := fun _ => Nat) Nat.zero (fun _ acc => acc) (nat_lit 1)) = true := rfl
+theorem bleLazyLeft : Nat.ble
+    (Nat.succ (Nat.rec (motive := fun _ => Nat) Nat.zero (fun _ acc => acc) (nat_lit 1)))
+    Nat.zero = false := rfl
+theorem bleLazyStep : Nat.ble (Nat.succ Nat.zero) (Nat.succ (nat_lit 37)) = true := rfl
 
 theorem determinesComparison (op : Nat → Nat → Bool)
     (base : ∀ right, op 0 right = true)
