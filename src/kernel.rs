@@ -8,6 +8,8 @@ mod definition;
 mod enumeration;
 #[cfg(any(test, kani))]
 mod eta;
+#[cfg(any(test, kani))]
+mod nat_mul_div;
 mod opaque;
 pub(crate) mod product;
 mod structure;
