@@ -3,7 +3,7 @@
 **Target, not a proved theorem:** exit 0 implies a completely decoded stream
 and a derivation for every declaration, in its actual context, with no imported
 axioms. For the release checker, only the [bounded export profile checks](export31.md),
-the bounded lookup, application, parameter pairing, level and prefix lemmas below,
+the bounded lookup, application, beta, parameter pairing, level and prefix lemmas below,
 the [definition lemmas](definitions.md), [scoped product steps](products.md),
 the [inductive telescope, binder and eligibility lemmas](inductives.md), selected [structure](structures.md)
 and [enumeration rules](enumerations.md), [singleton elimination](singletons.md)
@@ -228,15 +228,16 @@ context is well formed.
   `apply` in `src/context.rs` requires a nonempty codomain and compares the
   entire argument type with `[A]` (expanded for an arrow) before substituting.
   Truncate to the returned length and expand any arrow result. For a `Sort`
-  domain the argument must be a type variable `#k` of that same sort or a
-  checked proposition arrow for `Sort 0`. For other domains it can be a term:
-  no type in this fragment can
-  mention that term, but removing the binder still changes indices.
+  domain the argument must reduce to a type variable or sort of that type,
+  or a checked proposition arrow for `Sort 0`. For other domains it can be
+  a term: no type in this fragment can mention that term, but removing the
+  binder still changes indices.
 
 At depth `d` under the removed binder (zero at the next domain), sorts
 and indices below `d` are unchanged. Indices above `d` decrease by one.
-An index equal to `d` denotes the removed variable: replace it with `k + d`
-to avoid capture, lifting both endpoints for an arrow replacement. Decline
+An index equal to `d` denotes the removed variable: insert a sort unchanged,
+replace `#k` arguments with `#(k + d)` to avoid capture, or lift both
+endpoints for an arrow replacement. Decline
 arrow replacements into vectors already containing arrows. Fail if this
 needs a missing variable, a proof as a type,
 or an overflowing index. A failed substitution discards the whole inference.
@@ -244,8 +245,10 @@ or an overflowing index. A failed substitution discards the whole inference.
 `check_simple` requires structural equality of the two complete vectors,
 independent of names or `ExprId`. Both traversals are iterative; `infer`
 uses frames to return from lambda bodies and to visit both operands of an
-application in order. There is no judgment cache,
-conversion oracle, reduction or implicit axiom. For example expression 1 in
+application in order. Recursor judgments are cached only within one inference
+and binder prefix. There is no external conversion oracle or implicit axiom.
+See [head beta](beta.md) for checked
+applications in domains and conclusions. For example expression 1 in
 the fixture denotes `P` in the inner annotation but `h` in the body. The type
 of `h` was stored as `Var(0)` and becomes `Var(1)` in the body.
 
@@ -357,10 +360,13 @@ release authorization. The recursive field checks
 (`only_uniform_direct_fields`, `recursive_calls_in_field_order`)
 exercise `src/export/recursive/field.rs`; `direct_call_operand` exercises
 the production matcher for a recursive argument.
+The [beta head step](beta.md) runs in the release checker.
 The [Nat eligibility](nat-eligibility.md) proofs do not authorize release acceptance.
 Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
 failed checks and four satisfied covers for lookup and each prefix harness,
-five for application, three each for `guarded_level_rules`,
+six for `application_and_substitution`, two for `checked_head_step_short`,
+eight each for `checked_head_step` and its one- and two-binder variants,
+three each for `guarded_level_rules`,
 `exact_simultaneous_bindings` and `complete_signature`, and two each
 for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
 The eight [shared inference harnesses](products.md) also check let and projection
@@ -415,10 +421,11 @@ The harness scans the four possible result positions up to (but excluding)
 the domain, computing depth from position and checking the lifted sum in
 `u128`. The driver checks the full domain once
 with MiniSat, as does `bash scripts/test-application-and-substitution.sh`
-after Kani setup. The five covers
+after Kani setup. The six covers
 witness mismatch, overflow, simultaneous lifting under at least two binders
-with lowering and preservation, lowering for a non-variable proof and
-successful substitution of an arrow below a binder.
+with lowering and preservation, sort insertion under at least two binders,
+lowering for a non-variable proof and successful substitution of an arrow
+below a binder.
 
 On Linux, `bash scripts/test-application-load.sh` pins the standalone
 script and two CPU competitors to one allowed CPU with `taskset`. All three
@@ -431,9 +438,10 @@ consecutive pairs at the same 120-second and 4-GiB limits, not fallback
 retries. `short_application_and_substitution` unrolls lengths `0..=4` and
 `full_application_and_substitution` checks length `5`. Together they exhaust
 the original lengths. All three harnesses use the same assertions, arbitrary
-entries, arity and replacement, and unwind bound 6. Each must satisfy all five
+entries, arity and replacement, and unwind bound 6. Each must satisfy all six
 covers; mismatch is witnessed at length two except in the length-five partition.
 The executable imposes no such length bounds.
+The [head-step proof](beta.md) also checks substitution into the body.
 
 ### `exact_simultaneous_bindings`
 
@@ -503,7 +511,8 @@ Exit 2 declines other format versions, universe resource limits,
 mutual definitions, axioms, unsafe or partial definitions, opaque declarations,
 quotients, inductives outside the [supported schemas](inductives.md), unchecked
 lets and projections, unauthenticated natural literals, unchecked `optParam`
-constructor annotations, other literal kinds and expression metadata. Shared conversion
+constructor annotations, other literal kinds, expression metadata and work
+limits when neither head beta nor shared inference can finish. Shared conversion
 does not replace exact checks on generated recursor and rule annotations.
 Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the
