@@ -59,8 +59,8 @@ These bounds do not restrict the executable. The existing guarded-atom proof
 is separate. Decoding, whole normal forms, interning, context construction,
 inference, publication and EOF handling remain outside these proofs.
 
-Only the [`complete_signature` harness](../src/kernel/definition.rs) selects
-MiniSat explicitly. Its three cover goals show that both outcomes are
+Of these two harnesses, only [`complete_signature`](../src/kernel/definition.rs)
+selects MiniSat explicitly. Its three cover goals show that both outcomes are
 reachable. The accepting case matches five entries with a variable as the
 result. In both rejecting cases the results match, but either the single
 domain types differ or only one signature has a domain.
