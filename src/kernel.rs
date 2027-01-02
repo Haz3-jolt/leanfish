@@ -5,6 +5,8 @@ use crate::level::{LevelId, Scope};
 use crate::term::{Arena, Expr, ExprId, Recursor, Theorem};
 
 mod definition;
+#[cfg(any(test, kani))]
+pub(crate) mod delta;
 mod enumeration;
 #[cfg(any(test, kani))]
 mod eta;

@@ -39,6 +39,7 @@ for harness in export::inductive::{motive_universes,schema::binder_relocation,fo
                kernel::eta::proofs::fresh_index kernel::eta::proofs::typed_expansion \
                kernel::safety::safety_permissions kernel::safety::safe_prefix_publication \
                kernel::definition::complete_signature level::product_universes \
+               kernel::delta::checked_delta_step \
                nat_eligibility::proof::{addition_and_scope,multiplication_dependency,ordered_equality} \
                kernel::recursor_key kernel::saturated_spine kernel::structure::structure_application \
                kernel::enumeration::{enumeration_application,enumeration_forwarding} \
