@@ -60,5 +60,8 @@ done
 for harness in uniform_prefix_at_depth no_family_in_indices; do
     timeout -k 10s 120s kani examples/recursive_indexed/spine.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
+for harness in eligible_positions nested_spines; do
+    timeout -k 10s 120s kani examples/nested/rules.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
+done
 exit
 }

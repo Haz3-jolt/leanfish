@@ -59,7 +59,7 @@ done
 [[ $status == 0 && ! -e target/kani/kani-release.tar.gz ]]
 for pid in "${pids[@]:2}"; do
     log="target/harnesses-$pid"
-    [[ $(sort -u "$log" | wc -l) -ge 76 ]]
+    [[ $(sort -u "$log" | wc -l) -ge 78 ]]
     for harness in kernel::recursor_key kernel::saturated_spine kernel::structure::structure_application lifted_field structure_rule \
                    kernel::product::proofs::{let_lookup,nested_zeta} \
                    kernel::product::conversion::proofs::{natural_successor,beta_zeta,projection_and_iota,structure_eta_guard,proof_irrelevance} \
@@ -77,7 +77,7 @@ for pid in "${pids[@]:2}"; do
                    export::structure::natural::natural_identity natural::{decimal_and_typing,decimal_overflow} \
                    indexed::schema::proof::indexed_{constructor,elimination,computation} export::recursive::direct_call_operand \
                    strictly_positive_function_fields occurrence::higher_order_ih_preserves_bindings \
-                   uniform_prefix_at_depth no_family_in_indices; do
+                   uniform_prefix_at_depth no_family_in_indices eligible_positions nested_spines; do
         grep -Fq -- "--harness $harness --exact" "$log"
     done
     grep -Fxq -- '-k 10s 120s cargo kani --lib --target-dir target/proof --harness kernel::definition::complete_signature --exact --output-format terse' "$log"
