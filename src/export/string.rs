@@ -4,6 +4,7 @@ use crate::Declarations;
 use std::collections::BTreeMap;
 use std::io::BufRead;
 
+mod encoder;
 #[cfg(kani)]
 mod proofs;
 
@@ -67,6 +68,7 @@ enum Shape<'a> {
     Apply(&'static str, &'a [Universe], &'a [Shape<'a>]),
     Pi(&'a Shape<'a>, &'a Shape<'a>),
     Lam(&'a Shape<'a>, &'a Shape<'a>),
+    Let(&'a Shape<'a>, &'a Shape<'a>, &'a Shape<'a>),
     Nat(u32),
 }
 
@@ -79,7 +81,7 @@ struct Schema<'a, Resolve, Lookup> {
 use Shape::*;
 use Universe::*;
 
-fn constant(name: &'static str) -> Shape<'static> {
+const fn constant(name: &'static str) -> Shape<'static> {
     Apply(name, &[], &[])
 }
 
@@ -109,6 +111,11 @@ where
             (Pi(first, rest), Expr::Pi { domain, body })
             | (Lam(first, rest), Expr::Lam { domain, body }) => {
                 self.matches(*domain, first, decl) && self.matches(*body, rest, decl)
+            }
+            (Let(domain, binding, rest), Expr::Let { ty, value, body }) => {
+                self.matches(*ty, domain, decl)
+                    && self.matches(*value, binding, decl)
+                    && self.matches(*body, rest, decl)
             }
             (Apply(path, universes, args), _) => {
                 for arg in args.iter().rev() {
@@ -166,13 +173,21 @@ where
         Some(name)
     }
 
-    fn definition(&self, path: &str, ty: Shape, body: Option<Shape>) -> Option<()> {
+    fn definition(&self, path: &str, ty: Shape, body: Shape) -> Option<()> {
         let decl = (self.lookup)((self.resolve)(NameId(0), path)?)?;
         let value = decl.body?;
         (decl.params.is_empty()
             && self.matches(decl.ty, &ty, decl)
-            && body.is_none_or(|expected| self.matches(value, &expected, decl)))
+            && self.matches(value, &body, decl))
         .then_some(())
+    }
+
+    fn encoder(&self) -> Option<()> {
+        self.definition(
+            "String.utf8EncodeChar",
+            Pi(&constant("Char"), &encoder::BYTE_LIST),
+            encoder::BODY,
+        )
     }
 
     fn string(&self) -> Option<NameId> {
@@ -204,7 +219,6 @@ pub(super) fn authenticate(
         lookup: |name| declarations.get(&name),
     };
     let universe = Sort(SuccParam);
-    let byte = constant("UInt8");
     let bytes = constant("ByteArray");
     let chars = Apply("List", &[Zero], &[constant("Char")]);
     schema.family(
@@ -311,11 +325,7 @@ pub(super) fn authenticate(
             ),
         )],
     )?;
-    schema.definition(
-        "String.utf8EncodeChar",
-        Pi(&constant("Char"), &Apply("List", &[Zero], &[byte])),
-        None,
-    )?;
+    schema.encoder()?;
     let encoded = Apply(
         "List.flatMap",
         &[Zero, Zero],
@@ -329,14 +339,14 @@ pub(super) fn authenticate(
     schema.definition(
         "List.utf8Encode",
         Pi(&chars, &bytes),
-        Some(Lam(
+        Lam(
             &chars,
             &Apply(
                 "ByteArray.mk",
                 &[],
                 &[Apply("Array.mk", &[Zero], &[constant("UInt8"), encoded])],
             ),
-        )),
+        ),
     )?;
     let equation = Apply(
         "Eq",

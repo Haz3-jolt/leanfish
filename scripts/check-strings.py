@@ -85,11 +85,13 @@ for project in [False, True]:
 for payload in [br'"\ud800"', br'"\udfff"', br'"\ud800\u0061"', b'"\xc0\x80"', b'"\xff"']:
     check(prefix + b'{"ie":%d,"strVal":%s}\n' % (first, payload), 1, b"malformed:")
 
-def decline_forgery(forged):
+
+def decline_forgery(forged, lean=False):
     data = ("\n".join(map(json.dumps, forged)) + "\n").encode()
-    check(data, 0, lean=False)
-    check(data + b'{"ie":%d,"strVal":""}\n' % first, 2,
-          b"unsupported: unchecked string prelude", lean=False)
+    check(data, 0, lean=lean)
+    for text in (b"", b"x"):
+        check(data + b'{"ie":%d,"strVal":"%s"}\n' % (first, text), 2,
+              b"unsupported: unchecked string prelude", lean=False)
 
 
 for name in ["String.ofByteArray", "ByteArray.mk", "Array.mk", "UInt8.ofBitVec",
@@ -108,6 +110,20 @@ contents = expressions[array]["app"]["arg"]
 byte = expressions[expressions[array]["app"]["fn"]]["app"]["arg"]
 nil = next(expr["ie"] for expr in expressions if expr.get("const") ==
            {"name": names.index("List.nil"), "us": [0]})
+char_encoder = next(record["def"] for record in records
+                    if record.get("def", {}).get("name") == names.index("String.utf8EncodeChar"))
+char_body = expressions[expressions[char_encoder["value"]]["lam"]["body"]]
+original = char_body.pop("letE")
+char_body["app"] = {"fn": nil, "arg": byte}
+decline_forgery(records, lean=True)
+del char_body["app"]
+char_body["letE"] = original
+
+lead, = (expr for expr in expressions if expr.get("natVal") == "240")
+lead["natVal"] = "241"
+decline_forgery(records, lean=True)
+lead["natVal"] = "240"
+
 expressions[contents]["app"] = {"fn": nil, "arg": byte}
 decline_forgery(records)
 

@@ -176,6 +176,81 @@ fn constructor() {
 }
 
 #[kani::proof]
+#[kani::unwind(24)]
+fn encoder() {
+    use crate::term::model_expr_id as id;
+    let present: bool = kani::any();
+    let byte: NameId = kani::any();
+    let index: usize = kani::any();
+    let nil: NameId = kani::any();
+    let name = NameId(5);
+    let resolve = |_: NameId, path: &str| match path {
+        "Char" => Some(NameId(1)),
+        "UInt8" => Some(NameId(2)),
+        "List" => Some(NameId(3)),
+        "List.nil" => Some(NameId(4)),
+        "String.utf8EncodeChar" => Some(name),
+        _ => None,
+    };
+    let monomorphic = |name| Expr::Const {
+        name,
+        levels: Box::new([]),
+    };
+    let list_const = |name| Expr::Const {
+        name,
+        levels: Box::new([LevelId::ZERO]),
+    };
+    let app = |function, argument| Expr::App {
+        function: id(function),
+        argument: id(argument),
+    };
+    let arena = Arena::model(vec![
+        monomorphic(NameId(1)),
+        monomorphic(byte),
+        list_const(NameId(3)),
+        list_const(nil),
+        app(2, 1),
+        app(3, 1),
+        Expr::BVar(index),
+        Expr::Let {
+            ty: id(4),
+            value: id(5),
+            body: id(6),
+        },
+        Expr::Lam {
+            domain: id(0),
+            body: id(5),
+        },
+        Expr::Pi {
+            domain: id(0),
+            body: id(4),
+        },
+    ]);
+    let decl = Signature {
+        name,
+        params: vec![],
+        ty: id(9),
+        body: present.then_some(id(8)),
+        inductive: None,
+        recursor: None,
+    };
+    let schema = Schema {
+        resolve,
+        arena: &arena,
+        lookup: |target| (target == name).then_some(&decl),
+    };
+    assert!(schema.encoder().is_none());
+    let empty = Apply("List.nil", &[Zero], &[constant("UInt8")]);
+    let binding = Let(&encoder::BYTE_LIST, &empty, &Var(0));
+    let exact = byte == NameId(2) && nil == NameId(4);
+    assert_eq!(schema.matches(id(7), &binding, &decl), exact && index == 0);
+    kani::cover!(exact && index == 0);
+    kani::cover!(present && exact);
+    kani::cover!(index == 1);
+    kani::cover!(!present);
+}
+
+#[kani::proof]
 fn projection() {
     let checked = prelude();
     let available: bool = kani::any();

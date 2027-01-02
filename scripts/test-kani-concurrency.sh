@@ -68,11 +68,11 @@ application_command() {
 application_command application_and_substitution > target/one-shot
 for pid in "${pids[@]:2}"; do
     log="target/harnesses-$pid"
-    [[ $(sort -u "$log" | wc -l) -ge 87 ]]
+    [[ $(sort -u "$log" | wc -l) -ge 88 ]]
     grep -F application_and_substitution "$log" | diff -u target/one-shot -
     for harness in kernel::recursor_key kernel::saturated_spine kernel::structure::structure_application lifted_field structure_rule \
                    kernel::product::proofs::{let_lookup,nested_zeta} \
-                   export::string::proofs::{constructor,scalar_and_typing,projection} \
+                   export::string::proofs::{constructor,encoder,scalar_and_typing,projection} \
                    kernel::product::conversion::proofs::{natural_successor,beta_zeta,projection_and_iota,structure_eta_guard,proof_irrelevance} \
                    kernel::product::proofs::{aligned_binders,variable_lift,variable_edits,spine_edits,let_and_projection_cutoffs,projection_selection} \
                    export::inductive::formation::{singleton_elimination,saturated_selector,optional_field_annotation} \

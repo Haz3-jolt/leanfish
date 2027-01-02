@@ -13,8 +13,9 @@ family recognition on a four-signature model, decimal decoding and decrement
 through four bytes, the authenticated small successor view and preservation of
 a closed leaf when mapping binder children. Decimal interning is assumed.
 For [string literals](strings.md), bounded checks cover a String constructor
-model, scalar UTF-8 keys, conditional typing, closed leaves and field-zero
-projection. They do not prove the full prelude, interning or JSON decoding.
+model, rejection of a constant-empty character encoder, let matching, scalar
+UTF-8 keys, conditional typing, closed leaves and field-zero projection.
+They do not prove the full prelude, interning or JSON decoding.
 For [closed Nat.ble](nat-ble.md), Kani checks comparison and increment on
 one- and two-digit inputs. Lean proves the three equations determine order;
 the Rust authorization, digit interning and dispatch are not formally verified.
@@ -377,7 +378,7 @@ The eta and Prop elimination pairs have seven covers each. The two
 recursive-field harnesses have three and the operand harness has three more.
 The two [export profile harnesses](export31.md) have five.
 The three [indexed harnesses](indexed.md) have eight covers.
-The three [string harnesses](strings.md) have thirteen covers.
+The four [string harnesses](strings.md) have seventeen covers.
 The four natural arithmetic harnesses have seventeen covers.
 The seven shared inductive harnesses have twenty covers: three for motive
 universe selection, two for binder relocation, two for [prefix application
