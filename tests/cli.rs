@@ -12,12 +12,16 @@ mod indexed;
 mod inductives;
 #[path = "cli/lets.rs"]
 mod lets;
+#[path = "cli/nat_mul_div.rs"]
+mod nat_mul_div;
 #[path = "cli/naturals.rs"]
 mod naturals;
 #[path = "cli/products.rs"]
 mod products;
 #[path = "cli/projections.rs"]
 mod projections;
+#[path = "cli/prop_elim.rs"]
+mod prop_elim;
 #[path = "cli/recursive.rs"]
 mod recursive;
 #[path = "cli/singleton.rs"]
