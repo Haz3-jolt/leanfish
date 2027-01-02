@@ -421,14 +421,18 @@ impl<'de> Deserialize<'de> for Line {
 
 impl Line {
     fn canonical_binder(mut input: &str) -> Option<Self> {
-        fn field<'a>(input: &mut &'a str, separator: char) -> Option<&'a str> {
+        fn separate(input: &mut &str, separator: char) -> Option<()> {
             let rest = input.strip_prefix(separator)?;
-            let rest = rest.strip_prefix(' ').unwrap_or(rest).strip_prefix('"')?;
-            let end = rest.bytes().position(|byte| byte == b'"')?;
-            let (key, suffix) = rest.split_at(end);
-            let value = suffix.strip_prefix("\":")?;
+            *input = rest.strip_prefix(' ').unwrap_or(rest);
+            Some(())
+        }
+
+        fn field(input: &mut &str, token: &str) -> bool {
+            let Some(value) = input.strip_prefix(token) else {
+                return false;
+            };
             *input = value.strip_prefix(' ').unwrap_or(value);
-            Some(key)
+            true
         }
 
         fn index(input: &mut &str) -> Option<u32> {
@@ -453,15 +457,18 @@ impl Line {
         fn binder(input: &mut &str) -> Option<Object<Binder>> {
             let (mut name, mut ty, mut body, mut info) = (None, None, None, None);
             for separator in ['{', ',', ',', ','] {
-                match field(input, separator)? {
-                    "name" => name = Some(index(input)?),
-                    "type" => ty = Some(index(input)?),
-                    "body" => body = Some(index(input)?),
-                    "binderInfo" => {
-                        *input = input.strip_prefix(r#""default""#)?;
-                        info = Some(Cow::Borrowed("default"));
-                    }
-                    _ => return None,
+                separate(input, separator)?;
+                if field(input, r#""name":"#) {
+                    name = Some(index(input)?);
+                } else if field(input, r#""type":"#) {
+                    ty = Some(index(input)?);
+                } else if field(input, r#""body":"#) {
+                    body = Some(index(input)?);
+                } else if field(input, r#""binderInfo":"#) {
+                    *input = input.strip_prefix(r#""default""#)?;
+                    info = Some(Cow::Borrowed("default"));
+                } else {
+                    return None;
                 }
             }
             *input = input.strip_prefix('}')?;
@@ -475,10 +482,15 @@ impl Line {
 
         let (mut ie, mut term) = (None, None);
         for separator in ['{', ','] {
-            match field(&mut input, separator)? {
-                "ie" => ie = Some(index(&mut input)?),
-                kind @ ("lam" | "forallE") => term = Some((kind, binder(&mut input)?)),
-                _ => return None,
+            separate(&mut input, separator)?;
+            if field(&mut input, r#""ie":"#) {
+                ie = Some(index(&mut input)?);
+            } else if field(&mut input, r#""lam":"#) {
+                term = Some(("lam", binder(&mut input)?));
+            } else if field(&mut input, r#""forallE":"#) {
+                term = Some(("forallE", binder(&mut input)?));
+            } else {
+                return None;
             }
         }
         if !matches!(input, "}" | "}\n") {
@@ -993,6 +1005,30 @@ mod binder_tests {
             &format!("{LAM}\n{{"),
             Err(Malformed("invalid export record")),
         );
+    }
+
+    #[test]
+    fn canonical_binder_requires_exact_keys() {
+        for line in BINDERS {
+            for key in ["ie", "lam", "forallE", "name", "type", "body", "binderInfo"] {
+                let token = format!(r#""{key}":"#);
+                if !line.contains(&token) {
+                    continue;
+                }
+                for (offset, _) in token.char_indices() {
+                    for replacement in ["", "x", "λ", "💡", ":", "\""] {
+                        let mut changed = token.clone();
+                        changed.replace_range(offset..=offset, replacement);
+                        if changed == token {
+                            continue;
+                        }
+                        let input = line.replace(&token, &changed);
+                        assert!(Line::canonical_binder(&input).is_none(), "{input}");
+                        assert!(serde_json::from_str::<Line>(&input).is_err(), "{input}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
