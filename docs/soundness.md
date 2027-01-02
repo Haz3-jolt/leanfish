@@ -411,11 +411,22 @@ a mismatched argument vector, or a substitution failure as
 defined above. Otherwise it returns the old length minus one, and every
 component of that prefix equals the specified substitution. The harness
 checks positions from the result outward, computing depth from position
-and checking the lifted sum in `u128`. It uses unwind bound 6. Covers
+and checking the lifted sum in `u128`. The driver checks the full domain once
+with MiniSat, as does `bash scripts/test-application-and-substitution.sh`
+after Kani setup. The six covers
 witness mismatch, overflow, simultaneous lifting under at least two binders
-with lowering and preservation, sort insertion, lowering for a non-variable proof and
-successful substitution of an arrow below a binder.
-Neither harness's length bounds are imposed by the executable.
+with lowering and preservation, sort insertion under at least two binders,
+lowering for a non-variable proof and successful substitution of an arrow
+below a binder.
+
+Separately, `bash scripts/test-application-partitions.sh` requires three
+consecutive pairs at the same 120-second and 4-GiB limits, not fallback
+retries. `short_application_and_substitution` unrolls lengths `0..=4` and
+`full_application_and_substitution` checks length `5`. Together they exhaust
+the original lengths. All three harnesses use the same assertions, arbitrary
+entries, arity and replacement, and unwind bound 6. Each must satisfy all six
+covers; mismatch is witnessed at length two except in the length-five partition.
+The executable imposes no such length bounds.
 The [head-step proof](beta.md) also checks substitution into the body.
 
 ### `exact_simultaneous_bindings`
