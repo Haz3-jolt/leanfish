@@ -86,6 +86,11 @@ fn check_records<R: BufRead>(
                 recursor: None,
             },
         );
+        if body.is_some() {
+            arena.native.publish(declaration.name, |parent, child| {
+                decoder.child(parent, child)
+            });
+        }
     }
     arena.check_pending()?;
     if declarations.is_empty() {

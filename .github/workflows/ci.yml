@@ -33,6 +33,7 @@ jobs:
           prefix=$(elan run "$ELAN_TOOLCHAIN" lean --print-prefix)
           export PATH="$prefix/bin:$PATH"
           bash scripts/check-naturals.sh
+          bash scripts/check-nat-ble.sh --fixtures
           bash scripts/check-structures.sh
           init=$ELAN_HOME/init-only
           mkdir -p "$init"/{bin,lib/lean}
