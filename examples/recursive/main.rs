@@ -1,4 +1,4 @@
-mod check;
+pub mod check;
 #[path = "../../src/export/inductive/equation.rs"]
 pub(crate) mod equation;
 pub mod input;
@@ -70,7 +70,7 @@ pub fn validate(input: impl Read) -> Result<(usize, usize)> {
 }
 
 #[cfg(not(test))]
-fn main() -> std::process::ExitCode {
+pub fn main() -> std::process::ExitCode {
     use std::io::Write;
     let (reason, code) = match validate(std::io::stdin().lock()) {
         Ok((groups, folds)) => (
