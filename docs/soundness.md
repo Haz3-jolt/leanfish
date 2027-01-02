@@ -321,9 +321,10 @@ two-field structures, enumeration use and shared recursor universe selection
 (4 GiB virtual memory per process, GNU `timeout` at 120 s per harness).
 
 The original [function eta](eta.md) and [projection](projections.md) harnesses
-exercise test/Kani-only modules. The [Prop elimination](prop-elim.md) harnesses
-check an isolated rule, not the release decision to allow large elimination.
-The recursive field checks
+exercise test/Kani-only modules. So do the [natural arithmetic harnesses](nat-mul-div.md#bounded-evidence):
+they assume evidence for the operation, not provided by the release checker.
+The [Prop elimination](prop-elim.md) harnesses check an isolated rule, not
+the release decision to allow large elimination. The recursive field checks
 (`only_uniform_direct_fields`, `recursive_calls_in_field_order`)
 exercise `src/export/recursive/field.rs`; `direct_call_operand` exercises
 the production matcher for a recursive argument.
@@ -350,6 +351,7 @@ operand harness has three more. The [standalone occurrence proofs](recursive.md#
 have five covers between them.
 The two [export profile harnesses](export31.md) have five.
 The three [indexed harnesses](indexed.md) have eight covers.
+The four natural arithmetic harnesses have seventeen covers.
 The five shared inductive harnesses have thirteen covers: three for motive
 universe selection, two for binder relocation, two for [prefix application
 comparison](inductives.md), two for large elimination
