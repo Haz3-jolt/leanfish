@@ -510,6 +510,37 @@ fn checked_members_and_downstream_definition() {
 }
 
 #[test]
+fn structure_rules_do_not_skip_let_bindings() {
+    let field = change(
+        BOX,
+        r#"{"inductive"#,
+        r#"{"ie":28,"letE":{"name":0,"type":0,"value":2,"body":2,"nondep":false}}
+{"ie":29,"forallE":{"binderInfo":"default","body":5,"name":4,"type":28}}
+{"ie":30,"forallE":{"binderInfo":"implicit","body":29,"name":2,"type":0}}
+{"inductive"#,
+    );
+    let (result, _, entries) = run(&mutate(&field, None, "/inductive/ctors/0/type", json!(30)));
+    assert_eq!(result, Err(Invalid("inductive eliminator or rule")));
+    assert!(entries.is_empty());
+
+    let rule = json!({"ie":27,"letE":{"name":0,"type":0,"value":0,"body":26,"nondep":false}});
+    let (result, _, entries) = run(&mutate(BOX, Some(27), "", rule));
+    assert_eq!(result, Err(Invalid("inductive eliminator or rule")));
+    assert!(entries.is_empty());
+
+    let (prefix, _) = STRUCTURES.split_once(r#"{"ie":67,"lam""#).unwrap();
+    let shifted = format!(
+        r#"{prefix}{{"ie":67,"letE":{{"name":0,"type":4,"value":2,"body":66,"nondep":false}}}}
+{{"ie":68,"lam":{{"binderInfo":"default","body":67,"name":21,"type":2}}}}
+{{"ie":69,"lam":{{"binderInfo":"default","body":68,"name":3,"type":0}}}}
+{{"def":{{"all":[20],"hints":{{"regular":1}},"levelParams":[2],"name":20,"safety":"safe","type":57,"value":69}}}}"#
+    );
+    let (result, _, entries) = run(&shifted);
+    assert_eq!(result, Err(Invalid("product type mismatch")));
+    assert_eq!(entries.len(), 6);
+}
+
+#[test]
 fn failed_projection_preserves_the_checked_prefix() {
     let input = include_str!("../tests/fixtures/prod-snd.ndjson");
     let (prefix, _) = input.split_once(r#"{"in":16,"#).unwrap();
