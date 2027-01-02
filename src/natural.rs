@@ -206,6 +206,21 @@ fn decimal_overflow() {
     kani::cover!(exact == u64::from(u32::MAX) + 1);
 }
 
+impl Decimals {
+    pub(crate) fn computed(&self, local: &mut Self, number: u64) -> Result<Magnitude, CheckError> {
+        if let Ok(small) = u32::try_from(number) {
+            return Ok(Magnitude::Small(small));
+        }
+        let digits = number.to_string();
+        let key = digits.as_bytes();
+        let index = match self.ids.get(key) {
+            Some(&id) => id,
+            None => local.intern(key, self.digits.len())?,
+        };
+        Ok(Magnitude::Interned(index))
+    }
+}
+
 #[test]
 #[ignore = "requires the supplied Mathlib prefix and integrated projection kernel"]
 fn mathlib_literal_declarations() {

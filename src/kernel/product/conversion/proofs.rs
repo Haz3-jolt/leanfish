@@ -1,6 +1,30 @@
 use super::*;
 
 #[kani::proof]
+fn whnf_budget() {
+    use super::super::{charge_visit, enter_frame};
+    let visits: usize = kani::any();
+    let depth: usize = kani::any();
+    let mut remaining = visits;
+    let entry = enter_frame(&mut remaining, depth);
+    assert_eq!(entry.is_ok(), visits > 0 && depth > 0);
+    if let Ok(child) = entry {
+        assert_eq!(child, depth - 1);
+        assert_eq!(remaining, visits - 1);
+        let tail = charge_visit(&mut remaining);
+        assert_eq!(tail.is_ok(), visits > 1);
+        if tail.is_ok() {
+            assert_eq!(remaining, visits - 2);
+            let nested = enter_frame(&mut remaining, child);
+            assert_eq!(nested.is_ok(), visits > 2 && depth > 1);
+            kani::cover!(depth == 1 && visits > 2 && nested.is_err());
+            kani::cover!(nested == Ok(0));
+        }
+        kani::cover!(tail.is_err());
+    }
+}
+
+#[kani::proof]
 fn beta_zeta() {
     let node: Node = kani::any();
     let args: [Id; 3] = kani::any();

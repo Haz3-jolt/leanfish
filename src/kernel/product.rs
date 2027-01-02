@@ -261,6 +261,7 @@ pub(crate) struct Checker<'a> {
     declared_types: HashMap<NameId, DeclaredType>,
     native_disabled: bool,
     ble_checked: Option<bool>,
+    power_checked: Option<bool>,
     store: Store<'a>,
 }
 
@@ -331,6 +332,16 @@ struct SortAlias {
     sorts: HashMap<Vec<usize>, usize>,
 }
 
+fn charge_visit(remaining: &mut usize) -> Checked<()> {
+    *remaining = remaining.checked_sub(1).ok_or(LIMIT)?;
+    Ok(())
+}
+
+fn enter_frame(remaining: &mut usize, fuel: usize) -> Checked<usize> {
+    charge_visit(remaining)?;
+    fuel.checked_sub(1).ok_or(LIMIT)
+}
+
 impl Store<'_> {
     fn intern(&mut self, node: Node) -> Id {
         *self.ids.entry(node).or_insert_with(|| {
@@ -347,13 +358,11 @@ impl Store<'_> {
     }
 
     fn visit(&mut self) -> Checked<()> {
-        self.remaining = self.remaining.checked_sub(1).ok_or(LIMIT)?;
-        Ok(())
+        charge_visit(&mut self.remaining)
     }
 
     fn step(&mut self, fuel: usize) -> Checked<usize> {
-        self.visit()?;
-        fuel.checked_sub(1).ok_or(LIMIT)
+        enter_frame(&mut self.remaining, fuel)
     }
 
     fn spine(&mut self, mut function: ExprId, argument: ExprId) -> Checked<(ExprId, Vec<ExprId>)> {
@@ -599,6 +608,7 @@ impl<'a> Checker<'a> {
             declared_types: HashMap::new(),
             native_disabled: false,
             ble_checked: None,
+            power_checked: None,
             store: Store {
                 arena,
                 declarations,

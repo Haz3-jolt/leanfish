@@ -147,3 +147,30 @@ full digit length before copying, interned predecessors locally and checked
 budget failure and pending-expression rollback. Neither probe adds a
 production reduction rule; the next mismatch is not a claim that Lean's
 export is invalid.
+
+## Closed powers
+
+Names select a candidate, not a reduction. Require the published Nat witness,
+the checked family and recursor, and transparent monomorphic definitions of
+add, mul and pow with the exact binary Nat type. With all native rules disabled,
+check these conversions under two fresh Nat binders `a, n`:
+
+| Operation | At zero | At `succ n` |
+| --- | --- | --- |
+| `add a` | `a` | `succ (add a n)` |
+| `mul a` | `zero` | `add (mul a n) a` |
+| `pow a` | `succ zero` | `mul (pow a n) a` |
+
+The checker restores the context and caches only the completed yes/no answer
+for its single candidate and immutable declaration environment. Errors propagate.
+Every use still requires the same head, no universe arguments and exactly two
+closed operands. No result or term equality is cached. Open terms, nonmatching
+definitions and operands not reduced to zero or compact literals use ordinary
+conversion. This rule does not enable native addition or multiplication.
+
+Parse operands as `u64`; require exponent below 64. Starting at one, charge
+one visit per multiplication, compute in `u128`, and fall back if the exact
+product no longer fits `u64`. Return the zero constructor or a positive literal,
+reserving 20 digit visits for the latter. Reuse the existing arena ID for
+matching wide digits, otherwise intern in the checker's predecessor pool.
+Exhausted budgets are never evidence of equality. See the [paired replay](scoped-product.md).

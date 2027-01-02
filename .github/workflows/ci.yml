@@ -35,6 +35,7 @@ jobs:
           bash scripts/check-beta.sh "${CARGO_TARGET_DIR:-target}/release/leanfish" --fixtures
           bash scripts/check-naturals.sh
           bash scripts/check-nat-ble.sh --fixtures
+          bash scripts/check-scoped-product.sh
           bash scripts/check-structures.sh
           init=$ELAN_HOME/init-only
           mkdir -p "$init"/{bin,lib/lean}
