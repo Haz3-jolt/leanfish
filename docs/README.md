@@ -16,6 +16,8 @@ first unfamiliar construct:
 - [Wide universe scopes](wide-levels.md) covers level parameters and limits.
 - [Definitions](definitions.md) and [scoped products](products.md) cover
   checking a value against a signature and handling functions as arguments.
+- [Head beta reduction](beta.md) follows substitution under a lambda and
+  shows how a captured variable would change the goal.
 - [Declaration safety](safety.md) explores why using a signature and unfolding
   a definition need separate checks. [Unfolding a definition](delta.md)
   contrasts the release implementation with a model of one unfolding step.

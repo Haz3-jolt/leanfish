@@ -2,6 +2,8 @@ use serde_json::{Value, json};
 use std::io::Write;
 use std::process::{Command, Stdio};
 
+#[path = "cli/beta.rs"]
+mod beta;
 #[path = "cli/conversion.rs"]
 mod conversion;
 #[path = "cli/definitions.rs"]

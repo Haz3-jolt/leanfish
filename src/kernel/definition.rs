@@ -17,11 +17,11 @@ pub(super) fn check_definition<'a>(
     let inferred = infer::<true>(
         arena,
         declaration.value,
-        LocalContext::new(),
+        &mut LocalContext::new(),
         &mut scope,
         simple,
     )?;
-    compare(&declared, &inferred)
+    compare(&declared, &inferred.ty)
 }
 
 pub(super) fn signature(

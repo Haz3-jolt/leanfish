@@ -214,9 +214,10 @@ distinct invocations per simulated run: the 82 on `6c5e312d1ef8` (including
 `optional_field_annotation`) plus the two constructor harnesses. It checks
 the exact commands for `decimal_comparison`, `uniform_prefix_at_depth` and
 `no_family_in_indices` and the `nat_eligibility` names `addition_and_scope`,
-`multiplication_dependency` and `ordered_equality`. The separate
-`test-application-and-substitution.sh` requires zero failed properties and
-all five covers for that harness.
+`multiplication_dependency` and `ordered_equality`. The runner now checks
+four more commands for [head beta reduction](beta.md#implementation-proof).
+The separate `test-application-and-substitution.sh` requires zero failed
+properties and all six covers for that harness.
 Compare the actual proof invocations, not just totals. Keep the full
 [application obligation](soundness.md#application_and_substitution), quotient,
 delta and natural eligibility proofs alongside both constructor harnesses.

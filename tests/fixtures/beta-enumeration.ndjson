@@ -1,0 +1,17 @@
+{"in":6,"str":{"pre":0,"str":"pickOn"}}
+{"ie":22,"sort":0}
+{"ie":23,"const":{"name":4,"us":[1]}}
+{"ie":24,"lam":{"binderInfo":"default","name":0,"type":1,"body":22}}
+{"ie":25,"app":{"fn":23,"arg":24}}
+{"ie":26,"app":{"fn":25,"arg":6}}
+{"ie":27,"app":{"fn":26,"arg":5}}
+{"ie":28,"app":{"fn":27,"arg":3}}
+{"ie":29,"lam":{"binderInfo":"default","name":0,"type":22,"body":5}}
+{"ie":30,"app":{"fn":29,"arg":28}}
+{"ie":31,"lam":{"binderInfo":"default","name":0,"type":30,"body":5}}
+{"ie":32,"lam":{"binderInfo":"default","name":0,"type":22,"body":31}}
+{"ie":33,"lam":{"binderInfo":"default","name":0,"type":22,"body":32}}
+{"ie":34,"forallE":{"binderInfo":"default","name":0,"type":5,"body":6}}
+{"ie":35,"forallE":{"binderInfo":"default","name":0,"type":22,"body":34}}
+{"ie":36,"forallE":{"binderInfo":"default","name":0,"type":22,"body":35}}
+{"def":{"all":[6],"hints":{"regular":1},"levelParams":[],"name":6,"safety":"safe","type":36,"value":33}}

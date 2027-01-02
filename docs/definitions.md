@@ -31,9 +31,11 @@ context. `Sort u` has universe `succ u`; a variable of type `Sort u` has
 universe `u`. Restore the original context and fold the domain universes
 from innermost to outermost into the body's universe with `imax`. Look up
 normal forms by scope-local ID; never compare IDs as heights. The existing
-normalization limits apply. Where the format permits, a decline restarts the
-whole definition under the [shared inference rules](products.md), including
-when the first domain is an application.
+normalization limits apply. [Head beta reduction](beta.md) can compute a
+lambda annotation in the value, but knowing a product's universe doesn't
+give the checker a body to substitute. Where the format permits, a decline
+restarts the whole definition under the [shared inference rules](products.md),
+including when the first domain is an application.
 
 The shared name set contains only checked declarations. A duplicate, read
 failure, invalid later declaration, malformed or unsupported suffix stops the
