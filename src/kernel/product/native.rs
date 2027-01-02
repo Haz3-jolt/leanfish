@@ -290,8 +290,7 @@ impl Checker<'_> {
         })))
     }
 
-    fn charge_digits(&mut self, count: usize) -> Checked<()> {
-        let remaining = &mut self.store.remaining;
+    fn charge_digits(remaining: &mut usize, count: usize) -> Checked<()> {
         *remaining = remaining.checked_sub(count).ok_or(LIMIT)?;
         Ok(())
     }
@@ -307,9 +306,13 @@ impl Checker<'_> {
                         small = number.to_string();
                         small.as_bytes()
                     }
-                    Magnitude::Interned(index) => self.store.arena.digits[index as usize].as_ref(),
+                    Magnitude::Interned(index) => self
+                        .store
+                        .arena
+                        .naturals
+                        .digits(&self.store.predecessors, index)?,
                 };
-                self.charge_digits(digits.len())?;
+                Self::charge_digits(&mut self.store.remaining, digits.len())?;
                 Ok(Some(NatHead::Digits(digits.to_vec())))
             }
             Node::Const(name, levels)
@@ -344,7 +347,7 @@ impl Checker<'_> {
             }
         };
         for _ in 0..successors {
-            self.charge_digits(digits.len())?;
+            Self::charge_digits(&mut self.store.remaining, digits.len())?;
             if ble::increment_with_carry(&mut digits) {
                 digits.insert(0, b'1');
             }

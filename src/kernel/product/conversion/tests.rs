@@ -16,6 +16,26 @@ fn signature(name: NameId, ty: ExprId) -> Signature {
 }
 
 #[test]
+fn local_predecessors_share_ids_and_pay_for_each_borrow() {
+    let mut arena = Arena::default();
+    let start = arena.naturals.intern(b"10000000001", 0).unwrap();
+    let end = arena.naturals.intern(b"9999999999", 0).unwrap();
+    let declarations = Declarations::new();
+    let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
+    checker.store.remaining = 33;
+    let middle = checker.large_predecessor(start).unwrap();
+    assert_eq!(checker.large_predecessor(start), Ok(middle));
+    let Magnitude::Interned(id) = middle else {
+        panic!()
+    };
+    assert_ne!(id, start);
+    assert_ne!(id, end);
+    assert_eq!(checker.large_predecessor(id), Ok(Magnitude::Interned(end)));
+    assert_eq!(checker.store.remaining, 0);
+    assert_eq!(checker.large_predecessor(start), Err(super::super::LIMIT));
+}
+
+#[test]
 fn opacity_and_resource_failure_are_not_conversion() {
     let mut arena = Arena::default();
     let prop = arena.push(0, Expr::Sort(LevelId::ZERO)).unwrap();
