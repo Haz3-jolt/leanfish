@@ -51,9 +51,8 @@ fn field_type(
         let lifted = substitute(parameters, earlier, ty.len(), index).ok_or(Unsupported(
             "dependent or out-of-scope projection component",
         ))?;
-        ty.push(BinderType::Var(lifted));
+        ty.insert(0, BinderType::Var(lifted));
         let Some(body) = rest else {
-            ty.reverse();
             return Ok(ty);
         };
         field = body;
@@ -84,7 +83,9 @@ fn project<'a>(
     }
     let field = data.fields[index];
     let mut parameters = Vec::with_capacity(ty.args.len());
-    for (&arg, &sort) in ty.args.iter().zip(data.parameter_sorts) {
+    for position in 0..data.parameter_sorts.len() {
+        let arg = ty.args[position];
+        let sort = data.parameter_sorts[position];
         let Expr::BVar(variable) = *arena.get(arg) else {
             return Err(Unsupported("non-variable projection parameter"));
         };
@@ -105,8 +106,9 @@ fn project<'a>(
         .strip_prefix(ty.args)
         .filter(|values| values.len() == data.fields.len())
         .ok_or(Unsupported("projection constructor arguments"))?;
-    for (position, (&value, &domain)) in values.iter().zip(data.fields).enumerate() {
-        if infer(value)? != field_type(arena, domain, position, &parameters)? {
+    for position in 0..data.fields.len() {
+        let domain = data.fields[position];
+        if infer(values[position])? != field_type(arena, domain, position, &parameters)? {
             return Err(Unsupported("projection constructor field type mismatch"));
         }
     }
