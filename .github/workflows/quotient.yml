@@ -1,0 +1,49 @@
+name: Quotient differential
+on:
+  pull_request:
+    paths:
+      - .github/workflows/quotient.yml
+      - docs/quotient.md
+      - scripts/check-quotient.sh
+      - src/quotient.rs
+      - src/quotient/**
+      - tests/cli/quotient.rs
+      - tests/fixtures/*Quotient*.lean
+      - tests/fixtures/quotient.ndjson
+
+permissions:
+  contents: read
+
+jobs:
+  differential:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.0 --profile minimal
+      - name: Install pinned Lean and leanexport locally
+        env:
+          ELAN_TOOLCHAIN: leanprover/lean4:v4.38.0-rc1
+        run: |
+          sudo apt-get update -qq
+          mkdir -p target/tools
+          cd target/tools
+          apt-get download elan
+          dpkg-deb -x elan_*.deb .
+          export ELAN_HOME="$PWD/elan"
+          usr/bin/elan toolchain install "$ELAN_TOOLCHAIN"
+          lean=$(usr/bin/elan which lean)
+          dirname "$lean" >> "$GITHUB_PATH"
+      - name: Verify the published head
+        shell: bash
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUSTUP_TOOLCHAIN: 1.100.0
+        run: |
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          echo "Quotient differential: $HEAD_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          bash scripts/check-quotient.sh | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"

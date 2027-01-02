@@ -6,6 +6,8 @@ use std::process::{Command, Stdio};
 mod conversion;
 #[path = "cli/definitions.rs"]
 mod definitions;
+#[path = "cli/delta.rs"]
+mod delta;
 #[path = "cli/indexed.rs"]
 mod indexed;
 #[path = "cli/inductives.rs"]
@@ -22,6 +24,8 @@ mod products;
 mod projections;
 #[path = "cli/prop_elim.rs"]
 mod prop_elim;
+#[path = "cli/quotient.rs"]
+mod quotient;
 #[path = "cli/recursive.rs"]
 mod recursive;
 #[path = "cli/safety.rs"]
@@ -69,14 +73,16 @@ fn verdict(input: &str, category: &str) -> String {
     stderr
 }
 
-fn compare(input: &str, category: &str, lean_exit: i32) {
-    verdict(input, category);
+fn compare(input: &str, category: &str, lean_exit: i32) -> (String, Option<String>) {
+    let reason = verdict(input, category);
     let Some(lean) = std::env::var_os("LEANFISH_TEST_LEANCHECKER") else {
-        return;
+        return (reason, None);
     };
     let mut child = Command::new(lean)
         .args(["--from-export", "/dev/stdin"])
         .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()
         .unwrap();
     child
@@ -85,7 +91,13 @@ fn compare(input: &str, category: &str, lean_exit: i32) {
         .unwrap()
         .write_all(input.as_bytes())
         .unwrap();
-    assert_eq!(child.wait().unwrap().code(), Some(lean_exit));
+    let output = child.wait_with_output().unwrap();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    print!("{stdout}");
+    eprint!("{stderr}");
+    assert_eq!(output.status.code(), Some(lean_exit));
+    (reason, Some(stdout + &stderr))
 }
 
 fn primitives() -> &'static str {

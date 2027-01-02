@@ -9,6 +9,8 @@ mod level;
 #[cfg_attr(not(any(test, kani)), allow(dead_code))]
 mod nat_eligibility;
 mod natural;
+#[cfg(test)]
+mod quotient;
 mod term;
 
 #[cfg(test)]

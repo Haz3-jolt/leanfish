@@ -407,14 +407,22 @@ optional replacements, including arbitrary `BinderType` entries and
 all 64-bit payloads, `apply` returns `None` for a missing domain or codomain,
 a mismatched argument vector, or a substitution failure as
 defined above. Otherwise it returns the old length minus one, and every
-component of that prefix equals the specified substitution. The harness
-checks positions from the result outward, computing depth from position
-and checking the lifted sum in `u128`. The driver checks the full domain once
+component of that prefix equals the specified substitution. Each input slot
+has its own `kani::any()` so the proof need not unwind array construction.
+The harness scans the four possible result positions up to (but excluding)
+the domain, computing depth from position and checking the lifted sum in
+`u128`. The driver checks the full domain once
 with MiniSat, as does `bash scripts/test-application-and-substitution.sh`
 after Kani setup. The five covers
 witness mismatch, overflow, simultaneous lifting under at least two binders
 with lowering and preservation, lowering for a non-variable proof and
 successful substitution of an arrow below a binder.
+
+On Linux, `bash scripts/test-application-load.sh` pins the standalone
+script and two CPU competitors to one allowed CPU with `taskset`. All three
+consecutive invocations must verify with zero failures and five covers
+each within the original 120-second and 4-GiB limits. A timeout or missing
+verdict stops the test immediately.
 
 Separately, `bash scripts/test-application-partitions.sh` requires three
 consecutive pairs at the same 120-second and 4-GiB limits, not fallback

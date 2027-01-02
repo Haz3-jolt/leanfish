@@ -15,6 +15,9 @@ timeout -k 10s 120s cargo kani --lib --target-dir target/proof --harness export:
          /^VERIFICATION:- SUCCESSFUL$/ { verified = 1 }
          END { exit !(covered && verified) }'
 timeout -k 10s 120s kani src/export/inductive/arity.rs --target-dir target/proof --harness counts_leading_products --exact --output-format terse
+for harness in prerequisite_gate provenance_and_universes computation; do
+    timeout -k 10s 120s kani src/quotient.rs --target-dir target/proof --harness "proofs::$harness" --exact --output-format terse
+done
 for harness in enumeration_telescope enumeration_elimination; do
     timeout -k 10s 120s kani src/export/inductive/enumeration/rules.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
@@ -37,6 +40,7 @@ for harness in export::inductive::{motive_universes,schema::binder_relocation,fo
                kernel::eta::proofs::fresh_index kernel::eta::proofs::typed_expansion \
                kernel::safety::safety_permissions kernel::safety::safe_prefix_publication \
                kernel::definition::complete_signature level::product_universes \
+               kernel::delta::checked_delta_step \
                nat_eligibility::proof::{addition_and_scope,multiplication_dependency,ordered_equality} \
                kernel::recursor_key kernel::saturated_spine kernel::structure::structure_application \
                kernel::enumeration::{enumeration_application,enumeration_forwarding} \
