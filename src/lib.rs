@@ -6,6 +6,8 @@ mod export;
 mod indexed;
 mod kernel;
 mod level;
+#[cfg_attr(not(any(test, kani)), allow(dead_code))]
+mod nat_eligibility;
 mod natural;
 #[cfg(test)]
 mod quotient;
