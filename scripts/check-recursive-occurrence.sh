@@ -106,8 +106,7 @@ for binary in "$release/leanfish" "${@:2}"; do
     while read -r member; do
         if [[ $binary == "$release/leanfish" ]]; then
             case "$member" in
-                */tutorial/11[89]_*) expect "$binary" "$work/$member" 2 'unsupported: nested recursive occurrence'; continue ;;
-                */tutorial/12[012]_*) expect "$binary" "$work/$member" 0 ''; continue ;;
+                */tutorial/11[89]_*|*/tutorial/12[012]_*) expect "$binary" "$work/$member" 0 ''; continue ;;
             esac
         fi
         case "$member" in

@@ -62,8 +62,16 @@ shape before enforcing the ordinary recursor correspondence.
    lose the constraint at zero. Impredicative declarations must live in Prop
    and cannot grant projections, eta or large elimination. The fieldless
    K exception below does not authorize large elimination in this case.
-3. Scan every occurrence of every group name. The only recursive fields
-   supported are `Π ys, F params indices`, including empty `ys`. Neither
+3. Scan every occurrence of every group name. Recursive fields must expose
+   `Π ys, F params indices`, including empty `ys`. At the codomain only,
+   `Formation::recursive_target` also recognizes one saturated application
+   of a previously checked definition `fun x₁ … xₙ => xᵢ`. Unfolding and
+   substituting all arguments returns the original argument `i` unchanged:
+   no binder remains to capture it. The selected argument must itself be
+   family-headed. Other arguments must be free of the group or repeat the
+   same selected arena node. This is not general nested inductive support.
+   `push_type` still checks the unreduced field, including discarded arguments,
+   and the minor and rule must copy that unreduced field. Neither
    domains of `ys` nor index expressions may contain group names. The head
    has exactly the family universe parameters and its term parameters are
    the original variables in order. For a constructor result this establishes
@@ -261,7 +269,12 @@ binders and destination depth 32, and `formation::elimination_permissions`
 for arbitrary counts and Boolean premises. The last assumes independently
 validated K, eta, positivity of the sort and impredicativity. For closed
 singletons, `formation::singleton_elimination` also checks the joint flag
-conditions for each of the three sort classes. `prefix_application` checks
+conditions for each of the three sort classes. `formation::saturated_selector`
+checks the production selector against the explicit argument positions for
+zero to three lambdas and supplied arguments, an arbitrary final variable index
+or a sort. It covers both binary selections and under- and over-application.
+It assumes a checked definition and does not prove unfolding, field typing or
+the occurrence scan. `prefix_application` checks
 the shallow comparison on two separately encoded variable/constant
 applications with arbitrary indices and names and an optional spurious
 universe argument on the second constant, as well as two separately encoded
@@ -284,6 +297,20 @@ arena and correct selection of Pi bodies. It does not prove those assumptions,
 the grouping checks, unbounded traversal, or soundness of inductive types.
 
 ## Lean differential
+
+For recursive selectors, `tests/cli/recursive.rs` builds direct and pointwise
+variants of `Branch`, each with a one-operand forged recursive call. The
+pointwise variants discard either the same family application or the parameter.
+The differential also checks a discarded argument of the wrong universe.
+
+- LEAN-76 AC-1: Check original field typing, positivity, generated calls,
+  trailing records, pinned Lean agreement and the bounded selector proof.
+  Test: `cargo build --release --locked && bash scripts/check-conversion.sh && bash scripts/check-proof.sh`
+- LEAN-76 AC-2: Compare the 493 streams against `61faa1a5`. Require three
+  `good: unsupported: nested recursive occurrence -> accepted` transitions
+  in aggregate. The independent paired run must confirm that only tutorials
+  055, 118 and 119 changed. Full Mathlib is replayed separately by the operator.
+  Aggregate test: `set -o pipefail; python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD" | grep -Ex '  3 good: unsupported: nested recursive occurrence -> accepted'`
 
 Use the [identity fixture's pinned Lean toolchain](../tests/fixtures/README.md)
 with `lean` and `leanexport` on PATH. The checked-in NDJSON is unmodified
