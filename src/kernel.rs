@@ -11,6 +11,8 @@ mod eta;
 #[cfg(any(test, kani))]
 mod nat_mul_div;
 pub(crate) mod product;
+#[cfg(any(test, kani))]
+mod safety;
 mod structure;
 
 const PREFIX_LIMIT: usize = 1024;

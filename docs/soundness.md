@@ -2,8 +2,8 @@
 
 **Target, not a proved theorem:** exit 0 implies a completely decoded stream
 and a derivation for every declaration, in its actual context, with no imported
-axioms. Only the [bounded export profile checks](export31.md), the bounded
-lookup, application, parameter pairing, level and prefix lemmas below,
+axioms. For the release checker, only the [bounded export profile checks](export31.md),
+the bounded lookup, application, parameter pairing, level and prefix lemmas below,
 the [definition lemmas](definitions.md), [scoped product steps](products.md),
 the [inductive telescope, binder and eligibility lemmas](inductives.md), selected [structure](structures.md)
 and [enumeration rules](enumerations.md), [singleton elimination](singletons.md)
@@ -12,7 +12,9 @@ are machine-checked. For [natural literals](naturals.md), the proofs check
 family recognition on a four-signature model, decimal decoding through four
 bytes and preservation of a closed leaf when mapping binder children.
 Separate bounded proofs cover [recursive fields and operands](recursive.md)
-and [function eta](eta.md). Earlier shape-specific harnesses are not proofs
+in production. The [projection model](projections.md), [function eta](eta.md)
+and [declaration safety](safety.md) proofs exercise test/Kani-only modules and
+do not extend release acceptance. Earlier shape-specific harnesses are not proofs
 of the shared inductive validator.
 See [release conversion](conversion.md) for the bounded conversion steps
 and the distinction between older models and the release path.
@@ -343,13 +345,15 @@ bindings, the standalone structure model and [recursive fields](recursive.md),
 and with `cargo kani` on the library including [indexed](indexed.md) checks,
 two-field structures, enumeration use and shared recursor universe selection
 (4 GiB virtual memory per process, GNU `timeout` at 120 s per harness).
-The [eta harnesses](eta.md) and [natural arithmetic harnesses](nat-mul-div.md)
-exercise test/Kani-only modules. They and the
+The [projection model](projections.md), [declaration safety](safety.md),
+[typed function eta](eta.md) and [natural arithmetic](nat-mul-div.md)
+harnesses exercise test/Kani-only modules. They and the
 [Prop elimination](prop-elim.md) checks cover isolated prerequisites, not
 release authorization. The recursive field checks
 (`only_uniform_direct_fields`, `recursive_calls_in_field_order`)
 exercise `src/export/recursive/field.rs`; `direct_call_operand` exercises
 the production matcher for a recursive argument.
+The [Nat eligibility](nat-eligibility.md) proofs do not authorize release acceptance.
 Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
 failed checks and four satisfied covers for lookup and each prefix harness,
 five for each application partition, three each for `guarded_level_rules`,
@@ -360,15 +364,19 @@ cutoffs, conversion-dependent application and projection selection.
 The four [conversion harnesses](conversion.md) have twelve covers.
 The seven [structure harnesses](structures.md) have seventeen covers.
 The four [enumeration harnesses](enumerations.md) have eleven covers.
+The two [declaration safety harnesses](safety.md) have ten covers.
+The two [projection harnesses](projections.md) have six covers.
 The eta and Prop elimination pairs have seven covers each. The two
 recursive-field harnesses have three and the operand harness has three more.
 The two [export profile harnesses](export31.md) have five.
 The three [indexed harnesses](indexed.md) have eight covers.
 The four natural arithmetic harnesses have seventeen covers.
-The five shared inductive harnesses have thirteen covers: three for motive
+The six shared inductive harnesses have seventeen covers: three for motive
 universe selection, two for binder relocation, two for [prefix application
-comparison](inductives.md), two for large elimination
+comparison](inductives.md), two for large elimination, four for saturated selectors
 and four for [singleton elimination](singletons.md).
+Each of the three Nat eligibility harnesses has two covers: authorization
+and denial.
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`

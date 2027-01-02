@@ -163,6 +163,16 @@ is closed. Other terms use ordinary inference, including non-sort arguments.
 * `scoped_lookup`: every index in every prefix of eight arbitrary IDs,
   including overflow, yields precisely the selected ID and required lift
   or an error.
+* `let_lookup` composes `binding` and `Edit::Lift` for a let whose value is
+  a variable in the preceding context. In prefixes of up to eight IDs,
+  the lifted value still refers to the same slot, even under later binders.
+  `nested_zeta` composes two single-variable substitutions using
+  `Edit::variable` for both replacement and lifting. With adjacent lets,
+  variable values, and indices and cutoff each in 0–255, the inner value
+  can refer to the outer let. Local variables stay local and variables
+  beyond the two lets move down two slots. These harnesses in
+  `src/kernel/product/proofs.rs` assume the bindings were well typed;
+  they do not prove the type comparison or the let environment map.
 * `formation`: only a sort permits appending the original domain to a
   one-entry context. Arbitrary domain and body types must both be sorts; using a
   numeric `imax` callback yields zero exactly for a zero body. The shared
@@ -200,6 +210,11 @@ implementations and context construction. They do not verify the whole
 normalizer, recursion, parser, dispatch, final comparison or executable.
 
 ## Verification and integration
+
+`cargo test --locked let_matches_lambda_application` compares inferred types
+and weak head forms against lambda application under zero to five further
+binders. It checks unbound values and domains, and that inference restores
+the prefix and removes the local binding on both success and failure.
 
 LEAN-60 AC-1: Check universes, constants, dependent application and binder
 scope across products, lambdas, lets and verified projections; reject invalid
