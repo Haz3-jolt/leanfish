@@ -17,17 +17,20 @@ or merely isomorphic group cannot authorize even an unused literal.
 
 After removing leading zeros, decode zero as the checked `Nat.zero` constant.
 Store positive values up to the 32-bit unsigned maximum directly. If a
-decimal step overflows, intern the full significant digits and use the first
-expression index as the identity. A separate tag keeps these identities
-distinct from small numbers. The checker never expands a literal into a
-chain of constructors.
+decimal step overflows, intern the full significant digits and use their
+arena slot as the identity. The decoder and arena share one immutable digit
+slice per distinct large value. A separate tag keeps these identities distinct
+from small numbers. The checker never expands a literal into a chain of
+constructors.
 
 The scoped checker infers the authenticated family constant as the type.
 Lifting and substitution preserve the closed leaf. Comparing a literal with
 an explicit chain of checked `Nat.succ` applications consumes one existing
 constructor per step. Thus `2` equals `Nat.succ (Nat.succ Nat.zero)`.
 Comparing an interned large value with a successor still gives an unsupported
-result. Recursion over positive literals and primitive arithmetic remain open.
+result. [Authenticated closed Nat.ble](nat-ble.md) compares the actual digits,
+not the slot numbers. General recursion over positive literals and primitive
+arithmetic remain open.
 
 ## Checks
 
