@@ -8,6 +8,7 @@ use serde::de::{
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::BufRead;
+use std::sync::Arc;
 
 mod indexed;
 mod inductive;
@@ -554,7 +555,7 @@ pub struct Decoder<R> {
     version: Option<Version>,
     names: Vec<NameId>,
     canonical: HashMap<(NameId, Component), NameId>,
-    naturals: HashMap<Box<[u8]>, u32>,
+    naturals: HashMap<Arc<[u8]>, u32>,
 }
 
 impl<R: BufRead> Decoder<R> {
@@ -583,6 +584,12 @@ impl<R: BufRead> Decoder<R> {
             canonical: HashMap::new(),
             naturals: HashMap::new(),
         }
+    }
+
+    pub(crate) fn child(&self, parent: NameId, child: &str) -> Option<NameId> {
+        self.canonical
+            .get(&(parent, Component::Str(child.into())))
+            .copied()
     }
 
     fn name(&self, index: u32) -> Result<NameId, CheckError> {
@@ -768,7 +775,14 @@ impl<R: BufRead> Decoder<R> {
             Line::NatVal { ie, digits } => {
                 arena.check_next(ie)?;
                 let value = crate::natural::decode(digits.as_bytes(), arena.nat.as_ref(), |key| {
-                    *self.naturals.entry(key.into()).or_insert(ie)
+                    *self
+                        .naturals
+                        .entry(key.into())
+                        .or_insert_with_key(|digits| {
+                            let index = arena.digits.len() as u32;
+                            arena.digits.push(Arc::clone(digits));
+                            index
+                        })
                 })?;
                 Record::Expr(arena.push(ie, value)?)
             }
