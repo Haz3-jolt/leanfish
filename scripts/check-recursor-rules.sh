@@ -1,5 +1,23 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
+verify_pair() {
+    if [[ $base_sha != "$(git rev-parse --verify origin/main)" ||
+          $head_sha != "$(git rev-parse --verify origin/factory/lean-83)" ||
+          $head_sha != "$(git rev-parse --verify HEAD)" ]] ||
+        ! git merge-base --is-ancestor "$base_sha" "$head_sha"; then
+        echo 'Stale or unpublished LEAN-83 pair; refresh and remeasure' >&2
+        exit 1
+    fi
+    git diff --exit-code HEAD --
+}
+base_sha=
+if [[ ${1:-} == --published-pair ]]; then
+    [[ $# == 3 || $# == 4 ]] || { echo 'Expected --published-pair BASE_SHA HEAD_SHA [ARCHIVE]' >&2; exit 1; }
+    base_sha=$2
+    head_sha=$3
+    verify_pair
+    shift 3
+fi
 archive=${1:-/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -58,3 +76,13 @@ for name in unit-rec-rule rec-rule-wrong-arg rec-rule-ill-founded nested-rec-rul
     check_release "$work/stop.ndjson" "$code" "$reason"
     check_release "$input" "$code" "$reason"
 done
+
+if [[ -n $base_sha ]]; then
+    mkdir "$work/base"
+    git archive "$base_sha" Cargo.toml Cargo.lock src | tar -x -C "$work/base"
+    cargo build --locked --release --bin leanfish --manifest-path "$work/base/Cargo.toml" \
+        --target-dir "$work/build"
+    python3 scripts/check-arena.py "$archive" "$work/build/release/leanfish" "$release/leanfish" --counts
+    verify_pair
+    printf 'cb9adefe 493-case replay: base %s head %s\n' "$base_sha" "$head_sha"
+fi

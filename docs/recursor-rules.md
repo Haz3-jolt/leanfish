@@ -126,15 +126,17 @@ handoff P-1203).
 - AC-3: Independently compare the published pair on the 493 frozen cases and
   full Mathlib. Require no lost or wrong decisions or errors, green workspace,
   release and uninterrupted proof CI, and independent review. Test:
-  `python3 scripts/check-arena.py "$archive" "$base" "$head" --counts` plus
+  `bash scripts/check-recursor-rules.sh --published-pair "$base_sha" "$head_sha" "$archive"` plus
   the operator's full Mathlib replay and Factory CI and review gates.
 
 ## Paired replay
 
-Use the new Factory draft, not the historical PR #33 merge. Verify the
-published head against the draft SHA and the merge base against freshly
-updated `origin/main`. Stop on drift and request a refresh. Build each
-binary with `cargo build --locked --release` and stream exports on stdin.
+Use a clean checkout of the published Factory draft with freshly updated
+`origin/main` and `origin/factory/lean-83` refs. Pass both full SHAs to the
+AC-3 command. It checks the refs, checkout and main ancestry before and
+after replay, builds separate locked release binaries and streams exports
+on stdin. Stop on drift and request a refresh. For each lost decision,
+compare declaration prefixes to identify the first differing declaration.
 Check tutorial controls 044, 055, 116, 117, 118 and 119 separately. Report
 both revisions, first stops, full decisions, gains, losses, wrong answers,
 errors and omissions on the item board. Separate declarations in accepted
