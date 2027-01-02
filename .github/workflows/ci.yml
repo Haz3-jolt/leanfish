@@ -51,6 +51,7 @@ jobs:
           bash scripts/check-conversion.sh
           bash scripts/check-products.sh
           bash scripts/check-inference.sh --combined
+          python3 scripts/check-strings.py target/release/leanfish
       - run: bash scripts/check-release.sh target/release/leanfish
       - run: bash scripts/test-release-paths.sh
 

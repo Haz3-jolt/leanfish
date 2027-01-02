@@ -192,6 +192,9 @@ fn binder_cutoffs() {
     let literal = Node::Nat(kani::any());
     leaf(literal);
     assert_eq!(literal.loose(|_| unreachable!()), 0);
+    let text = Node::Literal(kani::any());
+    leaf(text);
+    assert_eq!(text.loose(|_| unreachable!()), 0);
     leaf(Node::Sort(left));
     leaf(Node::Var(left));
     leaf(Node::Const(kani::any(), right));

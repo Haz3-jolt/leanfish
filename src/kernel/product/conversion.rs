@@ -165,6 +165,10 @@ impl Checker<'_> {
             return Err(Unsupported("unchecked projection"));
         }
         let receiver = self.whnf(receiver, fuel)?;
+        if let Node::Literal(value) = self.store.nodes[receiver] {
+            let bytes = value.project(self.store.arena.strings.as_ref(), owner, index)?;
+            return Ok(Some(self.store.intern(Node::Literal(bytes))));
+        }
         let (head, args) = self.spine(receiver)?;
         if !matches!(self.store.nodes[head], Node::Const(name, _) if name == ctor.name) {
             return Ok(None);
@@ -606,6 +610,10 @@ impl Checker<'_> {
             }
         }
         match (self.store.nodes[left], self.store.nodes[right]) {
+            (Node::Literal(first), Node::Literal(second)) => return Ok(first == second),
+            (Node::Literal(_), _) | (_, Node::Literal(_)) => {
+                return Err(Unsupported("string or byte array conversion"));
+            }
             (Node::Nat(value), _) => return self.literal_eq(value, right, fuel),
             (_, Node::Nat(value)) => return self.literal_eq(value, left, fuel),
             (Node::Pi(..) | Node::Sort(_), _) | (_, Node::Pi(..) | Node::Sort(_)) => {

@@ -1,5 +1,6 @@
 use super::Declarations;
 use crate::CheckError::{self, Invalid, Unsupported};
+use crate::export::string::Literal;
 use crate::level::{LevelId, Scope};
 use crate::natural::Natural;
 use crate::term::{Arena, Expr, ExprId, NameId, Signature, Theorem};
@@ -41,6 +42,7 @@ impl From<Id> for Input {
 }
 
 enum View<'a> {
+    Literal(Literal),
     Nat(Natural),
     Sort(LevelId),
     Constant(NameId, &'a [LevelId]),
@@ -59,6 +61,7 @@ impl Input {
         use Input::{Export, Interned};
         match self {
             Export(expr) => match *store.arena.get(expr) {
+                Expr::Text(id) => View::Literal(Literal::Text(id)),
                 Expr::Nat(value) => View::Nat(value),
                 Expr::Sort(level) => View::Sort(level),
                 Expr::Const { name, ref levels } => View::Constant(name, levels),
@@ -74,6 +77,7 @@ impl Input {
                 } => View::Proj(owner, index, Export(receiver)),
             },
             Interned(term) => match store.nodes[term] {
+                Node::Literal(value) => View::Literal(value),
                 Node::Nat(value) => View::Nat(value),
                 Node::Sort(sort) => View::NormalSort(sort),
                 Node::Alias(name, levels)
@@ -112,6 +116,7 @@ struct ClosedDomains {
 #[cfg_attr(kani, derive(kani::Arbitrary))]
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 enum Node {
+    Literal(Literal),
     Nat(Natural),
     Sort(usize),
     Alias(NameId, usize),
@@ -137,7 +142,8 @@ impl Node {
                 .max(bound(value))
                 .max(bound(body).saturating_sub(1)),
             Self::Proj(_, _, receiver) => bound(receiver),
-            Self::Nat(_)
+            Self::Literal(_)
+            | Self::Nat(_)
             | Self::Sort(_)
             | Self::Alias(..)
             | Self::Const(..)
@@ -208,7 +214,8 @@ impl Node {
                 visit(body, depth + 1)?,
             ),
             Self::Proj(owner, index, receiver) => Self::Proj(owner, index, visit(receiver, depth)?),
-            Self::Nat(_)
+            Self::Literal(_)
+            | Self::Nat(_)
             | Self::Sort(_)
             | Self::Alias(..)
             | Self::Var(_)
@@ -433,6 +440,7 @@ impl Store<'_> {
         let mut lower =
             |store: &mut Self, child| store.lower(scope, child, fuel, memo.as_deref_mut());
         let node = match *self.arena.get(expr) {
+            Expr::Text(id) => Node::Literal(Literal::Text(id)),
             Expr::Nat(value) => Node::Nat(value),
             Expr::Sort(level) => Node::Sort(scope.sort(level)?),
             Expr::BVar(index) => Node::Var(index),
@@ -1022,6 +1030,11 @@ impl<'a> Checker<'a> {
         let fuel = self.store.step(fuel)?;
         let expr = input.into();
         let (term, ty) = match expr.view(&self.store) {
+            View::Literal(value) => {
+                let family = value.family(self.store.arena.strings.as_ref())?;
+                let ty = self.store.intern(Node::Const(family, 0));
+                (Node::Literal(value), ty)
+            }
             View::Nat(value) => {
                 let instance = self.store.instance(&mut self.scope, &[])?;
                 let ty = self.store.intern(Node::Const(value.family, instance));

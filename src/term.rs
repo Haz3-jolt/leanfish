@@ -24,6 +24,7 @@ pub(crate) fn model_expr_id(index: u32) -> ExprId {
 #[cfg_attr(test, derive(Clone))]
 #[derive(Debug, Eq, PartialEq)]
 pub enum Expr {
+    Text(u32),
     Nat(crate::natural::Natural),
     Sort(LevelId),
     BVar(usize),
@@ -158,6 +159,7 @@ pub struct EnumerationRecursor {
 
 #[derive(Default)]
 pub struct Arena {
+    pub strings: Option<crate::export::string::CheckedStrings>,
     pub nat: Option<crate::export::CheckedNat>,
     pub naturals: crate::natural::Decimals,
     pub(crate) native: crate::kernel::product::native::Native,

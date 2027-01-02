@@ -14,6 +14,7 @@ mod inductive;
 #[cfg(any(test, kani))]
 mod projection;
 mod recursive;
+pub(crate) mod string;
 mod structure;
 mod v31;
 
@@ -188,7 +189,7 @@ enum OtherExpr {
     LetE(Object<Let>),
     Proj(Object<Projection>),
     Mdata(Object<MetadataExpr>),
-    Literal,
+    ByteArray,
 }
 
 #[derive(Deserialize)]
@@ -349,8 +350,8 @@ enum Field {
     Proj(Object<Projection>),
     Mdata(Object<MetadataExpr>),
     NatVal(String),
-    #[serde(rename = "strVal", alias = "byteArrayVal")]
-    Literal(serde_json::Value),
+    StrVal(String),
+    ByteArrayVal(serde_json::Value),
     Def(Object<Definition>),
     Opaque(Object<Opaque>),
     Quot(Object<Quot>),
@@ -368,6 +369,7 @@ enum Line {
     App { ie: u32, app: Object<App> },
     Const { ie: u32, constant: Object<Constant> },
     NatVal { ie: u32, digits: String },
+    StrVal { ie: u32, text: String },
     Theorem { thm: Object<Thm> },
     Axiom { axiom: Object<Axiom> },
     Succ { il: u32, succ: u32 },
@@ -506,6 +508,7 @@ impl Line {
             (Field::Ie(ie), Field::App(app)) => Self::App { ie, app },
             (Field::Ie(ie), Field::Const(constant)) => Self::Const { ie, constant },
             (Field::Ie(ie), Field::NatVal(digits)) => Self::NatVal { ie, digits },
+            (Field::Ie(ie), Field::StrVal(text)) => Self::StrVal { ie, text },
             (Field::Il(il), Field::Succ(succ)) => Self::Succ { il, succ },
             (Field::Il(il), Field::Max(max)) => Self::Max { il, max },
             (Field::Il(il), Field::Imax(imax)) => Self::Imax { il, imax },
@@ -516,7 +519,7 @@ impl Line {
                     Field::LetE(value) => OtherExpr::LetE(value),
                     Field::Proj(value) => OtherExpr::Proj(value),
                     Field::Mdata(value) => OtherExpr::Mdata(value),
-                    Field::Literal(_value) => OtherExpr::Literal,
+                    Field::ByteArrayVal(_value) => OtherExpr::ByteArray,
                     _ => return None,
                 },
             },
@@ -653,7 +656,7 @@ impl<R: BufRead> Decoder<R> {
             OtherExpr::Mdata(Object(metadata)) => {
                 arena.resolve(metadata.expr)?;
             }
-            OtherExpr::Literal => {}
+            OtherExpr::ByteArray => return Err(Unsupported("byte array literal")),
         }
         Err(Unsupported("expression"))
     }
@@ -769,6 +772,16 @@ impl<R: BufRead> Decoder<R> {
                 Record::Expr(arena.push(ie, Expr::Sort(level))?)
             }
             Line::BVar { ie, bvar } => Record::Expr(arena.push(ie, Expr::BVar(bvar as usize))?),
+            Line::StrVal { ie, text } => {
+                arena.check_next(ie)?;
+                if arena.strings.is_none() {
+                    arena.strings = string::authenticate(self, arena, declarations);
+                }
+                let value = string::decode(arena.strings.as_mut(), text, |ids, key| {
+                    *ids.entry(key).or_insert(ie)
+                })?;
+                Record::Expr(arena.push(ie, value)?)
+            }
             Line::NatVal { ie, digits } => {
                 arena.check_next(ie)?;
                 let value = crate::natural::decode(digits.as_bytes(), arena.nat.as_ref(), |key| {
