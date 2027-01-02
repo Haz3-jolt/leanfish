@@ -26,6 +26,9 @@ first unfamiliar construct:
   isn't enough. Continue with [field-bearing structures](structures.md),
   [closed singletons](singletons.md), [empty types and enumerations](enumerations.md),
   [indexed reflexivity](indexed.md) or [recursive fields](recursive.md).
+- Can a recursive field and its constructor's result have different indices?
+  The [changing indices probe](recursive-indexed.md) checks that part of the
+  constructor, not the full declaration.
 - The [nested occurrence probe](nested.md) checks one field, not the whole
   declaration. The [nested inductives experiment](nested-production.md) builds
   a separate checker with an overlay. The release checker still declines

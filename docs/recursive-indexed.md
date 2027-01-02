@@ -1,8 +1,11 @@
 # Changing indices in direct recursive constructors
 
-`examples/recursive_indexed` checks a **constructor prerequisite**, not an
-export. It reuses `examples/recursive/input.rs` for strict JSON records and
-backward table references. It has no declaration environment and no path into
+A recursive field can use different indices from the constructor's result.
+The family parameters, by contrast, must stay fixed. The
+[constructor probe](../examples/recursive_indexed/main.rs) checks this
+**prerequisite**, not a whole export. It reuses `examples/recursive/input.rs`
+for strict JSON records and backward table references. It has no declaration
+environment and no path into
 `leanfish` acceptance. Exit 0 reports constructor evidence only; exit 1 reports
 malformed input or a rule violation; exit 2 declines an unresolved prerequisite.
 
@@ -38,14 +41,23 @@ malformed input or a rule violation; exit 2 declines an unresolved prerequisite.
 
 ## Reproduction
 
-Use Rust 1.100.0, Kani 0.69.0 and Lean 4.38.0-rc1 (`4b0b4e9`) with the
-bundled `leanexport` and `leanchecker` on `PATH`.
+Start with Rust 1.100.0 and Cargo's default target directory. The
+[Rust tests](../tests/recursive_indexed.rs) exercise the probe. The last
+command runs the release checker on the same `Shift` fixture. Expect silent
+success, not a probe diagnostic.
 
 ```bash
-archive=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
 cargo test --locked --test recursive_indexed
-bash scripts/check-recursive-indexed.sh "$archive"
-bash scripts/check-proof.sh
+cargo build --release --locked
+target/release/leanfish < tests/fixtures/recursive-indexed.ndjson
+```
+
+For the [three-way comparison](../scripts/check-recursive-indexed.sh), put
+Lean 4.38.0-rc1 (`4b0b4e9`) and its `leanexport` and `leanchecker` on `PATH`.
+Set `ARCHIVE` to the [checksum-verified frozen Arena archive](performance.md#local-arena-replay).
+
+```bash
+bash scripts/check-recursive-indexed.sh "$ARCHIVE"
 ```
 
 The differential builds locked release binaries and compiles
@@ -56,30 +68,38 @@ with one altered application or change `Carry α β y` to `Carry α α y` for
 `y : β`, preserving backward edges, arity and the original recursor. Each
 case goes unchanged to `leanchecker --from-export /dev/stdin`,
 the isolated probe and release `leanfish`. The `recursion-flag` control changes
-only `Shift`'s `isRec` to false. Local results on the LEAN-84 checkout
-based on `edc9e216395f`:
+only `Shift`'s `isRec` to false. The script checks these outcomes:
 
-| Input | Lean kernel | Constructor probe | Locked release |
-| --- | --- | --- | --- |
-| `Shift`, `Carry`, `Stride` | accept | pass, including different indices | accept |
-| `result-parameter`, `field-parameter` | reject parameter application | reject nonuniform parameter | invalid: inductive eliminator or rule |
-| `result-index` | reject return type | reject self in index | invalid: recursive family in index |
-| `field-index` | reject occurrence in argument 4 | reject self in index | invalid: recursive family in index |
-| `dependent-index` | reject application type mismatch | reject index type | invalid: product type mismatch |
-| `recursion-flag` | reject invalid inductive type | pass | unsupported: inconsistent recursion flag |
-| `bad/tutorial/053_inductInIndex.ndjson` | reject return type | reject self in index | malformed: inconsistent recursor parameters |
-| `good/tutorial/095_projDataIndexRec.ndjson` | accept | decline additional records | accept |
-| `bad/tutorial/096_projIndexData.ndjson`, `bad/tutorial/097_projIndexData2.ndjson` | reject projections 1 and 2 respectively | decline additional records | invalid: projection receiver type mismatch |
+- Lean and Leanfish accept `Shift`, `Carry` and `Stride`. The probe passes
+  all three, including the cases with different indices.
+- For `result-parameter` and `field-parameter`, Lean rejects the parameter
+  application. The probe finds a nonuniform parameter. Leanfish reports
+  `invalid: inductive eliminator or rule`.
+- In `result-index` and `field-index`, the probe finds the family in its
+  own index. Lean rejects the return type and the occurrence in argument 4,
+  respectively. Leanfish reports `invalid: recursive family in index` for both.
+- For `dependent-index`, Lean finds an application type mismatch, the probe
+  rejects the index type and Leanfish reports `invalid: product type mismatch`.
+- **`recursion-flag` passes the probe.** Lean rejects the inductive type.
+  Leanfish declines with `unsupported: inconsistent recursion flag`.
 
-053 contains `F (F (∀ p : Prop, p))` despite `isRec = false`. Its independent
-zero-motive recursor inconsistency is not the reason for the probe failure.
-The three projection exports are integration controls, not evidence of
-constructor checking.
+In `bad/tutorial/053_inductInIndex.ndjson`, `F (F (∀ p : Prop, p))` occurs
+despite `isRec = false`. Lean rejects the return type and the probe finds a
+self-reference in the index. Leanfish stops for a different reason: the
+zero-motive recursor gives `malformed: inconsistent recursor parameters`.
+
+Three projection controls have additional records, so the probe declines
+them. Lean and Leanfish accept `good/tutorial/095_projDataIndexRec.ndjson`.
+Lean rejects projections 1 and 2 in `bad/tutorial/096_projIndexData.ndjson`
+and `bad/tutorial/097_projIndexData2.ndjson` respectively. Leanfish reports
+`invalid: projection receiver type mismatch` for both. These controls test
+integration, not the probe's constructor checks.
 
 ## Implementation proofs
 
-The standalone Kani harnesses in `examples/recursive_indexed/spine.rs` call
-the same functions as the probe, with unwind 7:
+Follow the [Kani 0.69.0 setup and proof commands](soundness.md#machine-checked-obligations).
+The [standalone harnesses](../examples/recursive_indexed/spine.rs) call the
+same functions as the probe, with unwind 7:
 
 * `uniform_prefix_at_depth` checks splitting chains of 0–5 applications
   (argument IDs are positions), the order at exact saturation and acceptance
@@ -92,17 +112,16 @@ the same functions as the probe, with unwind 7:
   with strictly backward binary edges. Covers include a nested occurrence
   and a family reference outside both index subgraphs.
 
-Both harnesses passed, with all five cover goals reached. These results
-assume correct node classification, telescope counts and
+At `06d268f35dd7` both harnesses passed, with all five cover goals reached.
+That tree was merged as `6a2839ef0a02`. These results assume correct node
+classification, telescope counts and
 table ordering. They do not prove parsing, domain inference, dependent
 substitution, the entire constructor validator or release soundness.
 
 ## Release boundary and coverage
 
-Reproduce with `cargo build --release --locked` and
-`"${CARGO_TARGET_DIR:-target}/release/leanfish" < tests/fixtures/recursive-indexed.ndjson`.
-The pinned base already checks indexed constructors independently in
-`src/export/inductive/formation.rs`. `Formation::application` checks the
+The release checker validates indexed constructors independently during
+[formation](../src/export/inductive/formation.rs). `Formation::application` checks the
 parameter prefix with `Terms::variable` (the generic `inductive eliminator or
 rule` diagnostic) and rejects family references in indices. `constructor`
 checks field types and calls `Checker::check_indices` on the result.
@@ -113,120 +132,94 @@ bounded proofs do not establish those production checks.
 
 ### Paired replay
 
-LEAN-84 resumes LEAN-47 (`9cc7b7d4`, recovered delta `49418cdf` against
-`3da0b11b`). On `edc9e216395fed44cde086b28375d9dffd83b43a` the combined
-driver has exactly 83 distinct commands: the base's 81 plus the two indexed
-harnesses. Comparing expanded command lines, not just totals, preserves the
-single full `application_and_substitution` invocation as well as main's
-quotient, delta, natural eligibility and `decimal_comparison` proofs. The
-separately built locked releases were byte-identical. These are the **local**
-cb9adefe transitions against `edc9e216395f`, not independent evidence for a
-published snapshot:
+Adding the probe didn't change the release binary. In a **historical local
+replay** of `edc9e216395f` against `ff97045f536b`, the two locked builds
+were byte-identical. Every verdict stayed the same on the frozen `cb9adefe`
+archive. Of 258 good inputs, both accepted 177. Of 235 bad inputs, both
+reported 129 invalid and 29 malformed. That gives 335 correct decisions
+and 158 declines in 493 cases, with no wrong answers or execution errors.
+This isn't an official score or a measurement of today's checker.
 
-| Verdict or first blocker on both sides | Good | Bad |
-| --- | ---: | ---: |
-| Accepted | 177 | 0 |
-| Invalid | 0 | 129 |
-| Malformed | 0 | 29 |
-| Unsupported: positive natural recursor | 42 | 33 |
-| Unsupported: nested inductive recursors | 10 | 10 |
-| Unsupported: scoped product limit | 18 | 2 |
-| Unsupported: declaration | 10 | 10 |
-| Unsupported: unchecked natural type | 0 | 7 |
-| Unsupported: axiom | 1 | 4 |
-| Unsupported: definition safety | 0 | 4 |
-| Unsupported: expression | 0 | 2 |
-| Unsupported: 3.1.0 constant | 0 | 2 |
-| Unsupported: mixed mutual universes | 0 | 1 |
-| Unsupported: inductive result requires reduction | 0 | 1 |
-| Unsupported: product requires conversion | 0 | 1 |
+The first reason for declining was also unchanged:
 
-**Zero fully checked gains**, losses, wrong answers or execution errors
-against the pinned base: 335 correct decisions and 158 declines. Both sides
-accept `bugs/nat-log2-not-native` and `other/nat-lit-ble` and reject
-`bugs/nat-log2-not-native-bad`. These three decisions were missing from
-the stale draft, not gains from the constructor probe. On this pair the largest
-first blocker was `positive natural recursor` (75 declines): conversion stopped
-on a `Node::Nat` major premise in `src/kernel/product/conversion.rs`.
-The constructor probe's results are not production decisions.
+- A positive natural recursor stopped conversion on a `Node::Nat` major
+  premise in 42 good and 33 bad inputs. For the later rule, see
+  [natural literals](naturals.md).
+- Nested inductive recursors and unsupported declarations each stopped
+  10 good and 10 bad inputs. The scoped product limit stopped 18 good and
+  2 bad inputs. Axioms stopped 1 good and 4 bad inputs.
+- The other declines were all bad inputs: unchecked natural type (7),
+  definition safety (4), expression (2), 3.1.0 constant (2), mixed mutual
+  universes (1), inductive result requiring reduction (1) and product
+  requiring conversion (1).
 
-Main subsequently advanced to `5f3533e419b5` (339 correct decisions, P-13172).
-The local pair does not establish parity with that base. Per P-13322, refresh
-through the provider and retain the 83 commands plus any upstream additions.
+Both builds already accepted `bugs/nat-log2-not-native` and `other/nat-lit-ble`
+and rejected `bugs/nat-log2-not-native-bad`. None was a gain from the probe.
 
-For independent replay, obtain full `BASE_SHA` and `HEAD_SHA` from current
-main and the published LEAN-84 draft **outside the checkout**. Set `CHANGE`
-to the new Factory change key, not the historical C-37. Refresh both
-remote-tracking refs before each check. A stale `origin/main` can pass a
-local ancestry check, and an unpublished provider merge can include main.
-Build the pair here rather than supplying binaries from a previous run.
+To reproduce the comparison, use `ARCHIVE` as above and a checkout with
+both commits available locally. The second commit is in the history of
+pull request 79, not the squashed commit on `main`. If needed, fetch
+`refs/pull/79/head` from the upstream repository. Run this Bash block from
+the repository root. It builds each revision in its own directory under `target`.
 
 ```bash
 set -euo pipefail
-verify_pair() {
-    test "$(git rev-parse origin/main)" = "${BASE_SHA:?}"
-    git merge-base --is-ancestor 5f3533e419b503fafd61e8322ad76ef3fd63a5db "$BASE_SHA"
-    test "$(factory change status "${CHANGE:?}" --output json | jq -er .head_sha)" = "${HEAD_SHA:?}"
-    test "$(git rev-parse origin/factory/lean-84)" = "$HEAD_SHA"
-    git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA"
-    test "$(git rev-parse HEAD)" = "$HEAD_SHA"
-    git diff --quiet HEAD --
-    git rev-parse origin/main HEAD
-}
-verify_pair
-pair=$(mktemp -d)
-trap 'rm -rf "$pair"' EXIT
-mkdir "$pair/base"
-git archive "$BASE_SHA" | tar -x -C "$pair/base"
-cargo build --locked --release --bin leanfish --manifest-path "$pair/base/Cargo.toml" \
-    --target-dir "$pair/build"
-cargo fmt --all -- --check
-cargo clippy --locked --workspace --all-targets -- -D warnings
-cargo test --locked --workspace
-cargo build --locked --release --bin leanfish
-release=${CARGO_TARGET_DIR:-target}/release/leanfish
-bash scripts/check-release.sh "$release"
+BASE_SHA=edc9e216395fed44cde086b28375d9dffd83b43a
+HEAD_SHA=ff97045f536bdd72f4875563dde51e3f0c4d4c49
+git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA"
+mkdir -p target
+pair=$(mktemp -d target/replay.XXXXXXXX)
+for revision in "$BASE_SHA" "$HEAD_SHA"; do
+    mkdir "$pair/$revision"
+    git archive "$revision" | tar -x -C "$pair/$revision"
+    cargo build --locked --release --bin leanfish \
+        --manifest-path "$pair/$revision/Cargo.toml" --target-dir "$pair/$revision/target"
+done
+python3 scripts/check-arena.py "$ARCHIVE" \
+    "$pair/$BASE_SHA/target/release/leanfish" "$pair/$HEAD_SHA/target/release/leanfish"
+```
+
+For a new comparison, start from a clean checkout of the published head.
+Fetch both revisions and substitute their full commit IDs. Confirm the base
+and head still match the public revisions before and after the run. If either
+moves, repeat. Report all transitions and first declines, including any lost
+decisions, wrong answers or errors. The archive excludes full Mathlib;
+report that stream separately, never counting a checked prefix as success.
+
+### Check a change
+
+Run the [contributor checks](../CONTRIBUTING.md) on the same revision,
+including the release suite and the three-way comparison above. For the
+additional proof and differential checks, use the Kani prerequisites and set
+`OLD_BIN` and `NEW_BIN` to the Lean 4.37.1 and 4.38.0-rc1 `bin` directories
+respectively. Keep `ARCHIVE` set to the frozen file.
+
+```bash
 bash scripts/test-kani-setup.sh
 bash scripts/test-application-and-substitution.sh
 export PATH="${NEW_BIN:?}:$PATH"
 bash scripts/check-nat-ble.sh --fixtures
-python3 scripts/check-nat-eligibility.py "$archive" "$release"
+python3 scripts/check-nat-eligibility.py "$ARCHIVE" target/release/leanfish
 bash scripts/check-indexed.sh
-bash scripts/check-recursive-indexed.sh "$archive"
-bash scripts/check-wide.sh "$archive"
+bash scripts/check-wide.sh "$ARCHIVE"
 bash scripts/check-products.sh
 bash scripts/check-export31.sh "$OLD_BIN" "$NEW_BIN"
-verify_pair
-python3 scripts/check-arena.py "$archive" "$pair/build/release/leanfish" "$release"
-verify_pair
 ```
 
 `test-kani-setup.sh` checks concurrent setup and proof runs with simulated
-tools, then runs the real combined proof suite. `scripts/test-kani-concurrency.sh`
-requires at least 84 distinct invocations per simulated run: the 82 on
-`6c5e312d1ef8` (including `optional_field_annotation`) plus the two indexed
-constructor harnesses. It checks the
-exact commands for `decimal_comparison`, `uniform_prefix_at_depth` and
+tools, then runs the real combined proof suite. On the historical pair,
+the two constructor harnesses raised the proof command count from 81 to 83.
+By `6a2839ef0a02`, `scripts/test-kani-concurrency.sh` required at least 84
+distinct invocations per simulated run: the 82 on `6c5e312d1ef8` (including
+`optional_field_annotation`) plus the two constructor harnesses. It checks
+the exact commands for `decimal_comparison`, `uniform_prefix_at_depth` and
 `no_family_in_indices` and the `nat_eligibility` names `addition_and_scope`,
 `multiplication_dependency` and `ordered_equality`. The separate
 `test-application-and-substitution.sh` requires zero failed properties and
 all five covers for that harness.
-`OLD_BIN` and `NEW_BIN`
-are the Lean 4.37.1 and 4.38.0-rc1 bin directories.
-
-The public archive excludes Mathlib. Per P-7380, record both published SHAs,
-all transitions, first blockers and separate full Mathlib results on the
-LEAN-84 board, not in a new commit that changes the measured SHA. The local
-checkout is not that evidence. Original AC-15 and AC-17 remain open pending independent
-replay with no lost correct decisions, wrong answers or errors, combined
-implementation proofs, CI and independent review. Refresh through the provider
-and repeat if main advances.
-
-### LEAN-84 acceptance checks
-
-* AC-1: Retain separate field and result indices, reject changed parameters
-  and self references, and decline unresolved cases. Test: `cargo test --locked --test recursive_indexed`
-* AC-2: Compare the probe, Lean and locked release independently, including
-  the unsupported flag control, and verify the bounded rules. Test: `bash scripts/check-recursive-indexed.sh && bash scripts/check-proof.sh`
-* AC-3: Require the published pair, separate full Mathlib measurement, CI and
-  independent review on the same revision. Test: `python3 scripts/check-arena.py "$archive" "$pair/build/release/leanfish" "$release"`, `factory board read --topic LEAN-84` and `factory change status "$CHANGE"`
+Compare the actual proof invocations, not just totals. Keep the full
+[application obligation](soundness.md#application_and_substitution), quotient,
+delta and natural eligibility proofs alongside both constructor harnesses.
+The simulated runs don't prove these properties. Require the real proofs,
+independent replay without losses, wrong answers or errors, CI and independent
+review on the same revision.
