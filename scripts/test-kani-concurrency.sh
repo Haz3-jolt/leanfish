@@ -58,9 +58,10 @@ for pid in "${pids[@]}"; do
 done
 [[ $status == 0 && ! -e target/kani/kani-release.tar.gz ]]
 for pid in "${pids[@]:2}"; do
-    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 77 ]]
+    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 79 ]]
     for harness in kernel::recursor_key kernel::saturated_spine kernel::structure::structure_application lifted_field structure_rule \
                    application_and_substitution kernel::beta::checked_head_step{,_under_binder,_under_two_binders} \
+                   eligible_positions nested_spines \
                    strictly_positive_function_fields occurrence::higher_order_ih_preserves_bindings \
                    kernel::product::proofs::{let_lookup,nested_zeta} \
                    kernel::product::conversion::proofs::{natural_successor,beta_zeta,projection_and_iota,structure_eta_guard,proof_irrelevance} \
