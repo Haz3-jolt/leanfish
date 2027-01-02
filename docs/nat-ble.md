@@ -95,6 +95,42 @@ the existing budget. No proof or remaining declaration is skipped.
   exhausts the shared checker's existing product budget.
   Lean output is only a test oracle.
 
+## Integrated replay (LEAN-86)
+
+AC-1: Run the pinned positive and adversarial fixtures above, then check the
+supplied `target/operator-inputs/mathlib-11260.ndjson` (or pass its path as
+the second argument). Use the same release binary and release tests at the
+unchanged 100,000-unit bound, without staging `trial332`. Require both large
+comparisons to return true with native authorization on the prefix itself,
+and no native steps on forged definitions. The binary and progress report
+must agree on complete verification or a first unsupported record strictly
+after 11086. The report prints verified counts even when the gate fails;
+`structures::frozen_progress` alone does not enforce progress. The historical
+paired results below are not evidence of integrated success.
+Test: `bash scripts/check-nat-ble.sh --integrated`
+
+**Fixtures passed; AC-1 blocked on the prefix.** R-1968 ran `--integrated`
+separately on each tree with Rust 1.100.0 and the pinned Lean release above.
+The work counts below are from `ok.ndjson`, not Mathlib.
+
+| Revision | Pinned fixtures | `55297 ≤ 4294967296` | `1114113 ≤ 4294967296` | Forged native steps | Gate exit |
+| --- | --- | --- | --- | ---: | ---: |
+| `a1f04045cbde68999bd524705b0ec94aa8a32945` | pass | true, 5506 | true, 5508 | 0 | 1 |
+| `b4dc297e183be0479820e25c305cf2986777f748` | pass | true, 5506 | true, 5508 | 0 | 1 |
+| `e052f3004f21b20615660fcdfa3eb2483fe5c957` | pass | true, 5506 | true, 5508 | 0 | 1 |
+
+On each tree the release exited 0 for `ok`, `lazy`, `predecessor` and `open`.
+All seven closed comparisons authenticated (`auth=true work=5350` each);
+the open export took no native step. `forged`, `step`, `matcher`, `bad-rule`
+and `wrong-result` exited 1 (invalid). `base`, `other`, `swapped-bool`,
+`swapped-nat` and `over-budget` exited 2 (unsupported). The `ok` → `forged`
+→ `ok` replay rejected the forgery (`auth=false work=24`) between successes.
+
+All three gates then exited 1 because the 11,260-record input was absent.
+The prefix release did not run, so there is no Mathlib release exit, verified
+count, first stop or comparison trace for these runs. P-12488 specifies SHA-256
+`511f5c32855249382ff5780dd6054d9bca3d7e2fe82601839ef5e6655ace5e1a`.
+
 ## Paired replay (AC-2)
 
 Test: `bash scripts/check-nat-ble.sh --paired` with `trial332/` and

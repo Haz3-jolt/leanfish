@@ -15,6 +15,41 @@ run() {
     }
 }
 
+check_comparisons() {
+    local left
+    grep -E '^ble auth=true work=[0-9]+$' "$work/trace"
+    for left in 55297 1114113; do
+        grep -E "^ble $left <= 4294967296: true work=[0-9]{1,4}$" "$work/trace"
+    done
+}
+
+check_prefix() {
+    local prefix=$1 status=0 stop
+    if [[ ! -f $prefix || $(awk 'END {print NR}' < "$prefix") != 11260 ]]; then
+        echo "Expected the 11260-record Mathlib prefix at $prefix" >&2
+        exit 1
+    fi
+    env -i PATH='' "$binary" < "$prefix" || status=$?
+    echo "Mathlib prefix: release exit $status"
+    run "$work" "$prefix"
+    cat "$work/progress"
+    case $status in
+        0)
+            grep -Fxq -- "$prefix: Ok(())" "$work/progress"
+            grep -Eq '^inputs=1 parsed=11260 verified=[1-9][0-9]* ' "$work/progress"
+            ;;
+        2)
+            stop=$(sed -nE 's/^.*: parsed=[0-9]+ verified=[1-9][0-9]* first unsupported ([0-9]+) .*/\1/p' "$work/progress")
+            [[ $stop =~ ^[1-9][0-9]*$ ]] && (( stop > 11086 && stop <= 11260 )) || {
+                echo 'Expected first unsupported record after 11086' >&2
+                exit 1
+            }
+            ;;
+        *) exit 1 ;;
+    esac
+    check_comparisons
+}
+
 if [[ $mode == --paired ]]; then
     inputs=$(realpath -m "${2:-target/operator-inputs}")
     prefix=$inputs/mathlib-11260.ndjson
@@ -33,14 +68,11 @@ if [[ $mode == --paired ]]; then
     remaining=$(sed -nE 's/^declaration NameId\(1817\) remaining=([1-9][0-9]+) Ok.*/\1/p' "$work/trace")
     [[ $remaining =~ ^[0-9]+$ ]] && (( remaining < 100000 )) || exit 1
     echo "isValidChar_UInt32 work=$((100000 - remaining))/100000"
-    grep -E '^ble auth=true work=[0-9]+$' "$work/trace"
-    for left in 55297 1114113; do
-        grep -E "^ble $left <= 4294967296: true work=[0-9]{1,4}$" "$work/trace"
-    done
+    check_comparisons
     exit 0
 fi
 
-[[ $mode == --fixtures ]]
+[[ $mode == --fixtures || $mode == --integrated ]]
 bin=$(lean --print-prefix)/bin
 [[ $("$bin/lean" --githash) == 4b0b4e960f459d46bcc702df65fcda065cba602f ]]
 mkdir -p target
@@ -58,9 +90,7 @@ run "$work" "$work/ok.ndjson"
 grep -F 'ok.ndjson: Ok(())' "$work/progress"
 [[ $(grep -c '^ble .* <= ' "$work/trace") == 7 ]]
 [[ $(grep -c '^ble auth=true ' "$work/trace") == 7 ]]
-for left in 55297 1114113; do
-    grep -E "^ble $left <= 4294967296: true work=[0-9]{1,4}$" "$work/trace"
-done
+check_comparisons
 grep -F 'ble 18446744073709551616 <= 18446744073709551615: false' "$work/trace"
 grep -F 'ble 100000000000000000000 <= 99999999999999999999: false' "$work/trace"
 grep -F 'ble 0 <= _: true' "$work/trace"
@@ -128,3 +158,7 @@ run "$work" "$work"/{ok,forged,ok}.ndjson
 [[ $(grep -Fc 'ok.ndjson: Ok(())' "$work/progress") == 2 ]]
 grep -F "forged.ndjson: $invalid" "$work/progress"
 grep -F 'ble auth=false' "$work/trace"
+if [[ $mode == --integrated ]]; then
+    echo 'Pinned Nat.ble fixtures passed'
+    check_prefix "${2:-target/operator-inputs/mathlib-11260.ndjson}"
+fi
