@@ -123,6 +123,7 @@ fn lookup_lifts_dependent_binder() {
 
 #[cfg(kani)]
 #[kani::proof]
+#[kani::solver(minisat)]
 #[kani::unwind(6)]
 fn application_and_substitution() {
     use BinderType::{Arrow, Sort, Var};
