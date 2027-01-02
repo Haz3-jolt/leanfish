@@ -56,7 +56,7 @@ with one altered application or change `Carry α β y` to `Carry α α y` for
 `y : β`, preserving backward edges, arity and the original recursor. Each
 case goes unchanged to `leanchecker --from-export /dev/stdin`,
 the isolated probe and release `leanfish`. The `recursion-flag` control changes
-only `Shift`'s `isRec` to false. With `61faa1a53880` integrated:
+only `Shift`'s `isRec` to false. On local provider merge `b3d40568dc9b`:
 
 | Input | Lean kernel | Constructor probe | Locked release |
 | --- | --- | --- | --- |
@@ -112,19 +112,19 @@ bounded proofs do not establish those production checks.
 
 ### Paired replay
 
-P-11352 compared `b02a365812f2` with `6e6ea8855f3a`, but the reviewed
-head lacked that base's three Nat eligibility proofs. R-1670 verified both
-parents of provider merge `d31b6a4828e7eeddc04379b2ada2688ca80ac5a4`:
-`b02a365812f2c22b0a4d6c50259744066898f394` and
-`6e6ea8855f3ac51feb0f27357a414d9f23636805`. The separately built locked
-releases for that base and local merge were byte-identical. P-11487 then
-reported main at `b3a38f5dbd27`, absent from the checkout. Per P-11514,
-refresh through the provider before independent measurement. These are
-the **local** cb9adefe transitions against `6e6ea8855f3a` only:
+P-12281 found no regressions, but the reviewed head `ff1cecd1c14d` lacked
+the base's MiniSat selection and dedicated `application_and_substitution`
+cover check. R-1773 verified provider merge `b3d40568dc9bfa6de7b0df30d855e32dc0ecab71`
+with parents `ff1cecd1c14d6e33d49a40735679dfbe66aad149` and
+`1947f6399e5bdc4cc5b665b8ad96222b0e83eb9b` in that order. Its 78 distinct
+proof commands are exactly the union of both parents: 76 from the base plus
+the two indexed harnesses. The separately built locked releases were
+byte-identical. These are the **local** cb9adefe transitions against
+`1947f6399e5b`, not independent evidence for a published snapshot:
 
 | Verdict or first blocker on both sides | Good | Bad |
 | --- | ---: | ---: |
-| Accepted | 172 | 0 |
+| Accepted | 175 | 0 |
 | Invalid | 0 | 128 |
 | Malformed | 0 | 29 |
 | Unsupported: positive natural recursor | 45 | 34 |
@@ -134,7 +134,6 @@ the **local** cb9adefe transitions against `6e6ea8855f3a` only:
 | Unsupported: unchecked natural type | 0 | 7 |
 | Unsupported: axiom | 1 | 4 |
 | Unsupported: definition safety | 0 | 4 |
-| Unsupported: nested recursive occurrence | 3 | 0 |
 | Unsupported: expression | 0 | 2 |
 | Unsupported: 3.1.0 constant | 0 | 2 |
 | Unsupported: mixed mutual universes | 0 | 1 |
@@ -142,11 +141,13 @@ the **local** cb9adefe transitions against `6e6ea8855f3a` only:
 | Unsupported: product requires conversion | 0 | 1 |
 
 **Zero fully checked gains**, losses, wrong answers or execution errors
-against the pinned base: 329 correct decisions and 164 declines. The largest
+against the pinned base: 332 correct decisions and 161 declines. The largest
 first blocker is `positive natural recursor` (79 declines): conversion stops
 on a `Node::Nat` major premise in `src/kernel/product/conversion.rs`.
 The constructor probe's results are not production decisions.
 
+Main advanced to `3da0b11bbeca` during verification (P-12426). That commit
+was not present locally. Refresh through the provider before measuring again.
 For independent replay, obtain full `BASE_SHA` and `HEAD_SHA` from current
 main and the published C-37 snapshot **outside the checkout**. Refresh both
 remote-tracking refs before each check. A stale `origin/main` can pass a
@@ -157,6 +158,7 @@ Build the pair here rather than supplying binaries from a previous run.
 set -euo pipefail
 verify_pair() {
     test "$(git rev-parse origin/main)" = "${BASE_SHA:?}"
+    git merge-base --is-ancestor 3da0b11bbecab627855fd46303f5480976c24cd6 "$BASE_SHA"
     test "$(factory change status C-37 --output json | jq -er .head_sha)" = "${HEAD_SHA:?}"
     test "$(git rev-parse origin/factory/lean-47)" = "$HEAD_SHA"
     git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA"
@@ -178,6 +180,8 @@ cargo build --locked --release --bin leanfish
 release=${CARGO_TARGET_DIR:-target}/release/leanfish
 bash scripts/check-release.sh "$release"
 bash scripts/test-kani-setup.sh
+bash scripts/test-application-and-substitution.sh
+export PATH="${NEW_BIN:?}:$PATH"
 python3 scripts/check-nat-eligibility.py "$archive" "$release"
 bash scripts/check-indexed.sh
 bash scripts/check-recursive-indexed.sh "$archive"
@@ -194,7 +198,9 @@ tools, then runs the real combined proof suite. `scripts/test-kani-concurrency.s
 enforces the minimum distinct invocation count for each simulated run and
 checks harness names, including `uniform_prefix_at_depth`, `no_family_in_indices`
 and the `nat_eligibility` proofs `addition_and_scope`, `multiplication_dependency`
-and `ordered_equality`. `OLD_BIN` and `NEW_BIN`
+and `ordered_equality`. The separate `test-application-and-substitution.sh`
+requires zero failed properties and all five covers for that harness.
+`OLD_BIN` and `NEW_BIN`
 are the Lean 4.37.1 and 4.38.0-rc1 bin directories.
 
 The public archive excludes Mathlib. Per P-7380, record both published SHAs,
