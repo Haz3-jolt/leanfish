@@ -32,11 +32,12 @@ for harness in export::inductive::{motive_universes,schema::binder_relocation,fo
                kernel::prefix_reuse_matches_validation kernel::borrowed_tail_checks_both_variables \
                export::v31::proofs::exact_version export::v31::proofs::polymorphic_values \
                export::recursive::direct_call_operand \
-               export::inductive::formation::singleton_elimination \
+               export::inductive::formation::{singleton_elimination,saturated_selector} \
                export::inductive::schema::proofs::{prefix_application,structure_formation,structure_rule} \
                export::structure::natural::natural_identity natural::{decimal_and_typing,decimal_overflow} \
                indexed::schema::proof::indexed_{constructor,elimination,computation} \
                kernel::eta::proofs::fresh_index kernel::eta::proofs::typed_expansion \
+               kernel::safety::safety_permissions kernel::safety::safe_prefix_publication \
                kernel::definition::complete_signature level::product_universes \
                nat_eligibility::proof::{addition_and_scope,multiplication_dependency,ordered_equality} \
                kernel::recursor_key kernel::saturated_spine kernel::structure::structure_application \
@@ -44,7 +45,7 @@ for harness in export::inductive::{motive_universes,schema::binder_relocation,fo
                export::inductive::elim::proof::{prop_elimination_scope,prop_motive_matches_scope} \
                kernel::product::conversion::proofs::{natural_successor,beta_zeta,projection_and_iota,structure_eta_guard,proof_irrelevance} \
                kernel::product::proofs::{formation,scoped_lookup,application,binder_cutoffs,aligned_binders,variable_lift,variable_edits} \
-               kernel::product::proofs::{spine_edits,let_and_projection_cutoffs,projection_selection}; do
+               kernel::product::proofs::{spine_edits,let_and_projection_cutoffs,projection_selection,let_lookup,nested_zeta}; do
     timeout -k 10s 120s cargo kani --lib --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
 for harness in lifted_field structure_rule field_parameters telescope_arguments; do

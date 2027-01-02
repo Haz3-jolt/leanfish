@@ -230,6 +230,19 @@ fn weakening_respects_nested_scopes_and_limits() {
     });
     assert_eq!(lift(&mut ctx, pi, 0, &mut 7), Ok(expected));
     assert!(matches!(lift(&mut ctx, pi, 0, &mut 6), Err(Unsupported(_))));
+    let argument = ctx.term(Expr::Let {
+        ty: one,
+        value: zero,
+        body: zero,
+    });
+    let application = ctx.term(Expr::App {
+        function: two,
+        argument,
+    });
+    assert_eq!(
+        lift(&mut ctx, application, 0, &mut 128),
+        Err(Unsupported("eta lift"))
+    );
     let overflow = ctx.term(Expr::BVar(usize::MAX));
     assert!(matches!(
         lift(&mut ctx, overflow, 0, &mut 1),

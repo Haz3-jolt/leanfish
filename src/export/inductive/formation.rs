@@ -6,7 +6,7 @@ use super::super::{
 use super::schema::Terms;
 use crate::CheckError::{self, Invalid, Unsupported};
 use crate::Declarations;
-use crate::kernel::product::Checker;
+use crate::kernel::product::{Checker, binding};
 use crate::term::{
     ConstructorInfo, EnumerationRecursor, InductiveInfo, Recursor as Adapter, Signature,
     StructureRecursor,
@@ -183,7 +183,95 @@ fn elimination_permissions() {
     kani::cover!(!positive && !allowed && families == 2 && constructors == 0 && !impredicative);
 }
 
+fn selected_argument(arena: &Arena, mut body: ExprId, args: &[ExprId]) -> Option<ExprId> {
+    for _ in args {
+        let Expr::Lam { body: next, .. } = *arena.get(body) else {
+            return None;
+        };
+        body = next;
+    }
+    let Expr::BVar(index) = *arena.get(body) else {
+        return None;
+    };
+    Some(binding(args, index).ok()?.0)
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(6)]
+fn saturated_selector() {
+    use crate::term::model_expr_id as id;
+
+    let index: usize = kani::any();
+    let variable: bool = kani::any();
+    let arity: usize = kani::any();
+    let supplied: usize = kani::any();
+    kani::assume(arity <= 3 && supplied <= 3);
+    let lambda = |body| Expr::Lam {
+        domain: id(0),
+        body: id(body),
+    };
+    let arena = Arena::model(vec![
+        Expr::Sort(LevelId::ZERO),
+        if variable {
+            Expr::BVar(index)
+        } else {
+            Expr::Sort(LevelId::ZERO)
+        },
+        lambda(1),
+        lambda(2),
+        lambda(3),
+    ]);
+    let args = [id(0), id(1), id(2)];
+    let actual = selected_argument(&arena, id(1 + arity as u32), &args[..supplied]);
+    let expected = match (arity, index) {
+        (1, 0) | (2, 1) | (3, 2) => Some(id(0)),
+        (2, 0) | (3, 1) => Some(id(1)),
+        (3, 0) => Some(id(2)),
+        _ => None,
+    };
+    assert_eq!(
+        actual,
+        if variable && supplied == arity {
+            expected
+        } else {
+            None
+        }
+    );
+    kani::cover!(arity == 2 && actual == Some(id(0)));
+    kani::cover!(arity == 2 && actual == Some(id(1)));
+    kani::cover!(supplied < arity && actual.is_none());
+    kani::cover!(supplied > arity && actual.is_none());
+}
+
 impl Formation<'_> {
+    fn recursive_target(&self, body: ExprId) -> Check<ExprId> {
+        const NESTED: CheckError = Unsupported("nested recursive occurrence");
+        let (head, args) = self.terms.spine(body)?;
+        let Expr::Const { name, levels } = self.terms.arena.get(head) else {
+            return Err(NESTED);
+        };
+        if self.overlay.contains_key(name) {
+            return Ok(body);
+        }
+        let definition = self.declarations.get(name).ok_or(NESTED)?;
+        if levels.len() != definition.params.len() {
+            return Err(NESTED);
+        }
+        let target = selected_argument(self.terms.arena, definition.body.ok_or(NESTED)?, &args)
+            .ok_or(NESTED)?;
+        for argument in args {
+            if argument != target && self.terms.mentions(argument, &self.overlay)? {
+                return Err(NESTED);
+            }
+        }
+        let (head, _) = self.terms.spine(target)?;
+        match self.terms.arena.get(head) {
+            Expr::Const { name, .. } if self.overlay.contains_key(name) => Ok(target),
+            _ => Err(NESTED),
+        }
+    }
+
     fn application(&self, expr: ExprId, prior: usize) -> Check<(usize, Vec<ExprId>)> {
         let (head, mut args) = self.terms.spine(expr)?;
         let Expr::Const { name, levels } = self.terms.arena.get(head) else {
@@ -239,12 +327,8 @@ impl Formation<'_> {
                         return Err(Invalid("negative recursive occurrence"));
                     }
                 }
-                let (head, _) = self.terms.spine(body)?;
-                if !matches!(arena.get(head), Expr::Const{name,..} if self.overlay.contains_key(name))
-                {
-                    return Err(Unsupported("nested recursive occurrence"));
-                }
-                let (family, indices) = self.application(body, field + arguments.len())?;
+                let target = self.recursive_target(body)?;
+                let (family, indices) = self.application(target, field + arguments.len())?;
                 recursive.push(Occurrence {
                     field,
                     family,

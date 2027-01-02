@@ -12,8 +12,42 @@ fn sorts() -> String {
 }
 
 #[test]
+fn enumeration_argument_scopes() {
+    let group = include_str!("../fixtures/enumeration.ndjson");
+    let (terms, _) = include_str!("../fixtures/enumeration-application.ndjson")
+        .split_once("{\"def\"")
+        .unwrap();
+    let prefix = format!("{group}{terms}");
+    for (head, expected) in [
+        (
+            [binding(40, 0, 22, 23), app(41, 40, 27), app(42, 41, 6)],
+            "",
+        ),
+        (
+            [app(40, 23, 27), app(41, 40, 6), binding(42, 0, 22, 41)],
+            "invalid",
+        ),
+    ] {
+        let input = append(
+            &append(&prefix, &head),
+            &[
+                app(43, 42, 6),
+                app(44, 43, 3),
+                app(45, 26, 44),
+                app(46, 45, 5),
+                binder(47, "lam", 5, 46),
+                binder(48, "lam", 22, 47),
+                binder(49, "lam", 22, 48),
+                definitions::definition(6, 39, 49),
+            ],
+        );
+        verdict(&input, expected);
+    }
+}
+
+#[test]
 fn let_type() {
-    for (annotation, category) in [(7, ""), (0, "invalid")] {
+    for (annotation, category, exit) in [(7, "", 0), (0, "invalid", 1)] {
         let input = append(
             &sorts(),
             &[
@@ -22,17 +56,18 @@ fn let_type() {
                 theorem(1, 4, 9),
             ],
         );
-        verdict(&input, category);
-        verdict(
+        compare(&input, category, exit);
+        compare(
             &input.replace(r#""nondep":false"#, r#""nondep":true"#),
             category,
+            exit,
         );
     }
 }
 
 #[test]
 fn let_type_dependent() {
-    for (domain, category) in [(1, ""), (2, "invalid")] {
+    for (domain, category, exit) in [(1, "", 0), (2, "invalid", 1)] {
         let input = append(
             &sorts(),
             &[
@@ -42,13 +77,13 @@ fn let_type_dependent() {
                 theorem(1, 4, 10),
             ],
         );
-        verdict(&input, category);
+        compare(&input, category, exit);
     }
 }
 
 #[test]
 fn let_reduction() {
-    for (body, category) in [(1, ""), (7, "invalid")] {
+    for (body, category, exit) in [(1, "", 0), (7, "invalid", 1)] {
         let input = append(
             &sorts(),
             &[
@@ -57,7 +92,7 @@ fn let_reduction() {
                 theorem(1, 9, 6),
             ],
         );
-        verdict(&input, category);
+        compare(&input, category, exit);
     }
 }
 
