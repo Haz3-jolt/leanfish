@@ -58,7 +58,7 @@ for pid in "${pids[@]}"; do
 done
 [[ $status == 0 && ! -e target/kani/kani-release.tar.gz ]]
 for pid in "${pids[@]:2}"; do
-    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 68 ]]
+    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 73 ]]
     for harness in kernel::recursor_key kernel::saturated_spine kernel::structure::structure_application lifted_field structure_rule \
                    kernel::product::proofs::{let_lookup,nested_zeta} \
                    kernel::product::conversion::proofs::{natural_successor,beta_zeta,projection_and_iota,structure_eta_guard,proof_irrelevance} \
@@ -70,6 +70,7 @@ for pid in "${pids[@]:2}"; do
                    enumeration_telescope enumeration_elimination \
                    export::inductive::{motive_universes,schema::binder_relocation,formation::elimination_permissions} \
                    kernel::enumeration::{enumeration_application,enumeration_forwarding} \
+                   nat_eligibility::proof::{addition_and_scope,multiplication_dependency,ordered_equality} \
                    kernel::nat_mul_div::proof::{eligibility,multiplication,division,gcd} \
                    export::inductive::elim::proof::{prop_elimination_scope,prop_motive_matches_scope} \
                    export::structure::natural::natural_identity natural::{decimal_and_typing,decimal_overflow} \
