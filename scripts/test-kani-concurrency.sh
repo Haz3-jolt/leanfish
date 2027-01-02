@@ -67,7 +67,7 @@ application_command() {
 }
 application_command application_and_substitution > target/one-shot
 for pid in "${pids[@]:2}"; do
-    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 83 ]]
+    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 84 ]]
     grep -F application_and_substitution "target/harnesses-$pid" | diff -u target/one-shot -
     for harness in kernel::recursor_key kernel::saturated_spine kernel::structure::structure_application lifted_field structure_rule \
                    auxiliary_{freshness,binder_shift,uniform_arguments,inverse} \
@@ -77,19 +77,23 @@ for pid in "${pids[@]:2}"; do
                    export::inductive::formation::{singleton_elimination,saturated_selector} \
                    field_parameters telescope_arguments export::projection::{parameter_selection_and_lift,two_field_projection} \
                    export::inductive::schema::proofs::{prefix_application,structure_formation,structure_rule} \
+                   kernel::prefix_reuse_matches_validation kernel::delta::checked_delta_step \
+                   nat_eligibility::proof::{addition_and_scope,multiplication_dependency,ordered_equality} \
                    proofs::{prerequisite_gate,provenance_and_universes,computation} \
-                   enumeration_telescope enumeration_elimination eligible_positions nested_spines \
+                   enumeration_telescope enumeration_elimination \
                    export::inductive::{motive_universes,schema::binder_relocation,formation::elimination_permissions} \
                    kernel::enumeration::{enumeration_application,enumeration_forwarding} \
                    kernel::safety::{safety_permissions,safe_prefix_publication} \
                    kernel::nat_mul_div::proof::{eligibility,multiplication,division,gcd} \
-                   nat_eligibility::proof::{addition_and_scope,multiplication_dependency,ordered_equality} \
                    export::inductive::elim::proof::{prop_elimination_scope,prop_motive_matches_scope} \
                    export::structure::natural::natural_identity natural::{decimal_and_typing,decimal_overflow} \
                    indexed::schema::proof::indexed_{constructor,elimination,computation} export::recursive::direct_call_operand; do
         grep -Fq -- "--harness $harness --exact" "target/harnesses-$pid"
     done
     grep -Fxq -- '-k 10s 120s cargo kani --lib --target-dir target/proof --harness kernel::definition::complete_signature --exact --output-format terse' "target/harnesses-$pid"
+    for harness in eligible_positions nested_spines; do
+        grep -Fxq -- "-k 10s 120s kani examples/nested/rules.rs --target-dir target/proof --harness $harness --exact --output-format terse" "target/harnesses-$pid"
+    done
 done
 
 for run in 1 2 3; do
