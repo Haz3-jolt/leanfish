@@ -23,6 +23,8 @@ first unfamiliar construct:
   isn't enough. Continue with [field-bearing structures](structures.md),
   [closed singletons](singletons.md), [empty types and enumerations](enumerations.md),
   [indexed reflexivity](indexed.md) or [recursive fields](recursive.md).
+- The [nested inductives experiment](nested-production.md) builds a separate
+  checker with an overlay. The release checker still declines nested recursors.
 - [Elimination from Prop](prop-elim.md) compares an isolated motive check
   with the release rules for using proofs to compute data.
 - [Natural literals](naturals.md) explains why a declaration named `Nat`

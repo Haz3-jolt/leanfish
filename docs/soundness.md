@@ -339,7 +339,9 @@ for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
 The [shared inference harnesses](products.md#proof-boundary) also check let and
 projection cutoffs, conversion-dependent application, projection selection,
 recursor keys and the argument stack for a fully applied recursor.
-The four [conversion harnesses](conversion.md) have twelve covers.
+The four general [conversion harnesses](conversion.md) have twelve covers.
+In the same module, `natural_successor` checks [natural literals](naturals.md#checks)
+and adds two more covers.
 The seven [structure harnesses](structures.md) have seventeen covers.
 The four [enumeration harnesses](enumerations.md) have eleven covers.
 The eta and Prop elimination pairs have seven covers each. The two projection
