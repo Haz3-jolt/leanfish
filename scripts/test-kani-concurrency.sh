@@ -39,6 +39,11 @@ timeout() {
         rm target/edited
     fi
     rmdir target/proving
+    if [[ $* == '-k 10s 120s cargo kani --lib --target-dir target/proof --harness export::projection::two_field_projection --exact --output-format terse' ]]; then
+        echo " ** ${projection_covers:-2} of 2 cover properties satisfied"
+        echo "VERIFICATION:- ${projection_verdict:-SUCCESSFUL}"
+        return "${projection_status:-0}"
+    fi
 }
 export -f cargo rustc rustup kani timeout
 
@@ -53,9 +58,10 @@ for pid in "${pids[@]}"; do
 done
 [[ $status == 0 && ! -e target/kani/kani-release.tar.gz ]]
 for pid in "${pids[@]:2}"; do
-    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 69 ]]
+    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 72 ]]
     for harness in kernel::recursor_key kernel::saturated_spine kernel::structure::structure_application lifted_field structure_rule \
                    application_and_substitution kernel::beta::checked_head_step{,_under_binder,_under_two_binders} \
+                   nat_eligibility::proof::{addition_and_scope,multiplication_dependency,ordered_equality} \
                    strictly_positive_function_fields occurrence::higher_order_ih_preserves_bindings \
                    kernel::product::conversion::proofs::{natural_successor,beta_zeta,projection_and_iota,structure_eta_guard,proof_irrelevance} \
                    kernel::product::proofs::{aligned_binders,variable_lift,variable_edits,spine_edits,let_and_projection_cutoffs,projection_selection} \
@@ -73,6 +79,13 @@ for pid in "${pids[@]:2}"; do
     done
     grep -Fxq -- '-k 10s 120s cargo kani --lib --target-dir target/proof --harness kernel::definition::complete_signature --exact --output-format terse' "target/harnesses-$pid"
 done
+
+if projection_covers=1 bash scripts/check-proof.sh >/dev/null ||
+    projection_verdict=FAILED bash scripts/check-proof.sh >/dev/null ||
+    projection_status=124 bash scripts/check-proof.sh >/dev/null; then
+    echo 'Accepted an incomplete or failed projection proof' >&2
+    exit 1
+fi
 
 original="target/harnesses-${pids[2]}"
 [[ -z $(sort "$original" | uniq -d) ]]
