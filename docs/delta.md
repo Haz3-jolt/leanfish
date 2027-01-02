@@ -1,6 +1,6 @@
 # Checked definition heads (LEAN-26)
 
-**Prerequisite only.** Base `a34c43517832` already checks the isolated
+**Prerequisite only.** Base `c11694fd3a76` already checks the isolated
 sort alias pair through [product conversion](products.md). Its `whnf` in
 `src/kernel/product/conversion.rs` handles aliases and checked definition
 bodies independently of `Prefix::unfold`. The delta module is compiled for
@@ -106,12 +106,15 @@ LEANFISH_TEST_BIN="$head" LEANFISH_TEST_LEANCHECKER="$(command -v leanchecker-pa
 bash scripts/check-naturals.sh
 ```
 
-AC-3: Provider merge `5049cfc6f9ec` combines `fdd456a07f6f` with main
-`a34c43517832`. Both proof scripts differ from main only by the registration
-of `checked_delta_step`. The LEAN-65 proof snapshot and concurrency checks
-and LEAN-66 replay guards are intact. Local locked release replay against
-`a34c43517832` (P-10455) matches all 493
-downloadable cases, including decline reasons: 172/258 valid accepted,
+AC-3: Provider merge `b186036e0353` combines `3376c8ab1ae6` with main
+`c11694fd3a76`. It retains LEAN-78's MiniSat selection for `complete_signature`,
+its exact command check and three-run regression, LEAN-38's four arithmetic
+proofs, the LEAN-65 proof snapshot and LEAN-66 replay guards. The proof runner
+adds only `checked_delta_step` to main's 66 harnesses.
+
+On this integrated tree the pinned Lean checks passed for both isolated
+pairs. Local locked release replay against `c11694fd3a76` (P-10889) matches
+all 493 downloadable cases, including decline reasons: 172/258 valid accepted,
 157/235 invalid rejected (128 invalid, 29 malformed), 164 declines, zero
 gains, losses, wrong decisions or errors. The 19 decisions recovered on
 `fdd456a07f6f` (P-10164) are not new decisions from delta.
@@ -119,20 +122,30 @@ gains, losses, wrong decisions or errors. The 19 decisions recovered on
 `loop-unfolded-once` and both `unfold-before-literal` inputs stop at
 `unsupported: positive natural recursor`.
 
-On this refresh `bash scripts/test-kani-setup.sh` passed the concurrency
-regression and all 63 distinct harnesses with 176/176 covers in one run.
-`checked_delta_step` passed 309 checks and five covers. No proof bounds or
-timeouts changed. `bash scripts/test-replay-inputs.sh` also passed, checking
+`bash scripts/test-kani-concurrency.sh` requires at least 67 distinct commands
+in each run and explicitly checks `prefix_reuse_matches_validation` and
+`checked_delta_step`. Simulating a missing prefix proof passed the inherited
+66-command guard but fails this one. This checks registration, not proof
+success. `bash scripts/test-replay-inputs.sh` passed, checking
 that the same ordered inputs reach both builds, including the one using a
 separate manifest.
 
-Local replay excludes nine large cases and full Mathlib. Keep AC-3 open
-until independent replay (including full Mathlib), hosted CI and review
-pass on the published revision. Repeat the pinned Lean checks after each
-refresh. Hosted `check` requires `scripts/check-proof.sh` via
-`scripts/test-kani-setup.sh`. `bash scripts/test-kani-concurrency.sh` checks
-that both runs invoke `checked_delta_step` and the natural literal harnesses;
-it checks registration, not proof success. With `base` and `head` the paired
+Both local `bash scripts/test-kani-setup.sh` runs passed 12 harnesses, then
+exited 124 at `export::projection::two_field_projection` (LEAN-77). Neither
+returned a verdict for that proof. Its standalone retry also timed out.
+The other 54 commands passed separately: 66 distinct successes across runs
+with 191 covers, including 309 checks and five covers for `checked_delta_step`.
+`bash scripts/test-complete-signature.sh` verified `complete_signature` three
+times with 3/3 covers each. These are not a combined pass (P-10956). No
+timeouts or proof bounds changed.
+
+Local replay excludes nine large cases and full Mathlib. Main advanced again:
+P-11170 compared `6e6ea8855f3a` with `3376c8ab1ae6`, not the merge. Per
+P-11099, request a provider refresh before final verification. Keep AC-3 open
+until pinned Lean checks, independent replay (including full Mathlib), hosted
+CI with the full proof suite and review pass on the same published revision.
+Hosted `check` requires `scripts/check-proof.sh` via
+`scripts/test-kani-setup.sh`. With `base` and `head` the paired
 release binaries and `mathlib` the operator's full export, require no wrong
 decisions, lost decisions or errors. A decline is not a gain.
 
