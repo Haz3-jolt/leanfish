@@ -1,6 +1,6 @@
 # Checked definition heads (LEAN-26)
 
-**Prerequisite only.** Base `c11694fd3a76` already checks the isolated
+**Prerequisite only.** Base `663afe97ffb5` already checks the isolated
 sort alias pair through [product conversion](products.md). Its `whnf` in
 `src/kernel/product/conversion.rs` handles aliases and checked definition
 bodies independently of `Prefix::unfold`. The delta module is compiled for
@@ -106,51 +106,59 @@ LEANFISH_TEST_BIN="$head" LEANFISH_TEST_LEANCHECKER="$(command -v leanchecker-pa
 bash scripts/check-naturals.sh
 ```
 
-AC-3: Provider merge `b186036e0353` combines `3376c8ab1ae6` with main
-`c11694fd3a76`. It retains LEAN-78's MiniSat selection for `complete_signature`,
-its exact command check and three-run regression, LEAN-38's four arithmetic
-proofs, the LEAN-65 proof snapshot and LEAN-66 replay guards. The proof runner
-adds only `checked_delta_step` to main's 66 harnesses.
+## AC-3: Integration evidence (open)
 
-On this integrated tree the pinned Lean checks passed for both isolated
-pairs. Local locked release replay against `c11694fd3a76` (P-10889) matches
-all 493 downloadable cases, including decline reasons: 172/258 valid accepted,
-157/235 invalid rejected (128 invalid, 29 malformed), 164 declines, zero
-gains, losses, wrong decisions or errors. The 19 decisions recovered on
-`fdd456a07f6f` (P-10164) are not new decisions from delta.
-`args-before-unfold` stops at `unsupported: scoped product limit`; both
-`loop-unfolded-once` and both `unfold-before-literal` inputs stop at
-`unsupported: positive natural recursor`.
+Provider merge `0833fa620fee` combines `7e63ca98c7e8` with `663afe97ffb5`
+(LEAN-34). Its proof commands are the exact parent union: 72 + 73 − 71 shared
+= 74. The only addition to the second parent's runner is `checked_delta_step`.
+`bash scripts/test-kani-concurrency.sh` now requires at least 74 distinct
+commands per run. Removing `lookup_selection_and_lift` passed the inherited
+72-command floor but fails this one. Renaming `safety_permissions`,
+`safe_prefix_publication` or `checked_delta_step` also fails at unchanged
+count. These checks establish registration, not proof success. No solver,
+timeout or proof bound changed.
 
-`bash scripts/test-kani-concurrency.sh` requires at least 67 distinct commands
-in each run and explicitly checks `prefix_reuse_matches_validation` and
-`checked_delta_step`. Simulating a missing prefix proof passed the inherited
-66-command guard but fails this one. This checks registration, not proof
-success. `bash scripts/test-replay-inputs.sh` passed, checking
-that the same ordered inputs reach both builds, including the one using a
-separate manifest.
+Local `bash scripts/test-kani-setup.sh` verified 68 harnesses, including both
+safety proofs and `checked_delta_step` (309 checks and five covers), then
+timed out at `strictly_positive_function_fields` (exit 124, F-1481). The six
+remaining commands passed separately at the same limits: 74 distinct proofs
+and 214/214 covers **across runs only**. `bash scripts/test-complete-signature.sh`
+also passed three times with 3/3 covers each. The uninterrupted gate remains open.
 
-Both local `bash scripts/test-kani-setup.sh` runs passed 12 harnesses, then
-exited 124 at `export::projection::two_field_projection` (LEAN-77). Neither
-returned a verdict for that proof. Its standalone retry also timed out.
-The other 54 commands passed separately: 66 distinct successes across runs
-with 191 covers, including 309 checks and five covers for `checked_delta_step`.
-`bash scripts/test-complete-signature.sh` verified `complete_signature` three
-times with 3/3 covers each. These are not a combined pass (P-10956). No
-timeouts or proof bounds changed.
+Local locked release replay against `663afe97ffb5` matched all 493 public
+cb9adefe cases, including decline reasons: 172/258 valid accepted, 157/235
+invalid rejected (128 invalid, 29 malformed), 164 declines, no gains, losses,
+wrong decisions or errors. Both isolated pairs agreed with pinned Lean.
+`args-before-unfold` hit the scoped product limit; both `loop-unfolded-once`
+and both `unfold-before-literal` inputs declined on positive natural recursion.
+The four frozen unsafe/partial cases in `scripts/check-safety.py` still
+declined on definition safety. Local replay excludes full Mathlib and nine
+large valid cases. **No fully checked gain is attributed to delta.**
 
-Local replay excludes nine large cases and full Mathlib. Main advanced again:
-P-11170 compared `6e6ea8855f3a` with `3376c8ab1ae6`, not the merge. Per
-P-11099, request a provider refresh before final verification. Keep AC-3 open
-until pinned Lean checks, independent replay (including full Mathlib), hosted
-CI with the full proof suite and review pass on the same published revision.
-Hosted `check` requires `scripts/check-proof.sh` via
-`scripts/test-kani-setup.sh`. With `base` and `head` the paired
-release binaries and `mathlib` the operator's full export, require no wrong
-decisions, lost decisions or errors. A decline is not a gain.
+**Historical results.** The 67-command floor belonged to `b186036e0353`.
+The 72 local successes on `7e63ca98c7e8` (P-11783) came from separate runs,
+not an uninterrupted hosted pass. P-11793 found parity between that head
+and `663afe97ffb5`, not their merge.
+
+**Outstanding verification.** P-11895 compared `7e63ca98c7e8` with newer
+main `35f6812faa23`: three lost valid acceptances (172 vs 175), no gains,
+wrong decisions or errors, and unchanged Mathlib decline. Pinned Lean accepts
+`055_reduceCtorParam`, `118_reduceCtorParamRefl` and `119_reduceCtorParamRefl2`;
+both local builds above declined all three on nested recursive occurrence.
+This does not isolate a delta regression. Per P-11908, refresh through the
+provider against current main and verify recovery of all three. Require the
+pinned differentials, independent paired replay including full Mathlib,
+uninterrupted hosted `bash scripts/test-kani-setup.sh`, CI and independent
+review on the same published revision. Nine omitted cases remain unassessed.
+
+With `origin/main` current and the published head checked out, use `base`
+and `head` built with `cargo build --release --locked` from those revisions
+respectively, and `mathlib` set to the operator's full export. Require no
+wrong decisions, lost decisions or errors. A decline is not a gain.
 
 ```sh
 paired_delta() {
+    git merge-base --is-ancestor origin/main HEAD || return 1
     python3 scripts/check-arena.py "$archive" "$base" "$head" || return 1
     previous=2
     for binary in "$base" "$head"; do
