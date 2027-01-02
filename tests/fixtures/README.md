@@ -26,8 +26,8 @@ With the same toolchain and the release checker built, run:
 
 ```sh
 lean -R tests/fixtures -o target/Universes.olean tests/fixtures/Universes.lean
-LEAN_PATH=target leanexport Universes -- polyId | "${CARGO_TARGET_DIR:-target}/release/leanfish"
-LEAN_PATH=target leanexport Universes -- usePolyId | "${CARGO_TARGET_DIR:-target}/release/leanfish"
+LEAN_PATH=target elan run "$ELAN_TOOLCHAIN" leanexport Universes -- polyId | "${CARGO_TARGET_DIR:-target}/release/leanfish"
+LEAN_PATH=target elan run "$ELAN_TOOLCHAIN" leanexport Universes -- usePolyId | "${CARGO_TARGET_DIR:-target}/release/leanfish"
 ```
 
 `polyId` checks (exit 0). Lean exports distinct levels for `imax u (max v w)`

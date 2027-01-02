@@ -364,9 +364,10 @@ The three [indexed harnesses](indexed.md) have eight covers.
 The four natural arithmetic harnesses have seventeen covers.
 Each of the three Nat eligibility harnesses has two covers: authorization
 and denial.
-The five shared inductive harnesses have thirteen covers: three for motive
+The six shared inductive harnesses have seventeen covers: three for motive
 universe selection, two for binder relocation, two for [prefix application
-comparison](inductives.md), two for large elimination
+comparison](inductives.md), two for large elimination, four for
+[saturated selectors](inductives.md#bounded-proofs)
 and four for [singleton elimination](singletons.md).
 A failed assertion fails the script.
 

@@ -59,8 +59,17 @@ shape before enforcing the ordinary recursor correspondence.
    lose the constraint at zero. Impredicative declarations must live in Prop
    and cannot grant projections, eta or large elimination. The fieldless
    K exception below does not authorize large elimination in this case.
-3. Scan every occurrence of every group name. The only recursive fields
-   supported are `Π ys, F params indices`, including empty `ys`. Neither
+3. Scan every occurrence of every group name. Recursive fields must expose
+   `Π ys, F params indices`, including empty `ys`. At the codomain only,
+   [`Formation::recursive_target`](../src/export/inductive/formation.rs)
+   also recognizes one saturated application
+   of a previously checked definition `fun x₁ … xₙ => xᵢ`. Unfolding and
+   substituting all arguments returns the original argument `i` unchanged:
+   no binder remains to capture it. The selected argument must itself be
+   family-headed. Other arguments must be free of the group or repeat the
+   same selected arena node. This is not general nested inductive support.
+   `push_type` still checks the unreduced field, including discarded arguments,
+   and the minor and rule must copy that unreduced field. Neither
    domains of `ys` nor index expressions may contain group names. The head
    has exactly the family universe parameters and its term parameters are
    the original variables in order. For a constructor result this establishes
@@ -261,7 +270,12 @@ binders and destination depth 32, and `formation::elimination_permissions`
 for arbitrary counts and Boolean premises. The last assumes independently
 validated K, eta, positivity of the sort and impredicativity. For closed
 singletons, `formation::singleton_elimination` also checks the joint flag
-conditions for each of the three sort classes. `prefix_application` checks
+conditions for each of the three sort classes. `formation::saturated_selector`
+checks the production selector against the explicit argument positions for
+zero to three lambdas and supplied arguments, an arbitrary final variable index
+or a sort. It covers both binary selections and under- and over-application.
+It assumes a checked definition and does not prove unfolding, field typing or
+the occurrence scan. `prefix_application` checks
 the shallow comparison on two separately encoded variable/constant
 applications with arbitrary indices and names and an optional spurious
 universe argument on the second constant, as well as two separately encoded
@@ -284,6 +298,38 @@ arena and correct selection of Pi bodies. It does not prove those assumptions,
 the grouping checks, unbounded traversal, or soundness of inductive types.
 
 ## Lean differential
+
+The [selector tests](../tests/cli/recursive.rs) build direct and pointwise
+variants of `Branch`. The pointwise variants discard either a repeated
+family application or the parameter. Even a discarded argument must type
+check: giving it the wrong universe invalidates the declaration. The tests
+also change one operand of a generated recursive call, check positivity
+and append a malformed record after a valid group.
+
+With the [pinned Lean tools](../tests/fixtures/README.md) (including
+`leanchecker-paranoid`) and `jq` on `PATH`, compare the generated cases
+with Lean. Run the [bounded proofs](#bounded-proofs) separately after
+[setting up Kani](../CONTRIBUTING.md#choose-additional-checks):
+
+```sh
+cargo build --release --locked
+bash scripts/check-conversion.sh
+bash scripts/check-proof.sh
+```
+
+For a local comparison, set `ARCHIVE` to the [frozen 493-case
+archive](performance.md#local-arena-replay) and `BASE` and `HEAD` to the
+release binaries built at `61faa1a53880` and `35f6812faa23`, respectively.
+
+```bash
+set -o pipefail
+python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD" |
+  grep -Ex '  3 good: unsupported: nested recursive occurrence -> accepted'
+```
+
+This checks the count, not the identities. Compare both binaries on each
+unmodified archive member to confirm that only tutorials 055, 118 and 119
+changed. This is not an official score. Full Mathlib needs a separate run.
 
 Use the [identity fixture's pinned Lean toolchain](../tests/fixtures/README.md)
 with `lean` and `leanexport` on PATH. The checked-in NDJSON is unmodified

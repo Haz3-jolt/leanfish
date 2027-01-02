@@ -172,9 +172,10 @@ With the frozen `cb9adefe` archive, the script illustrates three boundaries:
 - The release checker accepts tutorial 044. On 116 and 117 it reports
   malformed recursor counts. Lean rejects these for occurrence errors;
   the Rust verdicts aren't evidence of detecting those errors.
-- Lean accepts 118–122. The release checker accepts 120–122 but declines
-  118 and 119 at a nested recursive occurrence. Neither decline verifies
-  the file. The archive lacks `corner-cases/positivity-whnf`.
+- Lean and the release checker accept 118–122. In 118 and 119 a
+  [selector](inductives.md#lean-differential) exposes the recursive target.
+  This doesn't enable general nested inductives. The archive lacks
+  `corner-cases/positivity-whnf`.
 
 Historical comparisons of direct recursion and the separate function-field
 probe are preserved at `eef75463ee4932f5950d07bb4b23786732f87c82:docs/recursive.md`.
