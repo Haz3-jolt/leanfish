@@ -489,6 +489,9 @@ impl Inductive {
             result,
             group,
         };
+        let opt_param = decoder
+            .canonical
+            .get(&(NameId(0), Component::Str("optParam".into())));
         for (index, &(ty, rec)) in owners.iter().enumerate() {
             if rec.rules.len() != if ty.has_large_elim { ty.ctors.len() } else { 0 } {
                 return Err(Invalid("incorrect computation rule count"));
@@ -515,6 +518,15 @@ impl Inductive {
                     rhs,
                     ty.is_impredicative,
                 )?;
+                for &field in &branch.fields {
+                    if let Expr::App { function, .. } = *arena.get(field)
+                        && let Expr::App { function, .. } = *arena.get(function)
+                        && let Expr::Const { name, .. } = arena.get(function)
+                        && Some(name) == opt_param
+                    {
+                        return Err(Unsupported("optional constructor field"));
+                    }
+                }
                 formation.group.families[index].branches.push(branch);
             }
         }
