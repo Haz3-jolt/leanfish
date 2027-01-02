@@ -121,6 +121,25 @@ fn recursive_fields_and_results() {
 }
 
 #[test]
+fn recursive_schema_rejects_let_wrapped_results_and_rules() {
+    let (prefix, group) = unary_group();
+    for (path, reason) in [
+        ("/inductive/ctors/0/type", "expected inductive family"),
+        (
+            "/inductive/recs/0/rules/1/rhs",
+            "inductive eliminator or rule",
+        ),
+    ] {
+        let mut wrapped = group.clone();
+        let term = wrapped.pointer_mut(path).unwrap();
+        let body = serde_json::from_value(term.take()).unwrap();
+        *term = json!(36);
+        let input = append(prefix, &[super::lets::binding(36, 0, 1, body), wrapped]);
+        assert!(verdict(&input, "invalid").contains(reason));
+    }
+}
+
+#[test]
 fn forged_eliminators_and_computation() {
     for (before, after) in [
         (r#""arg":5,"fn":29"#, r#""arg":6,"fn":29"#),

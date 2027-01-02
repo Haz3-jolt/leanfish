@@ -43,7 +43,7 @@ for harness in export::inductive::{motive_universes,schema::binder_relocation,fo
                export::inductive::elim::proof::{prop_elimination_scope,prop_motive_matches_scope} \
                kernel::product::conversion::proofs::{natural_successor,beta_zeta,projection_and_iota,structure_eta_guard,proof_irrelevance} \
                kernel::product::proofs::{formation,scoped_lookup,application,binder_cutoffs,aligned_binders,variable_lift,variable_edits} \
-               kernel::product::proofs::{spine_edits,let_and_projection_cutoffs,projection_selection}; do
+               kernel::product::proofs::{spine_edits,let_and_projection_cutoffs,projection_selection,let_lookup,nested_zeta}; do
     timeout -k 10s 120s cargo kani --lib --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
 for harness in lifted_field structure_rule field_parameters telescope_arguments; do
