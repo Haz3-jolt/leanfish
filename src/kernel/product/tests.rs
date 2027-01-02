@@ -3,6 +3,31 @@ use crate::level::LevelId;
 use crate::term::NameId;
 
 #[test]
+fn temporary_families_do_not_enter_global_declarations() {
+    let mut arena = Arena::default();
+    let ty = arena.push(0, Expr::Sort(LevelId::ZERO)).unwrap();
+    let signature = |name| Signature {
+        name,
+        ty,
+        params: Vec::new(),
+        body: None,
+        inductive: None,
+        recursor: None,
+    };
+    let global = NameId(1);
+    let family = NameId(1_000_000);
+    let declarations = Declarations::from([(global, signature(global))]);
+    let mut overlay = FamilyOverlay::from([(family, signature(family))]);
+    let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
+    checker.families = Some(&overlay);
+    assert_eq!(checker.lookup(family), Ok(&overlay[&family]));
+    assert_eq!(checker.lookup(global), Ok(&declarations[&global]));
+    assert_eq!(overlay.remove(&family), Some(signature(family)));
+    let checker = Checker::new(&arena, &declarations, &[]).unwrap();
+    assert_eq!(checker.lookup(family), Err(Invalid("unknown constant")));
+}
+
+#[test]
 fn fused_lowering_and_inference_cost_one_visit() {
     let mut arena = Arena::default();
     let prop = arena.push(0, Expr::Sort(LevelId::ZERO)).unwrap();

@@ -250,8 +250,10 @@ impl Edit<'_> {
     }
 }
 
+pub(crate) type FamilyOverlay = HashMap<NameId, Signature>;
+
 pub(crate) struct Checker<'a> {
-    pub(crate) families: Option<&'a Declarations>,
+    pub(crate) families: Option<&'a FamilyOverlay>,
     pub(crate) scope: Scope<'a>,
     context: Vec<Id>,
     lets: HashMap<usize, Id>,

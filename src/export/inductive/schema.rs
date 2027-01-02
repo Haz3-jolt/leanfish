@@ -2,7 +2,7 @@ use super::super::recursive::variable;
 use super::super::{Arena, Expr, ExprId, Level, LevelId, NameId};
 use super::formation::{Branch, Check, Family, Group, Occurrence};
 use crate::CheckError::{self, Invalid, Unsupported};
-use crate::Declarations;
+use crate::kernel::product::FamilyOverlay;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashSet};
 
@@ -148,7 +148,7 @@ impl<'a> Terms<'a> {
         Ok(())
     }
 
-    pub fn mentions(&self, root: ExprId, group: &Declarations) -> Check<bool> {
+    pub fn mentions(&self, root: ExprId, group: &FamilyOverlay) -> Check<bool> {
         let mut stack = vec![root];
         while let Some(id) = stack.pop() {
             self.step()?;

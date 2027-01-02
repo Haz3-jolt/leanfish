@@ -6,7 +6,7 @@ use super::super::{
 use super::schema::Terms;
 use crate::CheckError::{self, Invalid, Unsupported};
 use crate::Declarations;
-use crate::kernel::product::Checker;
+use crate::kernel::product::{Checker, FamilyOverlay};
 use crate::term::{
     ConstructorInfo, EnumerationRecursor, InductiveInfo, Recursor as Adapter, Signature,
     StructureRecursor,
@@ -61,7 +61,7 @@ pub(super) struct Group {
 struct Formation<'a> {
     terms: Terms<'a>,
     declarations: &'a Declarations,
-    overlay: Declarations,
+    overlay: FamilyOverlay,
     result: LevelId,
     group: Group,
 }
@@ -340,7 +340,7 @@ impl Inductive {
             target: None,
             families: Vec::new(),
         };
-        let mut overlay = Declarations::new();
+        let mut overlay = FamilyOverlay::new();
         let mut recs = HashMap::new();
         let mut ctors = HashMap::new();
         for Object(rec) in &self.recs {
