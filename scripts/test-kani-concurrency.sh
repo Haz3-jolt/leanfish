@@ -43,10 +43,9 @@ timeout() {
         echo " ** ${projection_covers:-2} of 2 cover properties satisfied"
         echo "VERIFICATION:- ${projection_verdict:-SUCCESSFUL}"
         return "${projection_status:-0}"
-    fi
-    if [[ $* == *application_and_substitution* ]]; then
+    elif [[ $* == *application_and_substitution* ]]; then
         echo ' ** 0 of 1 failed'
-        echo ' ** 5 of 5 cover properties satisfied'
+        echo " ** ${substitution_covers:-6 of 6} cover properties satisfied"
         echo 'VERIFICATION:- SUCCESSFUL'
     fi
 }
@@ -68,7 +67,7 @@ application_command() {
 application_command application_and_substitution > target/one-shot
 for pid in "${pids[@]:2}"; do
     log="target/harnesses-$pid"
-    [[ $(sort -u "$log" | wc -l) -ge 86 ]]
+    [[ $(sort -u "$log" | wc -l) -ge 90 ]]
     grep -F application_and_substitution "$log" | diff -u target/one-shot -
     for harness in kernel::recursor_key kernel::saturated_spine kernel::structure::structure_application lifted_field structure_rule \
                    kernel::product::proofs::{let_lookup,nested_zeta} \
@@ -93,6 +92,9 @@ for pid in "${pids[@]:2}"; do
     done
     grep -Fxq -- '-k 10s 120s cargo kani --lib --target-dir target/proof --harness kernel::definition::complete_signature --exact --output-format terse' "$log"
     grep -Fxq -- '-k 10s 120s kani src/kernel/product/native/ble.rs --target-dir target/proof --harness decimal_comparison --exact --output-format terse' "$log"
+    for harness in kernel::beta::checked_head_step{,_short,_under_binder,_under_two_binders}; do
+        grep -Fxq -- "-k 10s 120s cargo kani --lib --target-dir target/proof --harness $harness --exact --output-format terse" "$log"
+    done
     for harness in uniform_prefix_at_depth no_family_in_indices; do
         grep -Fxq -- "-k 10s 120s kani examples/recursive_indexed/spine.rs --target-dir target/proof --harness $harness --exact --output-format terse" "$log"
     done
@@ -124,6 +126,14 @@ if projection_covers=1 bash scripts/check-proof.sh >/dev/null ||
     echo 'Accepted an incomplete or failed projection proof' >&2
     exit 1
 fi
+
+for script in scripts/test-application-{and-substitution,partitions}.sh; do
+    if substitution_covers='5 of 6' bash "$script" >/dev/null ||
+        substitution_covers='5 of 5' bash "$script" >/dev/null; then
+        echo "$script accepted incomplete substitution coverage" >&2
+        exit 1
+    fi
+done
 
 original="target/harnesses-${pids[2]}"
 [[ -z $(sort "$original" | uniq -d) ]]

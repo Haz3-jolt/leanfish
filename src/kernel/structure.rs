@@ -68,9 +68,10 @@ pub(super) fn eliminate<'a>(
         return Err(Unsupported("structure major"));
     };
     check_instance(function, recursor.constructor)?;
-    let minor = infer::<false>(arena, minor, context.to_vec(), scope, simple)?;
-    let field = infer::<false>(arena, argument, context.to_vec(), scope, simple)?;
-    result_type(input, output, &minor, &field).ok_or(Invalid("product type mismatch"))
+    let mut local = context.to_vec();
+    let minor = infer::<false>(arena, minor, &mut local, scope, simple)?;
+    let field = infer::<false>(arena, argument, &mut local, scope, simple)?;
+    result_type(input, output, &minor.ty, &field.ty).ok_or(Invalid("product type mismatch"))
 }
 
 #[cfg(kani)]
