@@ -67,8 +67,9 @@ application_command() {
 }
 application_command application_and_substitution > target/one-shot
 for pid in "${pids[@]:2}"; do
-    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 84 ]]
-    grep -F application_and_substitution "target/harnesses-$pid" | diff -u target/one-shot -
+    log="target/harnesses-$pid"
+    [[ $(sort -u "$log" | wc -l) -ge 86 ]]
+    grep -F application_and_substitution "$log" | diff -u target/one-shot -
     for harness in kernel::recursor_key kernel::saturated_spine kernel::structure::structure_application lifted_field structure_rule \
                    kernel::product::proofs::{let_lookup,nested_zeta} \
                    kernel::product::conversion::proofs::{natural_successor,beta_zeta,projection_and_iota,structure_eta_guard,proof_irrelevance} \
@@ -86,16 +87,20 @@ for pid in "${pids[@]:2}"; do
                    kernel::nat_mul_div::proof::{eligibility,multiplication,division,gcd} \
                    export::inductive::elim::proof::{prop_elimination_scope,prop_motive_matches_scope} \
                    export::structure::natural::natural_identity natural::{decimal_and_typing,decimal_overflow} \
-                   indexed::schema::proof::indexed_{constructor,elimination,computation} export::recursive::direct_call_operand; do
-        grep -Fq -- "--harness $harness --exact" "target/harnesses-$pid"
+                   indexed::schema::proof::indexed_{constructor,elimination,computation} export::recursive::direct_call_operand \
+                   strictly_positive_function_fields occurrence::higher_order_ih_preserves_bindings; do
+        grep -Fq -- "--harness $harness --exact" "$log"
     done
-    grep -Fxq -- '-k 10s 120s cargo kani --lib --target-dir target/proof --harness kernel::definition::complete_signature --exact --output-format terse' "target/harnesses-$pid"
-    grep -Fxq -- '-k 10s 120s kani src/kernel/product/native/ble.rs --target-dir target/proof --harness decimal_comparison --exact --output-format terse' "target/harnesses-$pid"
+    grep -Fxq -- '-k 10s 120s cargo kani --lib --target-dir target/proof --harness kernel::definition::complete_signature --exact --output-format terse' "$log"
+    grep -Fxq -- '-k 10s 120s kani src/kernel/product/native/ble.rs --target-dir target/proof --harness decimal_comparison --exact --output-format terse' "$log"
+    for harness in uniform_prefix_at_depth no_family_in_indices; do
+        grep -Fxq -- "-k 10s 120s kani examples/recursive_indexed/spine.rs --target-dir target/proof --harness $harness --exact --output-format terse" "$log"
+    done
     for harness in equation_binder_slots equation_recursive_arguments; do
-        grep -Fxq -- "-k 10s 120s cargo kani --lib --target-dir target/proof --harness export::inductive::equation::proof::$harness --exact --output-format terse" "target/harnesses-$pid"
+        grep -Fxq -- "-k 10s 120s cargo kani --lib --target-dir target/proof --harness export::inductive::equation::proof::$harness --exact --output-format terse" "$log"
     done
     for harness in eligible_positions nested_spines; do
-        grep -Fxq -- "-k 10s 120s kani examples/nested/rules.rs --target-dir target/proof --harness $harness --exact --output-format terse" "target/harnesses-$pid"
+        grep -Fxq -- "-k 10s 120s kani examples/nested/rules.rs --target-dir target/proof --harness $harness --exact --output-format terse" "$log"
     done
 done
 
