@@ -216,9 +216,9 @@ the two export 3.1 checks and four auxiliary checks.
 
 ### Current integration gate
 
-P-11282 reported parity on 493 cases and unsupported full Mathlib, but
-`44d713d5620c` lacked main's `nat_eligibility` module and its three proofs.
-Test that pair and the earlier G-416 and G-426 pairs with full history.
+P-12132 reported parity on 493 cases and unsupported full Mathlib, but
+`0f896cb9537d` lacked main's LEAN-41 classifier and its two proofs.
+Test that pair and the earlier divergent pairs with full history.
 Require the ancestry diagnostic, not just a failure due to missing history
 or stale refs.
 
@@ -236,15 +236,17 @@ reject_divergent 2652890f749a6e7f79c2d39d08a896d6417c9fa4 \
   c90c3d0ab88264cd28617d5457262b179dc121d8 151964dcc495b8b7c1de60d3dea2aaa855836454 || exit 1
 reject_divergent 6e6ea8855f3ac51feb0f27357a414d9f23636805 \
   44d713d5620c9c258207d30f2fb58742133c9fd5 2652890f749a6e7f79c2d39d08a896d6417c9fa4 || exit 1
+reject_divergent c22d4a486209bd0b7157b693f34084f2fd652832 \
+  0f896cb9537d3bfc7b44addad9a4cc8daef0edb1 35f6812faa23e1d4aa2062619b191a70f38d9990 || exit 1
 ```
 
-Factory supplied R-1666 with local merge
-`55a243ebc62a6a81e9df645cd1082f2e0e684775` over direct parents
-`44d713d5620c9c258207d30f2fb58742133c9fd5` and
-`6e6ea8855f3ac51feb0f27357a414d9f23636805`. Its proof commands are the
-exact union of both parents: 70 from the draft plus three `nat_eligibility`
-proofs, or 69 from main plus four auxiliary proofs. The concurrent runner
-test requires at least 73 distinct commands and checks all three new names,
+Factory supplied R-1757 with local merge
+`ccf0c9cb84068eb7277a2d91ac536bd8d9b19727` over direct parents
+`0f896cb9537d3bfc7b44addad9a4cc8daef0edb1` and
+`c22d4a486209bd0b7157b693f34084f2fd652832`. Its proof commands are the
+exact union of both parents: 78 from the draft plus `eligible_positions`
+and `nested_spines`, or 76 from main plus four auxiliary proofs. The concurrent
+runner test requires at least 80 distinct commands and checks both classifier names,
 so replacing one of them cannot hide its loss behind an unchanged count. It retains
 the runner snapshot checks, LEAN-78's exact `complete_signature` command and
 LEAN-77's `two_field_projection` verdict, timeout and two-cover checks.
@@ -252,15 +254,16 @@ Registration is not verification: run `bash scripts/test-kani-setup.sh` for
 the full suite and `bash scripts/test-complete-signature.sh` for three
 additional coverage checks.
 
-Local locked replay matched the base on all 493 cases (172 accepted, 128 invalid, 29
-malformed, 164 declined), including first decline reasons. No wrong or lost
+Local locked replay matched the base on all 493 cases (175 accepted, 128 invalid, 29
+malformed, 161 declined), including first decline reasons. No wrong or lost
 decisions or execution errors. Production sources are unchanged: **zero new
-fully checked declarations and zero whole-file gains**. P-11494 reported
-main at `b3a38f5dbd27f6b207e45262ee76f8fc6a983e63`, absent from this
-checkout. The local comparison predates that move and does not clear AC-15.
+fully checked declarations and zero whole-file gains**. Positive natural
+recursors still account for 79 declines (45 good, 34 bad). P-12222 reported
+main at `1947f6399e5bdc4cc5b665b8ad96222b0e83eb9b`, absent from this
+checkout, against the old published head. Neither pair clears AC-15.
 
-Per P-11551, Factory must refresh against live main at publication, retaining
-all 73 proof commands and any additional main registrations. Record the live
+Per P-12225, Factory must refresh against live main at publication, retaining
+all 80 proof commands and any additional main registrations. Record the live
 base and **published** C-34 head SHAs on the LEAN-44 board before replay. Set `BASE_SHA`
 and `HEAD_SHA` from that record, not the local merge. Use fresh remote-tracking
 refs and check out the pinned head. The script checks ancestry before building
