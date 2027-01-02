@@ -65,6 +65,59 @@ fn scoped_lookup() {
 }
 
 #[kani::proof]
+fn let_lookup() {
+    let rows: [Id; 8] = kani::any();
+    let slot: usize = kani::any();
+    let depth: usize = kani::any();
+    kani::assume(slot < depth && depth <= rows.len());
+    let index = depth - slot - 1;
+    let (annotation, shift) = binding(&rows[..depth], index).unwrap();
+    assert_eq!(annotation, rows[slot]);
+    assert_eq!(depth - shift, slot);
+    let value: usize = kani::any();
+    kani::assume(value < slot);
+    let lifted = Edit::Lift(shift).variable(value, 0, |_, _| unreachable!());
+    let original = binding(&rows[..slot], value).unwrap().0;
+    let Ok(Node::Var(variable)) = lifted else {
+        unreachable!()
+    };
+    assert_eq!(depth - variable, slot - value);
+    assert_eq!(binding(&rows[..depth], variable).unwrap().0, original);
+    kani::cover!(depth == 8 && index > 0 && original != annotation);
+}
+
+#[kani::proof]
+fn nested_zeta() {
+    let depth = usize::from(kani::any::<u8>());
+    let index = usize::from(kani::any::<u8>());
+    let outer = usize::from(kani::any::<u8>());
+    let inner = usize::from(kani::any::<u8>());
+    let substitute = |variable, value| {
+        Edit::Substitute(&[value]).variable(variable, depth, |stored, amount| {
+            Edit::Lift(amount).variable(stored, 0, |_, _| unreachable!())
+        })
+    };
+    let result = substitute(index, inner).and_then(|term| match term {
+        Node::Var(variable) => substitute(variable, outer),
+        _ => unreachable!(),
+    });
+    let expected = if index < depth {
+        index
+    } else if index == depth && inner != 0 {
+        depth + inner - 1
+    } else if index <= depth + 1 {
+        depth + outer
+    } else {
+        index - 2
+    };
+    assert_eq!(result, Ok(Node::Var(expected)));
+    kani::cover!(index == depth && depth > 0 && inner == 0);
+    kani::cover!(index == depth && inner > 1);
+    kani::cover!(index == depth + 1);
+    kani::cover!(index > depth + 1);
+}
+
+#[kani::proof]
 #[kani::unwind(3)]
 fn application() {
     let function: Node = kani::any();
