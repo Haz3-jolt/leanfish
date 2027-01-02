@@ -63,7 +63,7 @@ impl Family {
             .collect()
     }
 
-    pub fn eliminator(&self, level: Universe) -> (Term, Vec<Term>) {
+    pub fn eliminator_type(&self, level: Universe) -> (Term, Vec<Term>) {
         let mut prefix = self.parameters.clone();
         let motive = prefix.len();
         prefix.push(Sort(level).pi(&[self.applied(self.name)]));
@@ -84,17 +84,6 @@ impl Family {
             .app(Var(major))
             .pi(&[self.applied(self.name)])
             .pi(&prefix);
-        let mut levels = vec![level];
-        levels.extend(&self.levels);
-        let call = Const(self.rec, levels).apply(0..major);
-        let mut rules = Vec::new();
-        for (index, ctor) in self.constructors.iter().enumerate() {
-            let minor = Var(motive + 1 + index).apply(major..major + ctor.fields.len());
-            let rhs = fold_recursive(&ctor.fields, major, minor, |rhs, slot| {
-                rhs.app(call.clone().app(Var(slot)))
-            });
-            rules.push(rhs.lam(&self.fields(ctor)).lam(&prefix));
-        }
-        (ty, rules)
+        (ty, prefix)
     }
 }

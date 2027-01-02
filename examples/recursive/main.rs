@@ -1,4 +1,6 @@
 pub mod check;
+#[path = "../../src/export/inductive/equation.rs"]
+pub(crate) mod equation;
 pub mod input;
 pub mod occurrence;
 pub mod syntax;
