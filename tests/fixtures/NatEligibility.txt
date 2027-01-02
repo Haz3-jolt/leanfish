@@ -1,0 +1,19 @@
+Nat Type
+Nat.zero Nat
+Nat.succ Pi Nat Nat
+Nat.rec Pi Pi Nat SortU Pi App 0 Nat.zero Pi Pi Nat Pi App 2 0 App 3 App Nat.succ 1 Pi Nat App 3 0
+Nat.rec.zero Lam Pi Nat SortU Lam App 0 Nat.zero Lam Pi Nat Pi App 2 0 App 3 App Nat.succ 1 1
+Nat.rec.succ Lam Pi Nat SortU Lam App 0 Nat.zero Lam Pi Nat Pi App 2 0 App 3 App Nat.succ 1 Lam Nat App App 1 0 App App App App Nat.rec.u 3 2 1 0
+Bool Type
+Bool.false Bool
+Bool.true Bool
+Control.add Pi Nat Pi Nat Nat
+Control.add.value Lam Nat Lam Nat App App App App Nat.rec.1 Lam Nat Nat 1 Lam Nat Lam Nat App Nat.succ 0 0
+Control.forged Pi Nat Pi Nat Nat
+Control.forged.value Lam Nat Lam Nat Nat.zero
+Control.mul Pi Nat Pi Nat Nat
+Control.mul.value Lam Nat Lam Nat App App App App Nat.rec.1 Lam Nat Nat Nat.zero Lam Nat Lam Nat App App Control.add 0 3 0
+Control.beq Pi Nat Pi Nat Bool
+Control.beq.value Lam Nat Lam Nat App App App App App Nat.rec.1 Lam Nat Pi Nat Bool Lam Nat App App App App Nat.rec.1 Lam Nat Bool Bool.true Lam Nat Lam Bool Bool.false 0 Lam Nat Lam Pi Nat Bool Lam Nat App App App App Nat.rec.1 Lam Nat Bool Bool.false Lam Nat Lam Bool App 3 1 0 1 0
+Control.sampled Pi Nat Pi Nat Nat
+Control.sampled.value Lam Nat Lam Nat App App App App Nat.rec.1 Lam Nat Nat 0 Lam Nat Lam Nat App App App App Nat.rec.1 Lam Nat Nat Nat.zero Lam Nat Lam Nat App Nat.succ App Nat.succ App Nat.succ App Nat.succ App Nat.succ App Nat.succ App Nat.succ Nat.zero 3 1

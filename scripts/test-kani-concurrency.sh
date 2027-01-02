@@ -39,6 +39,11 @@ timeout() {
         rm target/edited
     fi
     rmdir target/proving
+    if [[ $* == '-k 10s 120s cargo kani --lib --target-dir target/proof --harness export::projection::two_field_projection --exact --output-format terse' ]]; then
+        echo " ** ${projection_covers:-2} of 2 cover properties satisfied"
+        echo "VERIFICATION:- ${projection_verdict:-SUCCESSFUL}"
+        return "${projection_status:-0}"
+    fi
 }
 export -f cargo rustc rustup kani timeout
 
@@ -71,6 +76,13 @@ for pid in "${pids[@]:2}"; do
     done
     grep -Fxq -- '-k 10s 120s cargo kani --lib --target-dir target/proof --harness kernel::definition::complete_signature --exact --output-format terse' "target/harnesses-$pid"
 done
+
+if projection_covers=1 bash scripts/check-proof.sh >/dev/null ||
+    projection_verdict=FAILED bash scripts/check-proof.sh >/dev/null ||
+    projection_status=124 bash scripts/check-proof.sh >/dev/null; then
+    echo 'Accepted an incomplete or failed projection proof' >&2
+    exit 1
+fi
 
 original="target/harnesses-${pids[2]}"
 [[ -z $(sort "$original" | uniq -d) ]]
