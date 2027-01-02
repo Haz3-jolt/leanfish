@@ -113,6 +113,12 @@ diagnostic categories. It runs
 `let_parameter_copies` and `let_field_relocation` compare shared, fresh and
 relocated let domains with pinned Lean, including mismatched bodies and a
 captured value. An additional unreachable let must still block release acceptance.
+
+For [ordinary lets](products.md#verification), the script compares four
+valid examples and four single edits that invalidate them against
+`leanchecker-paranoid`. The examples cover a let in a binder domain with
+each value of `nondep`, a dependent body and reduction in a theorem type.
+
 The direct-recursion controls distinguish convertible constructor domains from
 exact generated recursor and rule annotations. Neutral majors and partial
 constructors and recursors have disabled-eta controls.

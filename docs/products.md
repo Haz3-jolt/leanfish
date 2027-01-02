@@ -176,6 +176,16 @@ is closed. Other terms use ordinary inference, including non-sort arguments.
 * `scoped_lookup`: every index in every prefix of eight arbitrary IDs,
   including overflow, yields precisely the selected ID and required lift
   or an error.
+* `let_lookup` composes `binding` and `Edit::Lift` for a let whose value is
+  a variable in the preceding context. In prefixes of up to eight IDs,
+  the lifted value still refers to the same slot, even under later binders.
+  `nested_zeta` composes two single-variable substitutions using
+  `Edit::variable` for both replacement and lifting. With adjacent lets,
+  variable values, and indices and cutoff each in 0–255, the inner value
+  can refer to the outer let. Local variables stay local and variables
+  beyond the two lets move down two slots. These harnesses in
+  `src/kernel/product/proofs.rs` assume the bindings were well typed;
+  they do not prove the type comparison or the let environment map.
 * `formation`: only a sort permits appending the original domain to a
   one-entry context. Arbitrary domain and body types must both be sorts; using a
   numeric `imax` callback yields zero exactly for a zero body. The shared
@@ -218,6 +228,12 @@ The [workspace and release checks](../CONTRIBUTING.md#build-and-test)
 exercise dependent applications, forward references and forged fields.
 For example, `projection_receiver_head` compares direct and abbreviated
 `Parcel Prop`, a different verified family and a reducible applied alias.
+
+`cargo test --locked let_matches_lambda_application` compares a `let` with
+the corresponding lambda application under zero to five more binders.
+Their inferred types and weak head normal forms must agree. Both must reject
+unbound variables in values or binder domains. On success or failure, let
+inference must restore the prefix and remove the local binding.
 
 `paired_binders_match_separate_walks` generates 4,096 type/value pairs and
 tries each as both a theorem and a definition. When the compact checker
