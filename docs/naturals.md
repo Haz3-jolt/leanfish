@@ -17,8 +17,8 @@ or merely isomorphic group cannot authorize even an unused literal.
 
 After removing leading zeros, decode zero as the checked `Nat.zero` constant.
 Store positive values up to the 32-bit unsigned maximum directly. If a
-decimal step overflows, intern the full significant digits and use the first
-expression index as the identity. A separate tag keeps these identities
+decimal step overflows, intern the full significant digits in the arena
+and use their pool index as the identity. A separate tag keeps these identities
 distinct from small numbers. The checker never expands a literal into a
 chain of constructors.
 
@@ -26,8 +26,64 @@ The scoped checker infers the authenticated family constant as the type.
 Lifting and substitution preserve the closed leaf. Comparing a literal with
 an explicit chain of checked `Nat.succ` applications consumes one existing
 constructor per step. Thus `2` equals `Nat.succ (Nat.succ Nat.zero)`.
-Comparing an interned large value with a successor still gives an unsupported
-result. Recursion over positive literals and primitive arithmetic remain open.
+The same predecessor operation supplies the field for positive literal iota.
+
+## Positive literal iota (LEAN-81)
+
+After finding a checked recursor and reducing its major, require the literal
+and recursor to belong to the published Nat family. Expose `Nat.succ` at the
+empty universe instance with one field: `Nat.zero` for one, otherwise the
+compact predecessor. Ordinary iota selects and instantiates the validated
+successor RHS. It receives the original motive and both minors followed by
+the field; trailing arguments are reapplied. The RHS supplies the recursive
+call on that field, shared as syntax, not normalized in advance. Ignoring the
+induction hypothesis never requires traversing the predecessor chain. This
+does not authorize any native arithmetic operation.
+
+Charge one spine visit, plus the entire digit length before copying an
+interned value. Borrow through trailing zeros, drop a leading zero and retry
+small encoding, including `4294967296 → 4294967295`. Reuse a matching arena
+ID first. Other results occupy disjoint IDs after the immutable arena pool
+in the current store only. Missing evidence or digits, exhausted IDs, fuel or
+visits decline. The newly reachable `Lean.SourceInfo` has a root `optParam`
+field whose annotation Lean omits in the generated eliminator. Decline such
+fields rather than rejecting a valid export or relaxing exact schema checks.
+
+AC-1: Compare pinned Lean with release stdin for zero, positive, dependent,
+overapplied large and boundary cases, bad branches, wrong results and forged
+rules. Check resource failure, sharing and the bounded proofs.
+Test: `bash scripts/check-naturals.sh && bash scripts/check-release.sh target/release/leanfish && cargo test --locked --lib local_predecessors && bash scripts/check-proof.sh`
+
+AC-2: On AWS build both exact published revisions with `cargo build --locked
+--release` and record both commit and binary hashes on the board. Require a
+new decision on the frozen 493 with no losses, wrong verdicts or errors;
+check full Mathlib separately on both and report first blockers. Repeat on
+refresh and require CI and independent review on that same head.
+Test: `check_positive_nat_pair "$ARCHIVE" "$BASE" "$HEAD" "$MATHLIB"`
+
+```bash
+check_positive_nat_pair() (
+    set -euo pipefail
+    sha256sum "$2" "$3"
+    changes=$(python3 scripts/check-arena.py "$1" "$2" "$3")
+    printf '%s\n' "$changes"
+    grep -Eq '(good: unsupported: .* -> accepted|bad: unsupported: .* -> invalid)$' <<< "$changes"
+    previous=2
+    for binary in "$2" "$3"; do
+        status=0
+        diagnostic=$(timeout 600 "$binary" < "$4" 2>&1) || status=$?
+        printf '%s Mathlib exit=%s %s\n' "$binary" "$status" "$diagnostic"
+        [[ $status == 0 && -z $diagnostic || $previous == 2 && $status == 2 && $diagnostic == unsupported:* ]]
+        previous=$status
+    done
+)
+```
+
+Local locked release comparison against `90a629b5` on `cb9adefe`: 175 → 176
+valid accepts and 157 → 160 invalid rejections; 161 → 157 declines, no losses,
+wrong verdicts or execution errors. Of the 79 former positive recursor stops,
+46 reach the scoped product limit (22 at `isValidChar_UInt32`) and 19 decline
+an expression. This is not independent replay or a full Mathlib result.
 
 ## Checks
 
@@ -45,13 +101,16 @@ sufficient here. These comparisons are test-only.
 symbolic canonical names, family sort and polymorphism, direct marker and
 constructor references) and `decimal_and_typing` (all byte strings of length
 0–4, preservation of the canonical value and selection of the exact family
-or zero from an optional witness). The `decimal_overflow` and
+or zero from an optional witness, and canonical decrement for positive inputs).
+`natural_successor` also checks witness and family agreement, the zero field
+for one, the exact positive field otherwise, and propagation of failed large
+predecessors. The `decimal_overflow` and
 `natural_successor` proofs compare each bounded step with 64-bit arithmetic,
 including the 32-bit boundary. These assume correct group validation,
 publication and interning. They do not prove JSON parsing, unbounded decimal
 normalization or end-to-end kernel soundness.
 
-## Integrated prefix replay
+## Historical integrated prefix replay
 
 AC-2: Check through the definitions
 at 365 and 1462, not just the `natVal` records at 352 and 1441.

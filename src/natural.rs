@@ -1,6 +1,8 @@
 use crate::CheckError::{self, Malformed, Unsupported};
 use crate::export::CheckedNat;
 use crate::term::{Expr, NameId};
+use std::collections::BTreeMap;
+use std::rc::Rc;
 
 #[cfg_attr(kani, derive(kani::Arbitrary))]
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -14,6 +16,62 @@ pub(crate) struct Natural {
 pub(crate) enum Magnitude {
     Small(u32),
     Interned(u32),
+}
+
+#[derive(Default)]
+pub(crate) struct Decimals {
+    ids: BTreeMap<Rc<[u8]>, u32>,
+    digits: Vec<Rc<[u8]>>,
+}
+
+impl Decimals {
+    pub fn intern(&mut self, key: &[u8], offset: usize) -> Result<u32, CheckError> {
+        if let Some(&id) = self.ids.get(key) {
+            return Ok(id);
+        }
+        let id = offset
+            .checked_add(self.digits.len())
+            .and_then(|index| u32::try_from(index).ok())
+            .ok_or(Unsupported("natural literal limit"))?;
+        let digits = Rc::<[u8]>::from(key);
+        self.digits.push(digits.clone());
+        self.ids.insert(digits, id);
+        Ok(id)
+    }
+
+    pub fn predecessor(
+        &self,
+        local: &mut Self,
+        id: u32,
+        charge: impl FnOnce(usize) -> Result<(), CheckError>,
+    ) -> Result<Magnitude, CheckError> {
+        let offset = self.digits.len();
+        let index = id as usize;
+        let digits = if index < offset {
+            self.digits.get(index)
+        } else {
+            local.digits.get(index - offset)
+        }
+        .ok_or(Unsupported("unknown natural literal"))?;
+        charge(digits.len())?;
+        let mut digits = digits.to_vec();
+        let key = decrement(&mut digits)?;
+        magnitude(key, |key| match self.ids.get(key) {
+            Some(&id) => Ok(id),
+            None => local.intern(key, offset),
+        })
+    }
+}
+
+fn decrement(digits: &mut [u8]) -> Result<&[u8], CheckError> {
+    for digit in digits.iter_mut().rev() {
+        if *digit != b'0' {
+            *digit -= 1;
+            return Ok(&digits[usize::from(digits[0] == b'0' && digits.len() > 1)..]);
+        }
+        *digit = b'9';
+    }
+    Err(Unsupported("zero natural predecessor"))
 }
 
 fn append_digit(n: u32, digit: u8) -> Option<u32> {
@@ -31,7 +89,7 @@ fn decimal(digits: &[u8]) -> Result<&[u8], CheckError> {
 pub(crate) fn decode(
     digits: &[u8],
     nat: Option<&CheckedNat>,
-    intern: impl FnOnce(&[u8]) -> u32,
+    intern: impl FnOnce(&[u8]) -> Result<u32, CheckError>,
 ) -> Result<Expr, CheckError> {
     let key = decimal(digits)?;
     let [family, zero, _] = nat
@@ -43,14 +101,23 @@ pub(crate) fn decode(
             levels: Box::new([]),
         });
     }
-    let value = match key
-        .iter()
-        .try_fold(0, |n, digit| append_digit(n, digit - b'0'))
-    {
-        Some(n) => Magnitude::Small(n),
-        None => Magnitude::Interned(intern(key)),
-    };
+    let value = magnitude(key, intern)?;
     Ok(Expr::Nat(Natural { value, family }))
+}
+
+fn magnitude(
+    key: &[u8],
+    intern: impl FnOnce(&[u8]) -> Result<u32, CheckError>,
+) -> Result<Magnitude, CheckError> {
+    Ok(
+        match key
+            .iter()
+            .try_fold(0, |n, digit| append_digit(n, digit - b'0'))
+        {
+            Some(n) => Magnitude::Small(n),
+            None => Magnitude::Interned(intern(key)?),
+        },
+    )
 }
 
 #[cfg(kani)]
@@ -81,7 +148,7 @@ fn decimal_and_typing() {
     let index: u32 = kani::any();
     let result = decode(digits, available.then_some(&checked), |key| {
         assert!(available && expected != 0 && key == canonical);
-        index
+        Ok(index)
     });
     match result {
         Ok(Expr::Const { name, levels }) => {
@@ -104,6 +171,19 @@ fn decimal_and_typing() {
         actual = 10 * actual + u16::from(byte - 48);
     }
     assert_eq!(actual, expected);
+    let mut buffer = input;
+    let previous = decrement(&mut buffer[len - canonical.len()..len]);
+    assert_eq!(previous.is_ok(), expected != 0);
+    if let Ok(previous) = previous {
+        assert!(!previous.is_empty() && (previous.len() == 1 || previous[0] != b'0'));
+        let mut value = 0u16;
+        for &digit in previous {
+            assert!(digit.is_ascii_digit());
+            value = 10 * value + u16::from(digit - b'0');
+        }
+        assert_eq!(value + 1, expected);
+        kani::cover!(value == 999);
+    }
     kani::cover!(!available && actual == 0);
     kani::cover!(available && len == 4 && actual == 0);
     kani::cover!(actual == 9999);

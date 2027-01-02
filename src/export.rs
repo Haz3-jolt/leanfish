@@ -554,7 +554,6 @@ pub struct Decoder<R> {
     version: Option<Version>,
     names: Vec<NameId>,
     canonical: HashMap<(NameId, Component), NameId>,
-    naturals: HashMap<Box<[u8]>, u32>,
 }
 
 impl<R: BufRead> Decoder<R> {
@@ -581,7 +580,6 @@ impl<R: BufRead> Decoder<R> {
             version: None,
             names: vec![NameId(0)],
             canonical: HashMap::new(),
-            naturals: HashMap::new(),
         }
     }
 
@@ -768,7 +766,7 @@ impl<R: BufRead> Decoder<R> {
             Line::NatVal { ie, digits } => {
                 arena.check_next(ie)?;
                 let value = crate::natural::decode(digits.as_bytes(), arena.nat.as_ref(), |key| {
-                    *self.naturals.entry(key.into()).or_insert(ie)
+                    arena.naturals.intern(key, 0)
                 })?;
                 Record::Expr(arena.push(ie, value)?)
             }
