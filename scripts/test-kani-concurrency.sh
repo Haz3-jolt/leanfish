@@ -67,7 +67,7 @@ application_command() {
 }
 application_command application_and_substitution > target/one-shot
 for pid in "${pids[@]:2}"; do
-    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 82 ]]
+    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 83 ]]
     grep -F application_and_substitution "target/harnesses-$pid" | diff -u target/one-shot -
     for harness in kernel::recursor_key kernel::saturated_spine kernel::structure::structure_application lifted_field structure_rule \
                    kernel::product::proofs::{let_lookup,nested_zeta} \
@@ -90,6 +90,7 @@ for pid in "${pids[@]:2}"; do
         grep -Fq -- "--harness $harness --exact" "target/harnesses-$pid"
     done
     grep -Fxq -- '-k 10s 120s cargo kani --lib --target-dir target/proof --harness kernel::definition::complete_signature --exact --output-format terse' "target/harnesses-$pid"
+    grep -Fxq -- '-k 10s 120s kani src/kernel/product/native/ble.rs --target-dir target/proof --harness decimal_comparison --exact --output-format terse' "target/harnesses-$pid"
     for harness in equation_binder_slots equation_recursive_arguments; do
         grep -Fxq -- "-k 10s 120s cargo kani --lib --target-dir target/proof --harness export::inductive::equation::proof::$harness --exact --output-format terse" "target/harnesses-$pid"
     done
