@@ -1,3 +1,4 @@
+use super::lets::binding;
 use super::*;
 
 pub(super) fn definition(name: u32, ty: u32, value: u32) -> Value {
@@ -10,6 +11,116 @@ fn sorts() -> String {
         primitives(),
         &[json!({"il":1,"succ":0}), json!({"ie":7,"sort":1})],
     )
+}
+
+#[test]
+fn let_definitions() {
+    for (annotation, expected) in [(7, ""), (0, "invalid")] {
+        let input = append(
+            &sorts(),
+            &[binding(8, annotation, 0, 1), definition(1, 7, 8)],
+        );
+        verdict(&input, expected);
+    }
+    for (body, expected) in [(1, ""), (2, "invalid")] {
+        let input = append(
+            &sorts(),
+            &[
+                binder(8, "forallE", 0, 0),
+                binder(9, "lam", 1, body),
+                binding(10, 7, 0, 9),
+                definition(1, 8, 10),
+            ],
+        );
+        verdict(&input, expected);
+    }
+    for (body, expected) in [(1, ""), (7, "invalid")] {
+        let input = append(
+            &sorts(),
+            &[
+                binding(8, 7, 0, body),
+                binder(9, "forallE", 0, 1),
+                definition(1, 8, 9),
+            ],
+        );
+        verdict(&input, expected);
+    }
+}
+
+#[test]
+fn let_and_constant_scopes() {
+    let mut source = definition(1, 11, 8);
+    source["def"]["levelParams"] = json!([2]);
+    let prefix = append(
+        &sorts(),
+        &[
+            json!({"il":2,"param":2}),
+            json!({"il":3,"succ":2}),
+            json!({"il":4,"succ":3}),
+            json!({"ie":8,"sort":2}),
+            json!({"ie":9,"sort":3}),
+            json!({"ie":10,"sort":4}),
+            binding(11, 10, 9, 1),
+            source,
+        ],
+    );
+    for (name, levels, expected) in [
+        (1, json!([0]), ""),
+        (1, json!([1]), "invalid"),
+        (1, json!([]), "invalid"),
+        (3, json!([]), "invalid"),
+    ] {
+        let input = append(
+            &prefix,
+            &[
+                json!({"ie":12,"const":{"name":name,"us":levels}}),
+                binding(13, 7, 0, 12),
+            ],
+        );
+        verdict(&append(&input, &[definition(3, 7, 13)]), expected);
+        verdict(&append(&input, &[definition(3, 13, 4)]), expected);
+    }
+}
+
+#[test]
+fn product_under_let() {
+    let prefix = append(&sorts(), &[binder(8, "forallE", 1, 2), binding(9, 7, 0, 8)]);
+    verdict(&append(&prefix, &[definition(1, 7, 9)]), "");
+    verdict(&append(&prefix, &[definition(1, 0, 9)]), "invalid");
+}
+
+#[test]
+fn scoped_product_does_not_skip_let_checks() {
+    let prefix = append(
+        &sorts(),
+        &[
+            binder(8, "forallE", 0, 0),
+            binder(9, "forallE", 8, 8),
+            binder(10, "lam", 8, 1),
+        ],
+    );
+    verdict(&append(&prefix, &[definition(1, 9, 10)]), "");
+    for (annotation, expected) in [(7, ""), (0, "invalid")] {
+        let input = append(
+            &prefix,
+            &[binding(11, annotation, 0, 10), definition(1, 9, 11)],
+        );
+        verdict(&input, expected);
+    }
+}
+
+#[test]
+fn definition_let_scope() {
+    let prefix = append(&sorts(), &[binding(8, 7, 0, 7)]);
+    verdict(&append(&prefix, &[definition(1, 8, 1)]), "invalid");
+    let prefix = append(&sorts(), &[binding(8, 7, 0, 1)]);
+    for (body, expected) in [(0, ""), (2, "invalid")] {
+        let input = append(
+            &prefix,
+            &[binder(9, "forallE", 8, body), definition(1, 7, 9)],
+        );
+        verdict(&input, expected);
+    }
 }
 
 #[test]
