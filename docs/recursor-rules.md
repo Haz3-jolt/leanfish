@@ -115,15 +115,33 @@ Neither exit 2 verifies a forged RHS. The isolated interface needs additional
 metadata for nested and indexed calls (family owners LEAN-15/18 and LEAN-37/40;
 handoff P-1203).
 
-Local `scripts/check-arena.py` replay, `33c54438ad98691354c79accf37a49d319593d74`
-versus the R-1376 merge (`src` tree `abb7341f6c9a93b4730f53a1f250e7404e4dd359`):
-all 493 outcomes unchanged. Both accepted 166 valid files, rejected 144 bad files
-(115 invalid, 29 malformed) and declined 92 good and 91 bad files. No wrong
-decisions, losses, crashes, timeouts or other errors. `structures::frozen_progress`
-on the same paths reported 162,218 decoded records, 6,960 published signatures
-and 1,509 published groups on each side, with identical first stops.
-**Zero new fully checked files or verified declarations.** The 177 decisions
-restored relative to the stale head are inherited, not equation-checker gains.
-This is not independent measurement. Factory publication, paired public and
-full Mathlib replay on the exact integrated head and refreshed base, CI and
-independent review remain pending. Repeat the pair if either revision changes.
+## Paired replay
+
+Local R-1456 replay compared `980cb04a4576aa904062e6c39812ba81452cebc6`
+with provider merge `ff300307fe675667db4e1a923a875d880ed0d9f9`. The base
+was both the second parent and the merge-base. Both locked release binaries
+accepted tutorial 044 and rejected 116 and 117 as malformed. On all 493
+`cb9adefe` inputs, `scripts/check-arena.py` reported identical outcomes:
+172 valid accepts, 157 bad rejections (128 invalid, 29 malformed), 86 good
+and 78 bad declines. No wrong decisions, losses, crashes, timeouts or other
+replay errors. `structures::frozen_progress` reported identical first stops,
+392,959 decoded records, 12,044 published signatures and 2,146 published
+groups on each side. **Zero new fully checked files or verified declarations.**
+
+This local pair does not cover the newer main reported in P-9891 or full
+Mathlib. Before independent replay, check the published C-33 revision against
+freshly updated `origin/main` in the operator checkout:
+
+```sh
+set -eu
+head=$(factory change status C-33 --output json | jq -er .head_sha)
+base=$(git rev-parse origin/main)
+test "$(git rev-parse HEAD)" = "$head"
+test "$(git rev-parse "$head^2")" = "$base"
+test "$(git merge-base "$head" "$base")" = "$base"
+```
+
+Stop on drift and request a provider refresh. The independent tutorial
+controls, 493 cases and full Mathlib, proof replay, CI and review remain
+pending on the published pair. Record both revisions and outcomes on the
+board; repeat if either revision changes.
