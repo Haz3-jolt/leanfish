@@ -91,6 +91,28 @@ fn constructor_index_universes_and_eliminator() {
 }
 
 #[test]
+fn indexed_rules_and_computations_do_not_skip_lets() {
+    for (marker, path, index, reason) in [
+        (
+            r#"{"inductive""#,
+            "/inductive/recs/0/rules/0/rhs",
+            42,
+            "inductive eliminator or rule",
+        ),
+        (r#"{"def""#, "/def/type", 64, "unbound variable"),
+    ] {
+        let (prefix, last) = through(marker).trim_end().rsplit_once('\n').unwrap();
+        let mut record: Value = serde_json::from_str(last).unwrap();
+        let term = record.pointer_mut(path).unwrap();
+        let body = serde_json::from_value(term.take()).unwrap();
+        *term = json!(index);
+        let binding = super::lets::binding(index, 0, 1, body);
+        let wrapped = append(&format!("{prefix}\n"), &[binding, record]);
+        assert!(verdict(&wrapped, "invalid").contains(reason));
+    }
+}
+
+#[test]
 fn computation_checks_index_witness_and_minor() {
     let call = through(r#"{"def""#);
     let bare = call.replace(r#""type":52,"value":63"#, r#""type":0,"value":53"#);

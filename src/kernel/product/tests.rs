@@ -28,6 +28,73 @@ fn temporary_families_do_not_enter_global_declarations() {
 }
 
 #[test]
+fn let_sort_and_dependent_identity() {
+    let mut arena = Arena::default();
+    let sort = arena.push(0, Expr::Sort(LevelId::ZERO)).unwrap();
+    let declarations = Declarations::new();
+    let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
+    let (prop, ty) = checker.infer(sort, DEPTH).unwrap();
+    let zero = checker.store.intern(Node::Var(0));
+    let alias = checker.store.intern(Node::Let(ty, prop, zero));
+    let (term, inferred) = checker.infer(alias, DEPTH).unwrap();
+    assert_eq!(inferred, ty);
+    assert_eq!(checker.whnf(term, DEPTH), Ok(prop));
+    let identity = checker.store.intern(Node::Lam(zero, zero));
+    let dependent = checker.store.intern(Node::Let(ty, prop, identity));
+    let expected = checker.store.intern(Node::Pi(prop, prop));
+    assert_eq!(checker.infer(dependent, DEPTH).unwrap().1, expected);
+    let unused = checker.store.intern(Node::Let(prop, prop, ty));
+    assert_eq!(
+        checker.infer(unused, DEPTH),
+        Err(Invalid("product type mismatch"))
+    );
+}
+
+#[test]
+fn let_matches_lambda_application() {
+    let mut arena = Arena::default();
+    let prop = arena.push(0, Expr::Sort(LevelId::ZERO)).unwrap();
+    let declarations = Declarations::new();
+    let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
+    checker.push_type(prop).unwrap();
+    checker.push_type(prop).unwrap();
+    let prefix = checker.context.clone();
+    let domain = prefix[0];
+    let zero = checker.store.intern(Node::Var(0));
+    for depth in 0..6 {
+        for index in 0..=depth + 3 {
+            let local = checker.store.intern(Node::Var(index));
+            let mut body = checker.store.intern(Node::Lam(local, zero));
+            for _ in 0..depth {
+                body = checker.store.intern(Node::Lam(domain, body));
+            }
+            let function = checker.store.intern(Node::Lam(domain, body));
+            for argument in 0..=2 {
+                let value = checker.store.intern(Node::Var(argument));
+                let binding = checker.store.intern(Node::Let(domain, value, body));
+                let applied = checker.store.intern(Node::App(function, value));
+                let result = checker.infer(binding, DEPTH);
+                assert_eq!(checker.context, prefix);
+                assert!(checker.lets.is_empty());
+                let reference = checker.infer(applied, DEPTH);
+                if argument < 2 && index < depth + 3 {
+                    let (term, ty) = result.unwrap();
+                    let (beta, expected) = reference.unwrap();
+                    assert_eq!(ty, expected);
+                    assert_eq!(
+                        checker.whnf(term, DEPTH).unwrap(),
+                        checker.whnf(beta, DEPTH).unwrap()
+                    );
+                } else {
+                    assert_eq!(result, Err(Invalid("unbound variable")));
+                    assert_eq!(reference, result);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn fused_lowering_and_inference_cost_one_visit() {
     let mut arena = Arena::default();
     let prop = arena.push(0, Expr::Sort(LevelId::ZERO)).unwrap();
