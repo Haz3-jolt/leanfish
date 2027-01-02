@@ -9,8 +9,9 @@ the [inductive telescope, binder and eligibility lemmas](inductives.md), selecte
 and [enumeration rules](enumerations.md), [singleton elimination](singletons.md)
 and [bounded indexed schema checks](indexed.md)
 are machine-checked. For [natural literals](naturals.md), the proofs check
-family recognition on a four-signature model, decimal decoding through four
-bytes and preservation of a closed leaf when mapping binder children.
+family recognition on a four-signature model, decimal decoding and decrement
+through four bytes, the authenticated small successor view and preservation of
+a closed leaf when mapping binder children. Decimal interning is assumed.
 For [closed Nat.ble](nat-ble.md), Kani checks comparison and increment on
 one- and two-digit inputs. Lean proves the three equations determine order;
 the Rust authorization, digit interning and dispatch are not formally verified.
@@ -501,8 +502,8 @@ Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
 mutual definitions, axioms, unsafe or partial definitions, opaque declarations,
 quotients, inductives outside the [supported schemas](inductives.md), unchecked
-lets and projections, unauthenticated natural literals, positive literal
-recursion, other literal kinds and expression metadata. Shared conversion
+lets and projections, unauthenticated natural literals, unchecked `optParam`
+constructor annotations, other literal kinds and expression metadata. Shared conversion
 does not replace exact checks on generated recursor and rule annotations.
 Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the

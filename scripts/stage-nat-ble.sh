@@ -49,7 +49,7 @@ patch --quiet --fuzz=0 -p1 <<'PATCH'
 -        let head = self.intern(Node::Definition(op.head, 0));
 +        let head = self.monomorphic(op.head);
          let zero = self.monomorphic(op.nat.first);
-@@ -282,15 +275,9 @@
+@@ -282,19 +275,9 @@
 -        let head = self.whnf(term, fuel)?;
 +        let head = self.whnf_head(term, fuel, true)?;
          match self.nodes[head] {
@@ -60,14 +60,18 @@ patch --quiet --fuzz=0 -p1 <<'PATCH'
 -                        small = number.to_string();
 -                        small.as_bytes()
 -                    }
--                    Magnitude::Interned(index) => self.arena.digits[index as usize].as_ref(),
+-                    Magnitude::Interned(index) => self
+-                        .store
+-                        .arena
+-                        .naturals
+-                        .digits(&self.predecessors, index)?,
 -                };
--                self.charge_digits(digits.len())?;
+-                Self::charge_digits(&mut self.remaining, digits.len())?;
 -                Ok(Some(NatHead::Digits(digits.to_vec())))
 +            Node::Nat(owner, zero, succ, index)
 +                if (owner, zero, succ) == (nat.owner, nat.first, nat.second) =>
 +            {
-+                self.charge_digits(self.digits[index].len())?;
++                Self::charge_digits(&mut self.remaining, self.digits[index].len())?;
 +                Ok(Some(NatHead::Digits(self.digits[index].clone())))
              }
              Node::Const(name, levels)

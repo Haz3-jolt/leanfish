@@ -21,9 +21,9 @@ validates [parameterized structures](docs/structures.md), [closed singletons](do
 [enumerations](docs/enumerations.md), [indexed](docs/indexed.md) and mutual families,
 including [recursive arguments](docs/recursive.md) under functions.
 After validating the Nat declaration, the checker accepts [arbitrary-precision
-natural literals](docs/naturals.md). Positive literals stay compact. The checker
-reduces [authenticated closed Nat.ble comparisons](docs/nat-ble.md) directly;
-general recursion on positive literals still requires a constructor view and is declined.
+natural literals](docs/naturals.md). Positive literals stay compact: checked
+`Nat.rec` exposes one successor at a time, within the conversion budget.
+The checker reduces [authenticated closed Nat.ble comparisons](docs/nat-ble.md) directly.
 The [shared conversion engine](docs/conversion.md) handles dependent applications,
 local lets, checked definition unfolding, validated recursor computation,
 projections, typed eta and proof irrelevance. Nested inductives and full

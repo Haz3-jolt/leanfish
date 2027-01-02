@@ -80,6 +80,46 @@ fn literal_requires_checked_group() {
 }
 
 #[test]
+fn positive_recursor() {
+    let transport = |major, minor, expected| {
+        append(
+            NATURALS,
+            &[
+                json!({"ie":43,"const":{"name":5,"us":[1]}}),
+                binder(44, "lam", 1, 1),
+                binder(45, "lam", 1, 12),
+                binder(46, "lam", 1, 45),
+                app(47, 43, 44),
+                app(48, 47, 38),
+                app(49, 48, minor),
+                app(50, 49, major),
+                json!({"ie":51,"sort":0}),
+                binder(52, "forallE", 1, 51),
+                app(53, 5, expected),
+                app(54, 12, 50),
+                binder(55, "forallE", 53, 54),
+                binder(56, "forallE", 52, 55),
+                binder(57, "lam", 53, 5),
+                binder(58, "lam", 52, 57),
+                json!({"in":20,"str":{"pre":0,"str":"transport"}}),
+                theorem(20, 56, 58),
+            ],
+        )
+    };
+    for (major, expected) in [(36, 38), (37, 6), (38, 37), (40, 39)] {
+        verdict(&transport(major, 46, expected), "");
+    }
+    verdict(&transport(38, 46, 38), "invalid");
+    verdict(&transport(36, 37, 38), "invalid");
+    verdict(&transport(40, 46, 40), "invalid");
+    let huge = transport(40, 46, 39).replace(
+        "340282366920938463463374607431768211457",
+        &"9".repeat(120_000),
+    );
+    assert!(verdict(&huge, "unsupported").contains("scoped product limit"));
+}
+
+#[test]
 fn natural_syntax() {
     let bad = format!("{}x", "9".repeat(120_000));
     verdict(
@@ -122,7 +162,7 @@ fn canonical_literal_indices() {
         (42, "0002", ""),
         (42, "3", "invalid"),
         (42, "1", "invalid"),
-        (42, "4294967296", "unsupported"),
+        (42, "4294967296", "invalid"),
         (37, "0", "invalid"),
         (39, "0340282366920938463463374607431768211456", ""),
         (39, "340282366920938463463374607431768211457", "invalid"),

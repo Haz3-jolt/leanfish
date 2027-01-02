@@ -103,7 +103,11 @@ and 35 tokens). Separate Rust tests change each operation and Nat dependency
 token in turn. These are not proofs of arbitrary input decoding, provider
 invariants, native arithmetic correctness or end-to-end consistency.
 
-### Local cb9adefe replay, R-1433
+With [positive literal iota](naturals.md), the frozen control now checks
+`lorZero` at 184 and rejects `bad` at 203 in `nat-lor-sampled`. This is
+ordinary conversion, not native Lor authorization.
+
+### Historical local cb9adefe replay, R-1433
 
 The identical bytes went to `leanchecker --from-export /dev/stdin` and the
 locked release binary. All seven declaration records in the fresh Lean export
