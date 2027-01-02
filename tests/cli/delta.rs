@@ -30,6 +30,12 @@ fn delta_checks_natural_literal_against_type_alias() {
                 definition(21, 43, literal_one),
             ],
         );
-        compare(&stream, category, lean_exit);
+        let (reason, lean) = compare(&stream, category, lean_exit);
+        if body == nat_to_nat {
+            assert_eq!(reason.trim_end(), "invalid: product type mismatch");
+            if let Some(diagnostic) = lean {
+                assert!(diagnostic.contains("(kernel) declaration type mismatch, 'deltaLiteral'"));
+            }
+        }
     }
 }
