@@ -133,7 +133,7 @@ semantics or end-to-end soundness.
 ## Frozen replay and integration
 
 Using `bin` and `check_decline` from the isolated replay, run this in Bash
-to check the first diagnostic as well as the exit status. With `a34c43517832`
+to check the first diagnostic as well as the exit status. With `151964dcc495`
 integrated, all four inputs reach the nested recursor boundary. The earlier
 stops at `OfNat`, `OddList`/`EvenList` and `B.casesOn` on `eef75463ee49`
 are historical, not current replay expectations.
@@ -216,18 +216,33 @@ the two export 3.1 checks and four auxiliary checks.
 
 ### Current integration gate
 
-P-10167 compared divergent tips: `0cd7b5ff6778` was not an ancestor of
-`4463c5ce8298`. Factory supplied R-1503 with local merge
-`7059ca65d8594b89011882f5cfce4b61a5427ec2` over direct parent
-`a34c43517832eb822e54b44c312feeef8b46355a`. It retains LEAN-65's proof
-runner snapshot safeguards and all 66 proof registrations. Local locked
+P-10475 verified `1c61ec2b0f29` against `a34c43517832`, not against the
+new base containing LEAN-78. P-10639 reported parity on divergent tips.
+Regression check for G-416 in a checkout with both commits: require the
+ancestry diagnostic, not just a failure due to missing history or stale refs.
+
+```sh
+base=151964dcc495b8b7c1de60d3dea2aaa855836454
+stale=1c61ec2b0f2952242fb97871dc9eef57d7270f89
+test "$(git merge-base "$base" "$stale")" = a34c43517832eb822e54b44c312feeef8b46355a || exit 1
+status=0
+result=$(bash scripts/check-nested-aux-pair.sh "$base" "$stale" "$archive" 2>&1) || status=$?
+test "$status" = 1 || exit 1
+test "$result" = "Not an integrated pair: $base is not an ancestor of $stale" || exit 1
+```
+
+Factory supplied R-1560 with local merge
+`783503816210dedb3600d3dd7a5a1b4cf96903be` over direct parent
+`151964dcc495b8b7c1de60d3dea2aaa855836454`. It retains LEAN-65's runner
+snapshot checks, LEAN-78's `complete_signature` MiniSat selection, exact
+command and three-run coverage test, and all 66 proof registrations. Local locked
 replay matched the base on all 493 cases (172 accepted, 128 invalid, 29
 malformed, 164 declined), including first decline reasons. No wrong or lost
 decisions or execution errors. Production sources are unchanged: **zero new
 fully checked declarations and zero whole-file gains**. This is not the
 independent published-head or full Mathlib result.
 
-Per P-7369 and P-10355, Factory must record the full base and **published**
+Per P-10710, Factory must record the full base and **published**
 post-snapshot C-34 head SHAs on the LEAN-44 board before replay. Set `BASE_SHA`
 and `HEAD_SHA` from that record, not the local merge. Use fresh remote-tracking
 refs and check out the pinned head. The script checks ancestry before building
@@ -248,7 +263,8 @@ check_pins || exit 1
 ```
 
 Refresh remote-tracking refs before each pin check. Repeat `check_pins`
-around the independent full Mathlib run. If either tip moves, discard the
+around the independent full Mathlib run and again after CI and review,
+before clearing the gate. If either tip moves, discard the
 pair, refresh through Factory and repin before scoring. Report
 per-input changes, first declines and errors on the board. The public script
 does not cover full Mathlib. Keep AC-15/17 open until the independent 493-case
