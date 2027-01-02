@@ -12,6 +12,9 @@ are machine-checked. For [natural literals](naturals.md), the proofs check
 family recognition on a four-signature model, decimal decoding and decrement
 through four bytes, the authenticated small successor view and preservation of
 a closed leaf when mapping binder children. Decimal interning is assumed.
+For [closed Nat.ble](nat-ble.md), Kani checks comparison and increment on
+one- and two-digit inputs. Lean proves the three equations determine order;
+the Rust authorization, digit interning and dispatch are not formally verified.
 Separate bounded proofs cover [recursive fields and operands](recursive.md)
 in production. The [projection model](projections.md), [function eta](eta.md)
 and [declaration safety](safety.md) proofs exercise test/Kani-only modules and

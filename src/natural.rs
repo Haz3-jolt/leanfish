@@ -39,26 +39,31 @@ impl Decimals {
         Ok(id)
     }
 
+    pub fn digits<'a>(&'a self, local: &'a Self, id: u32) -> Result<&'a [u8], CheckError> {
+        let offset = self.digits.len();
+        let index = id as usize;
+        if index < offset {
+            self.digits.get(index)
+        } else {
+            local.digits.get(index - offset)
+        }
+        .map(Rc::as_ref)
+        .ok_or(Unsupported("unknown natural literal"))
+    }
+
     pub fn predecessor(
         &self,
         local: &mut Self,
         id: u32,
         charge: impl FnOnce(usize) -> Result<(), CheckError>,
     ) -> Result<Magnitude, CheckError> {
-        let offset = self.digits.len();
-        let index = id as usize;
-        let digits = if index < offset {
-            self.digits.get(index)
-        } else {
-            local.digits.get(index - offset)
-        }
-        .ok_or(Unsupported("unknown natural literal"))?;
+        let digits = self.digits(local, id)?;
         charge(digits.len())?;
         let mut digits = digits.to_vec();
         let key = decrement(&mut digits)?;
         magnitude(key, |key| match self.ids.get(key) {
             Some(&id) => Ok(id),
-            None => local.intern(key, offset),
+            None => local.intern(key, self.digits.len()),
         })
     }
 }

@@ -299,6 +299,10 @@ impl Checker<'_> {
                 Node::Definition(name, levels) => {
                     let decl = self.store.declarations.get(&name).ok_or(CONVERSION)?;
                     let body = decl.body.ok_or(CONVERSION)?;
+                    if let Some(result) = self.native(name, levels, &args, fuel)? {
+                        term = result;
+                        continue;
+                    }
                     self.instance(body, decl, levels)?
                 }
                 Node::Const(name, levels) if !args.is_empty() => {

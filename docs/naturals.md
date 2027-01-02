@@ -17,16 +17,19 @@ or merely isomorphic group cannot authorize even an unused literal.
 
 After removing leading zeros, decode zero as the checked `Nat.zero` constant.
 Store positive values up to the 32-bit unsigned maximum directly. If a
-decimal step overflows, intern the full significant digits in the arena
-and use their pool index as the identity. A separate tag keeps these identities
-distinct from small numbers. The checker never expands a literal into a
-chain of constructors.
+decimal step overflows, intern the full significant digits and use their
+arena slot as the identity. The arena stores one immutable digit
+slice per distinct large value. A separate tag keeps these identities distinct
+from small numbers. The checker never expands a literal into a chain of
+constructors.
 
 The scoped checker infers the authenticated family constant as the type.
 Lifting and substitution preserve the closed leaf. Comparing a literal with
 an explicit chain of checked `Nat.succ` applications consumes one existing
 constructor per step. Thus `2` equals `Nat.succ (Nat.succ Nat.zero)`.
 The same predecessor operation supplies the field for positive literal iota.
+[Authenticated closed Nat.ble](nat-ble.md) compares the actual digits of
+both input literals and computed predecessors, not their slot numbers.
 
 ## Positive literal iota (LEAN-81)
 
@@ -79,10 +82,10 @@ check_positive_nat_pair() (
 )
 ```
 
-Local locked release comparison against `90a629b5` on `cb9adefe`: 175 → 176
-valid accepts and 157 → 160 invalid rejections; 161 → 157 declines, no losses,
-wrong verdicts or execution errors. Of the 79 former positive recursor stops,
-46 reach the scoped product limit (22 at `isValidChar_UInt32`) and 19 decline
+Local locked release comparison against `edc9e216` on `cb9adefe`: 177 → 178
+valid accepts and 158 → 161 invalid rejections; 158 → 154 declines, no losses,
+wrong verdicts or execution errors. Of the 75 former positive recursor stops,
+43 reach the scoped product limit and 19 decline
 an expression. This is not independent replay or a full Mathlib result.
 
 ## Checks

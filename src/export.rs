@@ -583,6 +583,12 @@ impl<R: BufRead> Decoder<R> {
         }
     }
 
+    pub(crate) fn child(&self, parent: NameId, child: &str) -> Option<NameId> {
+        self.canonical
+            .get(&(parent, Component::Str(child.into())))
+            .copied()
+    }
+
     fn name(&self, index: u32) -> Result<NameId, CheckError> {
         self.names
             .get(index as usize)
