@@ -27,6 +27,7 @@ done
 timeout -k 10s 120s kani src/level/atom.rs --target-dir target/proof --harness wide_parameter_rules --exact --output-format terse
 timeout -k 10s 120s kani src/level/atom.rs --target-dir target/proof --harness guarded_level_rules --exact --output-format terse
 timeout -k 10s 120s kani src/level/substitution.rs --target-dir target/proof --harness exact_simultaneous_bindings --exact --output-format terse
+timeout -k 10s 120s kani src/kernel/product/native/ble.rs --target-dir target/proof --harness decimal_comparison --exact --output-format terse
 for harness in export::inductive::{motive_universes,schema::binder_relocation,formation::elimination_permissions} \
                export::projection::parameter_selection_and_lift \
                kernel::prefix_reuse_matches_validation kernel::borrowed_tail_checks_both_variables \
@@ -39,6 +40,7 @@ for harness in export::inductive::{motive_universes,schema::binder_relocation,fo
                kernel::eta::proofs::fresh_index kernel::eta::proofs::typed_expansion \
                kernel::safety::safety_permissions kernel::safety::safe_prefix_publication \
                kernel::definition::complete_signature level::product_universes \
+               kernel::delta::checked_delta_step \
                nat_eligibility::proof::{addition_and_scope,multiplication_dependency,ordered_equality} \
                kernel::recursor_key kernel::saturated_spine kernel::structure::structure_application \
                kernel::enumeration::{enumeration_application,enumeration_forwarding} \
