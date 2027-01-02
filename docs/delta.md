@@ -1,6 +1,6 @@
 # Checked definition heads (LEAN-26)
 
-**Prerequisite only.** Base `663afe97ffb5` already checks the isolated
+**Prerequisite only.** Main already checks the isolated
 sort alias pair through [product conversion](products.md). Its `whnf` in
 `src/kernel/product/conversion.rs` handles aliases and checked definition
 bodies independently of `Prefix::unfold`. The delta module is compiled for
@@ -108,48 +108,48 @@ bash scripts/check-naturals.sh
 
 ## AC-3: Integration evidence (open)
 
-Provider merge `0833fa620fee` combines `7e63ca98c7e8` with `663afe97ffb5`
-(LEAN-34). Its proof commands are the exact parent union: 72 + 73 − 71 shared
-= 74. The only addition to the second parent's runner is `checked_delta_step`.
-`bash scripts/test-kani-concurrency.sh` now requires at least 74 distinct
-commands per run. Removing `lookup_selection_and_lift` passed the inherited
-72-command floor but fails this one. Renaming `safety_permissions`,
-`safe_prefix_publication` or `checked_delta_step` also fails at unchanged
-count. These checks establish registration, not proof success. No solver,
-timeout or proof bound changed.
+**Provider refresh.** Merge `14f58c66e60a` combines `592092a121d6` with
+`1947f6399e5b` (including LEAN-41 and LEAN-80). The ancestry check below
+passes for this base. Comparing the expanded proof commands gives the exact
+parent union: 75 + 76 − 74 shared = 77. Main contributes `eligible_positions`
+and `nested_spines`; this branch adds only `kernel::delta::checked_delta_step`
+to main's runner. No proof bounds, timeouts or solver settings changed.
 
-Local `bash scripts/test-kani-setup.sh` verified 68 harnesses, including both
-safety proofs and `checked_delta_step` (309 checks and five covers), then
-timed out at `strictly_positive_function_fields` (exit 124, F-1481). The six
-remaining commands passed separately at the same limits: 74 distinct proofs
-and 214/214 covers **across runs only**. `bash scripts/test-complete-signature.sh`
-also passed three times with 3/3 covers each. The uninterrupted gate remains open.
+`bash scripts/test-kani-concurrency.sh` requires at least 77 distinct commands
+per run and checks both nested commands against `examples/nested/rules.rs`.
+Removing `lookup_selection_and_lift` fails the floor. Renaming either nested
+proof or `checked_delta_step` fails even with 77 commands. This tests
+registration, not proof success.
 
-Local locked release replay against `663afe97ffb5` matched all 493 public
-cb9adefe cases, including decline reasons: 172/258 valid accepted, 157/235
-invalid rejected (128 invalid, 29 malformed), 164 declines, no gains, losses,
-wrong decisions or errors. Both isolated pairs agreed with pinned Lean.
-`args-before-unfold` hit the scoped product limit; both `loop-unfolded-once`
-and both `unfold-before-literal` inputs declined on positive natural recursion.
-The four frozen unsafe/partial cases in `scripts/check-safety.py` still
-declined on definition safety. Local replay excludes full Mathlib and nine
-large valid cases. **No fully checked gain is attributed to delta.**
+Local `bash scripts/test-kani-setup.sh` on the refreshed tree verified all
+77 harnesses in one uninterrupted run with 225/225 covers, excluding the
+mock runner output. `checked_delta_step` passed 309 checks with five covers;
+`eligible_positions` and `nested_spines` satisfied three and four covers
+respectively. This is not hosted CI.
 
-**Historical results.** The 67-command floor belonged to `b186036e0353`.
-The 72 local successes on `7e63ca98c7e8` (P-11783) came from separate runs,
-not an uninterrupted hosted pass. P-11793 found parity between that head
-and `663afe97ffb5`, not their merge.
+**Local replay.** Locked release builds of `1947f6399e5b` and the refreshed
+tree matched on all 493 public cb9adefe cases, including decline reasons:
+175/258 valid accepted, 157/235 invalid rejected (128 invalid, 29 malformed),
+161 declines, zero gains, losses, wrong decisions or errors. Pinned Lean and
+both builds accepted `055_reduceCtorParam`, `118_reduceCtorParamRefl` and
+`119_reduceCtorParamRefl2`. The refreshed checker agreed with Lean on both
+isolated pairs. `args-before-unfold` still hit the scoped product limit; the
+`loop-unfolded-once` and `unfold-before-literal` pairs still declined on
+positive natural recursion. **No fully checked gain is attributed to delta.**
 
-**Outstanding verification.** P-11895 compared `7e63ca98c7e8` with newer
-main `35f6812faa23`: three lost valid acceptances (172 vs 175), no gains,
-wrong decisions or errors, and unchanged Mathlib decline. Pinned Lean accepts
-`055_reduceCtorParam`, `118_reduceCtorParamRefl` and `119_reduceCtorParamRefl2`;
-both local builds above declined all three on nested recursive occurrence.
-This does not isolate a delta regression. Per P-11908, refresh through the
-provider against current main and verify recovery of all three. Require the
-pinned differentials, independent paired replay including full Mathlib,
-uninterrupted hosted `bash scripts/test-kani-setup.sh`, CI and independent
-review on the same published revision. Nine omitted cases remain unassessed.
+**Historical results.** Merge `0833fa620fee` had a 74-command floor, 74 local
+proof successes across separate runs (F-1481) and 172 valid acceptances.
+The three lost acceptances in P-11895 were recovered on `592092a121d6`.
+That revision had 75 local proofs and 218/218 covers (P-12169). P-12184 and
+P-12230 independently confirmed 332 correct decisions, 161 declines, no
+gains, losses, wrong decisions or errors, and unchanged Mathlib decline.
+Those comparisons were between separate tips, not the refreshed merge.
+
+**Outstanding verification.** Per P-12277, require pinned Lean differentials,
+independent paired replay of the 493 cases and full Mathlib, uninterrupted
+hosted `bash scripts/test-kani-setup.sh`, CI and independent review on the
+same published integrated revision. Local replay excludes full Mathlib and
+nine omitted large valid cases. If main moves, refresh and remeasure.
 
 With `origin/main` current and the published head checked out, use `base`
 and `head` built with `cargo build --release --locked` from those revisions

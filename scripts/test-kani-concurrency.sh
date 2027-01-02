@@ -58,7 +58,7 @@ for pid in "${pids[@]}"; do
 done
 [[ $status == 0 && ! -e target/kani/kani-release.tar.gz ]]
 for pid in "${pids[@]:2}"; do
-    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 75 ]]
+    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 77 ]]
     for harness in kernel::recursor_key kernel::saturated_spine kernel::structure::structure_application lifted_field structure_rule \
                    kernel::product::proofs::{let_lookup,nested_zeta} \
                    kernel::product::conversion::proofs::{natural_successor,beta_zeta,projection_and_iota,structure_eta_guard,proof_irrelevance} \
@@ -79,6 +79,9 @@ for pid in "${pids[@]:2}"; do
         grep -Fq -- "--harness $harness --exact" "target/harnesses-$pid"
     done
     grep -Fxq -- '-k 10s 120s cargo kani --lib --target-dir target/proof --harness kernel::definition::complete_signature --exact --output-format terse' "target/harnesses-$pid"
+    for harness in eligible_positions nested_spines; do
+        grep -Fxq -- "-k 10s 120s kani examples/nested/rules.rs --target-dir target/proof --harness $harness --exact --output-format terse" "target/harnesses-$pid"
+    done
 done
 
 if projection_covers=1 bash scripts/check-proof.sh >/dev/null ||
