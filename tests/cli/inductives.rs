@@ -489,6 +489,11 @@ fn inductive_relationships() {
     }
 
     let mut reducible = sprout.clone();
+    reducible["inductive"]["ctors"][0]["type"] = json!(60);
+    let alias = json!({"ie":60,"letE":{"name":0,"type":0,"value":0,"body":12,"nondep":false}});
+    assert!(
+        verdict(&append(prefix, &[alias, reducible.clone()]), "unsupported").contains("reduction")
+    );
     reducible["inductive"]["ctors"][0]["type"] = json!(12);
     assert!(verdict(&append(prefix, &[reducible.clone()]), "unsupported").contains("reduction"));
     reducible["inductive"]["recs"][0]["rules"][0]["rhs"] = json!(60);
