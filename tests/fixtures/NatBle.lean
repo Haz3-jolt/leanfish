@@ -21,6 +21,9 @@ theorem bleMixedSteps : Nat.ble (nat_lit 2) (Nat.succ (Nat.succ (nat_lit 37))) =
 theorem bleMixedLeft : Nat.ble (Nat.succ (Nat.succ (nat_lit 37))) (nat_lit 1) = false := rfl
 theorem bleMixedEqual : Nat.ble (Nat.succ Nat.zero) (nat_lit 1) = true := rfl
 theorem bleMixedShort : Nat.ble (nat_lit 2) (Nat.succ Nat.zero) = false := rfl
+theorem blePredecessor : Nat.ble
+    (Nat.rec (motive := fun _ => Nat) Nat.zero (fun n _ => n) (nat_lit 100000000000000000001))
+    (nat_lit 99999999999999999999) = false := rfl
 
 theorem determinesComparison (op : Nat → Nat → Bool)
     (base : ∀ right, op 0 right = true)
