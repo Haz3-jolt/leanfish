@@ -1,0 +1,15 @@
+example : Nat.div 7 0 = 0 := rfl
+example : Nat.div 0 0 = 0 := rfl
+example : Nat.div 7 3 = 2 := rfl
+example : Nat.div 340282366920938463463374607431768211463 18446744073709551616 = 18446744073709551616 := rfl
+example : Nat.mod 7 0 = 7 := rfl
+example : Nat.mod 0 0 = 0 := rfl
+example : Nat.mod 7 3 = 1 := rfl
+example : Nat.mod 340282366920938463463374607431768211463 18446744073709551616 = 7 := rfl
+example : Nat.mul 1 1 = 1 := rfl
+example : Nat.mul 0 7 = 0 := rfl
+example : Nat.mul 18446744073709551616 18446744073709551616 = 340282366920938463463374607431768211456 := rfl
+example : Nat.gcd 0 0 = 0 := rfl
+example : Nat.gcd 21 0 = 21 := rfl
+example : Nat.gcd 48 18 = 6 := rfl
+example : Nat.gcd 340282366920938463463374607431768211456 18446744073709551616 = 18446744073709551616 := rfl

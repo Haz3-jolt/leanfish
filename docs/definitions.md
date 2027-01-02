@@ -61,6 +61,10 @@ These bounds do not restrict the executable. The existing guarded-atom proof
 is separate. Decoding, whole normal forms, interning, context construction,
 inference, publication and EOF handling remain outside these proofs.
 
+LEAN-78 AC-1: `complete_signature` uses MiniSat for this harness alone. After
+Kani setup, three consecutive runs must verify with all three covers, each
+within the existing 120-second limit. Test: `bash scripts/test-complete-signature.sh`
+
 ## Reproduction
 
 Use Lean 4.38.0-rc1 (`4b0b4e960f459d46bcc702df65fcda065cba602f`) with its

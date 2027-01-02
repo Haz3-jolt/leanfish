@@ -50,6 +50,7 @@ fn compare(declared: &[BinderType], inferred: &[BinderType]) -> Result<(), Check
 
 #[cfg(kani)]
 #[kani::proof]
+#[kani::solver(minisat)]
 #[kani::unwind(6)]
 fn complete_signature() {
     let declared: [BinderType; 5] = kani::any();
