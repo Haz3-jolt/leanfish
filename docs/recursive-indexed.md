@@ -112,11 +112,15 @@ bounded proofs do not establish those production checks.
 
 ### Paired replay
 
-P-9299 compared the stale C-37 head `0d500c3594c9` with the pinned base
-`61faa1a5388083e8221919538f86070d2e0d1b76` and found 196 lost decisions.
-R-1399 merged that base into `9da280a5c4e9`. The separately
-built locked release binaries for the base and local merge were byte-identical.
-All 493 local cb9adefe transitions were unchanged:
+P-10630 found no losses on `0c22513dc2ef`, but its merge base with main
+was `0cd7b5ff6778`. That comparison did not test the integrated tree.
+R-1564 verified that the provider merge `17bf4049d514ff2e131694448614e4c1adf548ab`
+contains both the reviewed head and `151964dcc495b8b7c1de60d3dea2aaa855836454`.
+The separately built locked releases for that main revision and local merge
+were byte-identical. P-10840 then reported main at `c11694fd3a76`, absent
+from that checkout. Per P-10902, refresh through the provider before
+independent measurement. The 493 local cb9adefe transitions against
+`151964dcc495` were unchanged:
 
 | Verdict or first blocker on both sides | Good | Bad |
 | --- | ---: | ---: |
@@ -143,31 +147,44 @@ first blocker is `positive natural recursor` (79 declines): conversion stops
 on a `Node::Nat` major premise in `src/kernel/product/conversion.rs`.
 The constructor probe's results are not production decisions.
 
-For independent replay, obtain `BASE_SHA` and `HEAD_SHA` from current main and
-the published C-37 snapshot **outside the checkout**. A stale `origin/main`
-alone passed the old guard. Use full SHAs and locked release binaries `BASE`
-and `HEAD` built from those revisions, respectively. Check the published
-head as well as ancestry: a local provider merge can pass ancestry before
-Factory publishes it. Refresh the main ref before each check.
+For independent replay, obtain full `BASE_SHA` and `HEAD_SHA` from current
+main and the published C-37 snapshot **outside the checkout**. Refresh both
+remote-tracking refs before each check. A stale `origin/main` can pass a
+local ancestry check, and an unpublished provider merge can include main.
+Build the pair here rather than supplying binaries from a previous run.
 
 ```bash
 set -euo pipefail
 verify_pair() {
     test "$(git rev-parse origin/main)" = "${BASE_SHA:?}"
-    test "$(git rev-parse HEAD)" = "${HEAD_SHA:?}"
+    test "$(factory change status C-37 --output json | jq -er .head_sha)" = "${HEAD_SHA:?}"
+    test "$(git rev-parse origin/factory/lean-47)" = "$HEAD_SHA"
     git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA"
-    test "$(factory change status C-37 --output json | jq -er .head_sha)" = "$HEAD_SHA"
+    test "$(git rev-parse HEAD)" = "$HEAD_SHA"
     git diff --quiet HEAD --
     git rev-parse origin/main HEAD
 }
 verify_pair
+pair=$(mktemp -d)
+trap 'rm -rf "$pair"' EXIT
+mkdir "$pair/base"
+git archive "$BASE_SHA" | tar -x -C "$pair/base"
+cargo build --locked --release --bin leanfish --manifest-path "$pair/base/Cargo.toml" \
+    --target-dir "$pair/build"
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
+cargo build --locked --release --bin leanfish
+release=${CARGO_TARGET_DIR:-target}/release/leanfish
+bash scripts/check-release.sh "$release"
 bash scripts/test-kani-setup.sh
 bash scripts/check-indexed.sh
 bash scripts/check-recursive-indexed.sh "$archive"
 bash scripts/check-wide.sh "$archive"
 bash scripts/check-products.sh
 bash scripts/check-export31.sh "$OLD_BIN" "$NEW_BIN"
-python3 scripts/check-arena.py "$archive" "$BASE" "$HEAD"
+verify_pair
+python3 scripts/check-arena.py "$archive" "$pair/build/release/leanfish" "$release"
 verify_pair
 ```
 
