@@ -343,12 +343,14 @@ bindings, the standalone structure model and [recursive fields](recursive.md),
 and with `cargo kani` on the library including [indexed](indexed.md) checks,
 two-field structures, enumeration use and shared recursor universe selection
 (4 GiB virtual memory per process, GNU `timeout` at 120 s per harness).
-The [eta harnesses](eta.md) exercise a test/Kani-only module. They and the
+The [eta harnesses](eta.md) and [natural arithmetic harnesses](nat-mul-div.md)
+exercise test/Kani-only modules. They and the
 [Prop elimination](prop-elim.md) checks cover isolated prerequisites, not
 release authorization. The recursive field checks
 (`only_uniform_direct_fields`, `recursive_calls_in_field_order`)
 exercise `src/export/recursive/field.rs`; `direct_call_operand` exercises
 the production matcher for a recursive argument.
+The [Nat eligibility](nat-eligibility.md) proofs do not authorize release acceptance.
 Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
 failed checks and four satisfied covers for lookup and each prefix harness,
 five for application, three each for `guarded_level_rules`,
@@ -363,10 +365,13 @@ The eta and Prop elimination pairs have seven covers each. The two
 recursive-field harnesses have three and the operand harness has three more.
 The two [export profile harnesses](export31.md) have five.
 The three [indexed harnesses](indexed.md) have eight covers.
+The four natural arithmetic harnesses have seventeen covers.
 The five shared inductive harnesses have thirteen covers: three for motive
 universe selection, two for binder relocation, two for [prefix application
 comparison](inductives.md), two for large elimination
 and four for [singleton elimination](singletons.md).
+Each of the three Nat eligibility harnesses has two covers: authorization
+and denial.
 A failed assertion fails the script.
 
 ### `lookup_selection_and_lift`
