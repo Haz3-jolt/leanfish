@@ -133,9 +133,10 @@ semantics or end-to-end soundness.
 ## Frozen replay and integration
 
 Using `bin` and `check_decline` from the isolated replay, run this in Bash
-to check the first diagnostic as well as the exit status. These observations
-are for the locked release with `eef75463ee49` integrated (R-1092), not
-requirements to keep declining forever.
+to check the first diagnostic as well as the exit status. With `a34c43517832`
+integrated, all four inputs reach the nested recursor boundary. The earlier
+stops at `OfNat`, `OddList`/`EvenList` and `B.casesOn` on `eef75463ee49`
+are historical, not current replay expectations.
 
 ```sh
 archive=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
@@ -149,27 +150,20 @@ for file in good/other/nested-{binder-index,pi-arg-nested,via-second-mutual}.ndj
     good/*) test "$status" = 0 || exit 1 ;;
     bad/*) test "$status" = 1 || exit 1 ;;
   esac
-  case "$file" in
-    */nested-pi-arg-nested.ndjson) reason='nested inductive recursors' ;;
-    */nested-via-second-mutual.ndjson) reason='group size' ;;
-    */nested-binder-index.ndjson) reason='structure formation or field' ;;
-    */nested-name-capture.ndjson) reason='constant in scoped product' ;;
-  esac
-  check_decline target/replay.ndjson "$reason" || exit 1
+  check_decline target/replay.ndjson 'nested inductive recursors' || exit 1
 done
 ```
 
-| Unmodified case | Lean default kernel | Locked release stdin (exit 2) |
+| Unmodified case | Lean default kernel | First unsupported inductive (record) |
 | --- | --- | --- |
-| `good/other/nested-binder-index` | accept 0 | unsupported: structure formation or field |
-| `good/other/nested-pi-arg-nested` | accept 0 | unsupported: nested inductive recursors |
-| `good/other/nested-via-second-mutual` | accept 0 | unsupported: group size |
-| `bad/bugs/nested-name-capture` | reject 1, `boom` type mismatch | unsupported: constant in scoped product |
+| `good/other/nested-binder-index` | accept 0 | `Reach` (260) |
+| `good/other/nested-pi-arg-nested` | accept 0 | `T` (355) |
+| `good/other/nested-via-second-mutual` | accept 0 | `EvenTree` (278) |
+| `bad/bugs/nested-name-capture` | reject 1, `boom` type mismatch | `Shadow` (394) |
 
-The name-capture case now passes `U` (129), `B` (149) and `PUnit` (161)
-before declining at `B.casesOn` (180). The binder, Pi and mutual cases
-still stop at `OfNat` (100), `T` (355) and `OddList`/`EvenList` (134),
-respectively. None exercises specialization or yields a whole-file decision.
+The locked release returns exit 2, `unsupported: nested inductive recursors`,
+on stdin in each case. `structures::frozen_progress` identifies the records.
+None exercises specialization or yields a whole-file decision.
 
 Per LEAN-44 board P-1161/P-1348, the checked adapters above, independent
 nested recursor construction and validation, and integration with the single
@@ -222,28 +216,40 @@ the two export 3.1 checks and four auxiliary checks.
 
 ### Current integration gate
 
-P-7245 compared divergent tips: `eef75463ee49` was not an ancestor of
-`ddfeda5f12d1`. The R-1092 provider merge `9036a74455049fd45a2924b385abcd2651e1e59a`
-has `eef75463ee4932f5950d07bb4b23786732f87c82` as a direct parent. It retains
-the indexed CI setup and the auxiliary proofs. Local locked replay matched
-the base on all 493 cases (64 accepted, 41 invalid, 28 malformed, 360
-declined). No production changes or gains. This is **not** independent
-evidence for the published snapshot or full Mathlib.
+P-10167 compared divergent tips: `0cd7b5ff6778` was not an ancestor of
+`4463c5ce8298`. Factory supplied R-1503 with local merge
+`7059ca65d8594b89011882f5cfce4b61a5427ec2` over direct parent
+`a34c43517832eb822e54b44c312feeef8b46355a`. It retains LEAN-65's proof
+runner snapshot safeguards and all 66 proof registrations. Local locked
+replay matched the base on all 493 cases (172 accepted, 128 invalid, 29
+malformed, 164 declined), including first decline reasons. No wrong or lost
+decisions or execution errors. Production sources are unchanged: **zero new
+fully checked declarations and zero whole-file gains**. This is not the
+independent published-head or full Mathlib result.
 
-Per P-7369, Factory must record the full base and **published** post-snapshot
-C-34 head SHAs on the LEAN-44 board before independent replay. Set `BASE_SHA`
+Per P-7369 and P-10355, Factory must record the full base and **published**
+post-snapshot C-34 head SHAs on the LEAN-44 board before replay. Set `BASE_SHA`
 and `HEAD_SHA` from that record, not the local merge. Use fresh remote-tracking
 refs and check out the pinned head. The script checks ancestry before building
 each pinned tree separately and requires all three decisions on **both** arms:
 two declines would not count as a loss in `check-arena.py`.
 
 ```sh
-test "$(factory change status C-34 | jq -er '.head_sha')" = "$HEAD_SHA" || exit 1
-test "$(git rev-parse origin/factory/lean-44)" = "$HEAD_SHA" || exit 1
-bash scripts/check-nested-aux-pair.sh "$BASE_SHA" "$HEAD_SHA" "$archive"
+check_pins() {
+  git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA" &&
+  test "$(git rev-parse HEAD)" = "$HEAD_SHA" &&
+  test "$(git rev-parse origin/main)" = "$BASE_SHA" &&
+  test "$(git rev-parse origin/factory/lean-44)" = "$HEAD_SHA" &&
+  test "$(factory change status C-34 | jq -er '.head_sha')" = "$HEAD_SHA"
+}
+check_pins || exit 1
+bash scripts/check-nested-aux-pair.sh "$BASE_SHA" "$HEAD_SHA" "$archive" || exit 1
+check_pins || exit 1
 ```
 
-If either tip moves, refresh through Factory and repin before scoring. Report
+Refresh remote-tracking refs before each pin check. Repeat `check_pins`
+around the independent full Mathlib run. If either tip moves, discard the
+pair, refresh through Factory and repin before scoring. Report
 per-input changes, first declines and errors on the board. The public script
 does not cover full Mathlib. Keep AC-15/17 open until the independent 493-case
 and full Mathlib pair has no lost or wrong decisions, crashes, timeouts or
