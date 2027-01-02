@@ -6,9 +6,9 @@ definitions by direct `Nat.rec` recursion. It does not implement
 conversion, evaluate literals or compute an arithmetic result. The only
 adapters are fixtures under `cfg(test)` and `cfg(kani)`. In particular,
 `check_records` publishes checked definition bodies with their signatures.
-The [direct recursion checker](recursive.md)
-checks the Nat equations but publishes only a `Recursor::Direct` marker on the
-recursor signature, not the rules. The [literal checker](naturals.md) supplies
+The [direct recursion checker](recursive.md) checks the Nat equations.
+`Recursor::Direct` is a marker; the [shared metadata](../src/term.rs)
+separately retains checked rule bodies for conversion. The [literal checker](naturals.md) supplies
 `CheckedNat` with the family, zero and successor IDs, not operation evidence.
 There is no adapter binding these bodies to the canonical family roles and
 checked equations needed by `CheckedDeclView`.
@@ -114,8 +114,16 @@ invariants, native arithmetic correctness or end-to-end consistency.
 
 ### Local replay of four adversarial examples
 
-The identical bytes went to `leanchecker --from-export /dev/stdin` and the
-locked release binary. All seven declaration records in the fresh Lean export
+At `6c5e312d`, all four `cb9adefe` examples fail with `invalid: product
+type mismatch`. In `nat-lor-sampled`, [positive literal reduction](naturals.md)
+lets Leanfish check `lorZero` on line 184 and reach `bad` on line 203.
+It rejects `bad` by ordinary conversion, not native Lor authorization.
+
+### Earlier results
+
+At Leanfish `6e6ea8855f3a`, identical bytes went to
+`leanchecker --from-export /dev/stdin` and the locked release binary.
+All seven declaration records in the fresh Lean export
 check, including both `Control.add` and `Control.forged`. Type checking does
 not authorize native addition. The differential checks the declaration and
 literal prefixes up to the first failing theorem, immediately before and
@@ -124,7 +132,7 @@ check. The three rejections are `invalid: product type mismatch` during
 ordinary checking, not decisions by the isolated validator. Checking the
 swapped `Bool` group does not establish constructor roles for comparison.
 
-Run the differential above at Leanfish `6e6ea8855f3a` to compare the four
+Run the differential above at that revision to compare the four
 `bad/bad-prelude` inputs from `cb9adefe`:
 
 - Lean accepts `nat-add-native` and `forged-nat-mul-false`. Leanfish rejects

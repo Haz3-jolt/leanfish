@@ -111,11 +111,13 @@ Prefixes before and after the first literal and immediately before the failing
 declaration must pass. Including that declaration must give the same exit
 and diagnostic as the full export.
 
-On `cb9adefe` at Leanfish `c11694fd3a76`, Lean rejects `div_seven_zero` (`Nat.div 7 0 = 7`, line 5523 of
-`bad/bugs/nat-div-zero.ndjson`). The release checker checks `False` at line 17
-and `Not` at line 27. It accepts zero at 1340 and the definition at 1345,
-then stops at `Nat.le_of_ble_eq_true.match_1_1` on line 1534 with exit 2,
-`unsupported: positive natural recursor`, before reaching division.
+On `cb9adefe`, Lean rejects `div_seven_zero` (`Nat.div 7 0 = 7`, line 5523
+of `bad/bugs/nat-div-zero.ndjson`). At `c11694fd3a76`, Leanfish checked
+`False` at line 17, `Not` at 27, zero at 1340 and the definition at 1345,
+but declined at `Nat.le_of_ble_eq_true.match_1_1` on line 1534. At `6c5e312d`,
+[positive literal reduction](naturals.md) gets past that definition. Leanfish
+rejects `div_seven_zero` at 5523 with `invalid: product type mismatch`,
+without invoking the isolated division implementation.
 
 Lean's default kernel **accepts** the three
 `bad/bad-prelude/forged-nat-{mul,mod,gcd}-false.ndjson` exports. In each, the

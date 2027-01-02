@@ -69,7 +69,8 @@ shape before enforcing the ordinary recursor correspondence.
    family-headed. Other arguments must be free of the group or repeat the
    same selected arena node. This is not general nested inductive support.
    `push_type` still checks the unreduced field, including discarded arguments,
-   and the minor and rule must copy that unreduced field. Neither
+   and the minor and rule must copy that unreduced field except for the
+   checked `optParam` layers below. Neither
    domains of `ys` nor index expressions may contain group names. The head
    has exactly the family universe parameters and its term parameters are
    the original variables in order. For a constructor result this establishes
@@ -102,6 +103,18 @@ shape before enforcing the ordinary recursor correspondence.
    `semiOutParam` parameter annotations are stripped for generated binders
    only after checking their identity definitions; an arbitrary identity
    definition does not authorize stripping.
+
+   For constructor fields, `binderInfo` describes binder visibility, not a
+   default. `optParam.{u} A d` is a type application. Formation scans and
+   type-checks the original domain, including `d : A`, under all previous
+   binders and retains it in the constructor signature and checking context.
+   Only after constructor validation does `eliminator_field` peel saturated
+   root `optParam` applications for the minor and computation rule. Each
+   layer needs one universe argument and the previously checked definition
+   `Π (A : Sort u), A → Sort u` with body `fun A _ => A`. Two beta steps
+   return the original `A` without any surviving binder. Other heads are
+   not peeled; a same-named noncanonical definition is unsupported. Neither
+   field count nor the relocation of later dependent domains changes.
 6. Preflight all names before extending the shared map. Family and recursor
    signatures carry matching `InductiveInfo`, including constructor names,
    field counts and checked RHS IDs. [Shared conversion](conversion.md)
@@ -289,6 +302,14 @@ do not establish arbitrary telescope formation, positivity scanning, complete
 schema matching or publication. Legacy standalone schema harnesses are not
 proofs of the new general cases.
 
+In [formation](../src/export/inductive/formation.rs), `optional_field_annotation`
+checks the production recognizer and field selection on one and two layers
+with symbolic names, indices, optional universe argument, result sort and
+definition body. Partial or unrelated applications stay intact; unauthenticated
+annotations cause a decline. The harness assumes an acyclic decoded arena,
+correct name lookup and prior definition and constructor checking. It doesn't
+prove general substitution, arbitrary nesting or the type checker.
+
 `bash scripts/check-proof.sh` includes `counts_leading_products` in
 `src/export/inductive/arity.rs`. Kani checks the production walk's count and
 terminal node against a bottom-up specification for every starting node of
@@ -298,6 +319,36 @@ arena and correct selection of Pi bodies. It does not prove those assumptions,
 the grouping checks, unbounded traversal, or soundness of inductive types.
 
 ## Lean differential
+
+### Optional constructor fields
+
+With the [pinned Lean tools](../tests/fixtures/README.md) (`4b0b4e96`) and
+`jq` on `PATH`, run `bash scripts/check-structures.sh`. It checks `Origin`,
+dependent defaults in `Fallback` and stacked annotations in `Layered`.
+It varies binder visibility and the default, then tests bad types, defaults,
+levels, minor and rule domains, and renamed or forged wrappers.
+
+To replay the change, set `BASE` and `CANDIDATE` to locked release binaries
+from `5f3533e4` and `6c5e312d`. The base already supports [positive natural
+literals in recursors](naturals.md), so both builds reach `Lean.SourceInfo`.
+Set `ARCHIVE` to the [frozen Arena archive](performance.md#local-arena-replay)
+and `MATHLIB` to the separate full Mathlib export for that workload.
+
+```sh
+bash scripts/check-optional-fields.sh "$BASE" "$CANDIDATE" "$MATHLIB" "$ARCHIVE"
+```
+
+The [script](../scripts/check-optional-fields.sh) checks the original
+`Lean.SourceInfo` prefix and four mutations against Lean. The local Mathlib
+comparison advanced from 9,465 to 9,823 lines (347 to 362 declarations).
+The first decline moved from `Lean.SourceInfo.synthetic.canonical` to nested
+recursors for `Lean.Syntax`. **Both full runs exited 2.** On `cb9adefe`, both
+decided 339 of 493 inputs correctly: 178 of 258 good accepted, 132 invalid
+and 29 malformed out of 235 bad. Of 154 declines, one good and one bad moved
+to nested recursors. There were no lost decisions, wrong answers or errors.
+This was a local comparison, not an official score.
+
+### Recursive selectors
 
 The [selector tests](../tests/cli/recursive.rs) build direct and pointwise
 variants of `Branch`. The pointwise variants discard either a repeated

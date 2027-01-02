@@ -71,9 +71,10 @@ or select a field from a constructor. The [inductive checker](docs/inductives.md
 handles structures, enumerations and some indexed, recursive and mutual
 families. Once it has checked the `Nat` group, Leanfish can read
 [natural numbers](docs/naturals.md) of arbitrary precision without building
-a chain of successors. It can also [compare closed numbers](docs/nat-ble.md)
-after checking that the exported `Nat.ble` definition obeys the comparison
-equations. It still declines general recursion on positive literals,
+a chain of successors. When `Nat.rec` needs to inspect a positive literal,
+the checker exposes one successor at a time, within its work limit. It can
+also [compare closed numbers](docs/nat-ble.md) after checking that the
+exported `Nat.ble` definition obeys the comparison equations. It declines
 [nested recursors](docs/nested.md), [quotient declarations](docs/quotient.md)
 and terms that exceed its work limits.
 

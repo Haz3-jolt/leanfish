@@ -9,12 +9,15 @@ The machine-checked results are narrower:
   [definition](definitions.md) and [scoped product](products.md) steps,
   plus the lookup, application, universe and prefix lemmas below.
 - For inductives, bounded checks cover [telescope lengths, binder relocation
-  and elimination permissions](inductives.md), parts of the [structure](structures.md)
+  and elimination permissions](inductives.md), the selection of optional
+  field domains, parts of the [structure](structures.md)
   and [singleton](singletons.md) rules, and checks on [recursive fields
   and operands](recursive.md#implementation-proof-boundary).
 - For [natural literals](naturals.md), Kani checks family recognition on a
-  four-signature model, decimal decoding up to four bytes, individual
-  arithmetic steps and preservation of a closed leaf when mapping children.
+  four-signature model, decimal decoding and decrement up to four bytes,
+  the successor view of authenticated small literals, individual arithmetic
+  steps and preservation of a closed leaf when mapping children. These
+  checks assume correct digit interning.
 - For [closed `Nat.ble`](nat-ble.md), Kani checks comparison, cancellation
   thresholds and increment on canonical one- and two-digit inputs. Lean proves
   that the three equations determine the result for all naturals. Neither
@@ -359,7 +362,8 @@ projection cutoffs, conversion-dependent application, projection selection,
 recursor keys and the argument stack for a fully applied recursor.
 The four general [conversion harnesses](conversion.md) have twelve covers.
 In the same module, `natural_successor` checks [natural literals](naturals.md#checks)
-and adds two more covers.
+and adds five covers: one, a larger positive value, a mismatched recursor
+family, zero and the 32-bit maximum.
 The seven [structure harnesses](structures.md) have seventeen covers.
 The four [enumeration harnesses](enumerations.md) have eleven covers.
 The two [declaration safety harnesses](safety.md#evidence-and-bounds) have five covers each.
@@ -373,10 +377,10 @@ The three [indexed harnesses](indexed.md) have eight covers.
 The four natural arithmetic harnesses have seventeen covers.
 Each of the three Nat eligibility harnesses has two covers: authorization
 and denial.
-The six shared inductive harnesses have seventeen covers: three for motive
+The seven shared inductive harnesses have twenty covers: three for motive
 universe selection, two for binder relocation, two for [prefix application
 comparison](inductives.md), two for large elimination, four for
-[saturated selectors](inductives.md#bounded-proofs)
+[saturated selectors](inductives.md#bounded-proofs), three for optional field annotations
 and four for [singleton elimination](singletons.md).
 A failed assertion fails the script.
 
@@ -498,8 +502,8 @@ Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
 mutual definitions, axioms, unsafe or partial definitions, opaque declarations,
 quotients, inductives outside the [supported schemas](inductives.md), unchecked
-lets and projections, unauthenticated natural literals, general recursion
-on positive literals, other literal kinds and expression metadata. Shared conversion
+lets and projections, unauthenticated natural literals, unchecked `optParam`
+constructor annotations, other literal kinds and expression metadata. Shared conversion
 does not replace exact checks on generated recursor and rule annotations.
 Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the
