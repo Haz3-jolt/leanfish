@@ -1,8 +1,8 @@
 # Direct recursion in 3.2.0 exports
 
-The [shared validator](inductives.md) supersedes the historical LEAN-52
-fragment below. It checks recursive fields in the same pass as other fields
-and derives induction hypotheses in field order. `CheckedGroup::publish`
+The [shared validator](inductives.md) checks recursive fields, including
+supported occurrences under function binders, alongside other fields.
+It derives induction hypotheses in field order. `CheckedGroup::publish`
 preflights canonical names before extending the same signature map used by
 theorems and definitions. No provisional signature or rule body is published.
 The [shared converter](conversion.md) uses the validated rule for a constructor
@@ -17,62 +17,34 @@ the exact schema. `bash scripts/check-conversion.sh` compares all three
 positions with pinned Lean using a let equivalent to `Type u`, and tests
 a mismatched universe.
 
-## LEAN-52 acceptance
+## Check the release path
 
-- AC-1: Validate the direct schema before publication, including renamed forms,
-  and decline unsupported shapes. Test: `cargo test --locked --test cli recursive`
-- AC-2: Exercise adversarial stdin and rollback, including a collision with the
-  recursor via a canonical name alias. Test: `cargo test --locked recursive_publication_is_atomic`
-- AC-3: Require base exit 2 and head exit 0 on regenerated `Tally`, compare pinned
-  Lean and replay all 493 frozen cases without wrong or lost decisions.
-  Test: `bash scripts/check-recursive.sh "$base" "$binary" "$archive"`
+`cargo test --locked --test cli recursive` covers supported shapes,
+renamings and adversarial variants. `cargo test --locked
+recursive_publication_is_atomic` checks rollback, including a collision
+with the recursor via a canonical name alias.
 
-The script needs Python 3, `jq`, Lean 4.38.0-rc1 (commit `4b0b4e960f45`),
-its bundled exporter and `leanchecker-paranoid`. Set `base` to the locked
-release binary built from the exact base **before** rebuilding the head,
-`binary` to `${CARGO_TARGET_DIR:-target}/release/leanfish` after `cargo build
---release --locked`, and `archive` to the `cb9adefe` tarball below. The Lean
-checker is a differential test only; the Rust binary reads stdin alone.
+[`check-recursive.sh`](../scripts/check-recursive.sh) is a historical
+before/after differential. It specifically expects a base that declines
+`Tally` and a candidate that accepts it, not two current binaries. It uses
+Python 3, `jq`, the [pinned Lean distribution](../tests/fixtures/README.md)
+and the [public archive](performance.md#local-arena-replay). The script
+also compares forged operands, rules and negative or nonuniform fields.
+The Rust binary itself reads only stdin.
 
-Local R-714 locked release replay on `f95da56cb891` and the merged tree:
-
-| Frozen public cases | Base | Direct recursion |
-|---|---:|---:|
-| Valid accepted / declined | 32 / 226 | 33 / 225 |
-| Invalid rejected / declined | 42 / 193 | 44 / 191 |
-| Wrong answers / lost decisions / errors | 0 / 0 / 0 | 0 / 0 / 0 |
-
-Regenerated `Tally` moves from exit 2 to 0, as does `tutorial/044_natDef`
-(family `N`). Both revisions accept `renovation/066_PBox` at record 41 and
-through EOF; the pre-merge `c4ced3e0d619` declined at that record.
-The two new rejections (`116_reflOccLeft`,
-`117_reflOccInIndex`) reach inconsistent recursor counts **after** a valid
-recursive group; these are structural failures, not indexed positivity checks.
-Separate `structures::frozen_progress` diagnostics on the same 493 inputs
-count 21,206 → 23,106 parsed records, 78 → 303 verified declarations and
-4 → 60 published groups. Of 416 remaining declines, 389 stop at an inductive,
-including 135 at `Eq`. Of the 46 previous `Nat` group-size stops, 13 now
-stop at `Eq`, 12 at `Bool`, four at literals and three at `OfNat`; two are
-the new rejections and 12 decline elsewhere or outside the direct schema.
-
-The differential covers Tally, Strand, Canopy, Nat and List separately,
-the mixed Tally/Zero/Strand stream,
-renaming and constructor reordering, plus forged recursive operands, recursor
-types, rule order, wrong results, negative and nonuniform fields. Full Mathlib
-and nine omitted cases are not available locally. Published-head independent
-replay, CI and review remain separate gates.
-
-## LEAN-18 probe
+## Standalone probe
 
 `examples/recursive` is a bounded stdin probe, **not** the Arena checker.
 No `src/` code calls it. Success means the input fits the checked schema,
 not that a theorem was proved. It does not install constants, perform
 reduction, or supply a second declaration environment. The driver retains
 only a duplicate-name set and the latest checked family for its folds.
-It shares the direct field classifier, binder operations and direct eliminator derivation in
-`src/export/recursive/` with production, but not its decoder or fold templates.
+It uses the direct field classifier and eliminator templates under
+`src/export/recursive/`. The release checker instead uses the shared
+[formation](../src/export/inductive/formation.rs) and
+[schema](../src/export/inductive/schema.rs) checks.
 
-## Checked schema
+## Probe schema
 
 Both paths use consecutive tables and backward expression edges. The probe
 requires unique names and levels; production compares canonical names and
@@ -83,7 +55,7 @@ but ignored when comparing terms. No input metadata chooses a reduction.
   in that same universe. Infer their count from the telescope. Check each
   constructor's parameter prefix and require the exact family applied to
   those variables in order as its result. A field is a type parameter's
-  element or the fully applied family. **Probe only:** the latter may occur
+  element or the fully applied family. The latter may occur
   under up to four function binders whose domains are type parameters.
   Require at least one recursive field.
   Decline indexed, nested and mutual groups and higher-order folds.
@@ -108,7 +80,7 @@ but ignored when comparing terms. No input metadata chooses a reduction.
   Recursive comparisons follow
   only the bounded **derived** syntax, never unfolding an untrusted DAG.
 
-## Function fields (LEAN-35)
+## Function fields in the probe
 
 `examples/recursive/occurrence.rs` consumes a checked family shape and the
 number of preceding fields. `parameters` records a type parameter as `None`
@@ -132,17 +104,17 @@ fields are located relative to `f`, and local slots start **after** all
 fields and earlier hypotheses. For nonindexed groups the rule instead
 abstracts those locals over `rec params motive minors (f xs)`. Supplied
 minor types, rule annotations and RHSs must match exactly. General indexed
-typing (LEAN-47), shared function-rule validation (LEAN-46), checked constants
+typing, shared function-rule validation, checked constants
 and function-field registration are separate prerequisites. The probe keys
 witnesses by constructor name and field offset. Only groups with witnesses
-use `function_eliminator`; direct-only groups use the shared derivation.
-Production checks supported structures and direct recursion, but never
-uses this standalone occurrence result to register a family.
+use `function_eliminator`; direct-only groups use the direct derivation.
+Production never uses this standalone occurrence result to register a family.
 
 ## Implementation proof boundary
 
 `bash scripts/check-proof.sh` with Kani 0.69.0 checks the actual functions in
-`src/export/recursive/field.rs`. `only_uniform_direct_fields` compares `classify`
+`src/export/recursive/field.rs` used by the probe, not the shared validator.
+`only_uniform_direct_fields` compares `classify`
 to explicit zero-, one- and two-parameter forms over a symbolic five-node
 head table (out-of-range edges are `Other`), with up to eight prior fields.
 `recursive_calls_in_field_order` checks `fold_recursive` and `de_bruijn` for
@@ -173,105 +145,49 @@ composition against independently constructed syntax and Lean's actual IH.
 
 ## Reproduce the probe
 
-With the pinned `lean`, `leanchecker` and `leanexport` on `PATH`, run
-`bash scripts/check-recursive-occurrence.sh` (optional archive argument,
-then additional locked-release binaries for the same stdin comparisons).
-It regenerates `Branch.ndjson`, `Sprout.ndjson` and `Grove.ndjson`, checks the separate
-negative Lean source and runs the focused Rust tests and release binaries.
+Put `lean`, `leanchecker` and `leanexport` from the
+[pinned toolchain](../tests/fixtures/README.md) on `PATH`. Set `ARCHIVE`
+to the absolute path of the [frozen archive](performance.md#local-arena-replay).
+
+```bash
+bash scripts/check-recursive-occurrence.sh "$ARCHIVE"
+```
+
+The archive is required. Omit the argument only if the archive is already
+at the script's default path. Additional binary arguments after `"$ARCHIVE"`
+are for historical controls expected to decline the three families, not
+additional builds of the current checker.
+
+The script regenerates `Branch.ndjson`, `Sprout.ndjson` and `Grove.ndjson`,
+checks the negative Lean source and runs the focused Rust tests and release
+binaries.
 Lean rejects the negative declaration, so its stdin case is **synthetic**:
 replace `A → Branch A` with `Branch A → A` in the constructor only.
 
-R-754 local locked-release replay: pinned base
-`dfda29fef86cda9d0dbb0bf8c4755e3fc09623de` versus the scratch merge of that
-base into `b951bd779cee522f93a37db3da449b4e5f0892a3` (C-43). The probe column
-is for the merge only. This is not an independent published-pair report.
+With the frozen `cb9adefe` archive, the script illustrates three boundaries:
 
-| Input | Lean 4.38.0-rc1 `leanchecker --from-export` | Release probe | Production stdin, both |
-|---|---|---|---|
-| Branch | 0 | 0 prerequisite | 2 unsupported: constructor field type |
-| Grove (direct and mixed branches) | 0 | 0 prerequisite | 2 unsupported: constructor field type |
-| Sprout | 0 | 2 indexed group; field and IH tested separately | 2 unsupported: inductive semantics |
-| Negative mutation | 1 non positive occurrence | 1 negative recursive occurrence | 1 invalid: negative recursive occurrence |
-| tutorial/044 | 0 | not used as rule evidence | 0 accepted |
-| tutorial/116 | 1 non positive occurrence | placeholder recursor is not rule evidence | 1 malformed: inconsistent recursor parameters |
-| tutorial/117 | 1 non valid occurrence | placeholder recursor is not rule evidence | 1 malformed: inconsistent recursor parameters |
-| tutorial/118, 119 | 0 | not used as rule evidence | 2 unsupported: structure elimination mode |
-| tutorial/120, 121 | 0 | not used as rule evidence | 2 unsupported: group size |
-| tutorial/122 | 0 | not used as rule evidence | 2 unsupported: structure shape |
+- Lean and the release checker accept `Branch`, `Grove` and `Sprout`.
+  The probe recognizes the first two as prerequisites and declines `Sprout`.
+  Both the probe and the release checker reject the negative mutation.
+- The release checker accepts tutorial 044. On 116 and 117 it reports
+  malformed recursor counts. Lean rejects these for occurrence errors;
+  the Rust verdicts aren't evidence of detecting those errors.
+- Lean and the release checker accept 118–122. In 118 and 119 a
+  [selector](inductives.md#lean-differential) exposes the recursive target.
+  This doesn't enable general nested inductives. The archive lacks
+  `corner-cases/positivity-whnf`.
 
-The pinned archive lacks `corner-cases/positivity-whnf` (P-813). No
-substitute is counted. Nine large valid cases outside the 493 public inputs
-are also unmeasured.
+Historical comparisons of direct recursion and the separate function-field
+probe are preserved at `eef75463ee4932f5950d07bb4b23786732f87c82:docs/recursive.md`.
+For release comparisons, use [unmodified inputs](performance.md#comparing-revisions),
+not the example binary or a probe's exit status.
 
-| cb9adefe public suite | Base | Candidate |
-|---|---|---|
-| 258 good | 33 accepted, 225 declined | 33 accepted, 225 declined |
-| 235 bad | 21 invalid, 23 malformed, 191 declined | 21 invalid, 23 malformed, 191 declined |
-
-All 493 transitions were unchanged: zero false accepts, false rejects, lost
-decisions, crashes, timeouts or other errors. The independently built local
-production binaries were byte-identical: **0 newly fully checked declarations,
-0 complete decision gains**. The function-field and IH checks are standalone
-progress only. Of 416 declines on each side, 266 stopped at structure shape,
-104 at group size and eight at structure elimination mode. The three losses
-on the stale P-4643 pair (044, 116 and 117) did not recur locally. Independent
-cb9adefe and full Mathlib results are still required on the published merge.
-
-### Integrated evidence gate (LEAN-35 AC-15/16)
-
-P-2132 retained 49 decisions on `2181d3ce9077` → `8bd8af14841d`, but predates
-C-22. Pairing the same head with the newer base (P-2376) lost
-`good/perf/level-max-imax`: the old binary declined with `unsupported: too
-many universe parameters`. Both local binaries now accept it and
-`good/tutorial/029_defEqLambda` (exit 0), and reject
-`bad/bugs/open-term-cache-context` (exit 1, `invalid: product type mismatch`),
-matching Lean's decisions. These are retained decisions, not gains.
-
-Check ancestry and retention of the base's Kani lock, setup and concurrency
-tests in the provider checkout before publication:
-
-```bash
-set -euo pipefail
-git merge-base --is-ancestor origin/main HEAD
-git diff --exit-code origin/main HEAD -- scripts/kani-lock.sh scripts/setup-kani.sh \
-    scripts/test-kani-concurrency.sh scripts/test-kani-setup.sh
-bash scripts/test-kani-setup.sh
-```
-
-In a clean, full checkout of the published head with both remote-tracking
-refs refreshed, use the report's full SHAs. The script checks the refs,
-checkout and ancestry before and after replay, builds the base from its Git
-archive in a separate target directory, runs the six retention controls on both
-binaries and compares all public inputs with `scripts/check-arena.py`.
-
-```bash
-bash scripts/check-recursive-occurrence.sh --published-pair "$BASE_SHA" "$HEAD_SHA" "$ARCHIVE"
-```
-
-The public check cannot replace independent cb9adefe and full Mathlib reports
-on the draft. Require both for that exact pair, plus CI (including
-`export::v31::proofs::{exact_version,polymorphic_values}`, `wide_parameter_rules`,
-`strictly_positive_function_fields` and `occurrence::higher_order_ih_preserves_bindings`)
-and independent review on the published head. Record each
-suite's decisions, declines, omissions, newly fully checked declarations and
-complete decision gains separately. Require zero wrong or lost decisions and
-zero execution errors. At review, refresh both refs again and check the
-reported pair without substituting the local provider merge. If any check
-fails, refresh the draft and repeat the comparisons.
-
-```bash
-set -euo pipefail
-test "$BASE_SHA" = "$(git rev-parse origin/main)"
-test "$HEAD_SHA" = "$(git rev-parse origin/factory/lean-35)"
-test "$HEAD_SHA" = "$(git rev-parse HEAD)"
-git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA"
-```
-
-### Original direct-recursion replay (LEAN-18)
+### Reproduce the fold examples
 
 Use Rust 1.100.0 and the [fixture toolchain](../tests/fixtures/README.md)
 (Lean 4.38.0-rc1 with bundled `leanexport`). The checked-in NDJSON is exporter
 stdout. The Lean source also checks the four fold equations by `rfl`.
+Set `ARCHIVE` to the [frozen archive](performance.md#local-arena-replay).
 
 ```bash
 set -euo pipefail
@@ -284,24 +200,13 @@ probe="${CARGO_TARGET_DIR:-target}/release/examples/recursive"
 "$probe" <target/recursive.ndjson
 LEAN_PATH=target leanexport Recursive -- Nat List | "$probe"
 LEANFISH_RECURSIVE_BIN="$probe" cargo test --locked --test recursive
-archive=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
-tar -xOf "$archive" bad/tutorial/054_indNeg.ndjson >target/negative.ndjson
+tar -xOf "$ARCHIVE" bad/tutorial/054_indNeg.ndjson >target/negative.ndjson
 status=0
 "$probe" <target/negative.ndjson 2>target/negative.log || status=$?
 test "$status" = 1
 grep -Fx 'invalid: negative recursive occurrence' target/negative.log
 ```
 
-Local R-90 probe: three groups and two folds matched, as did separate Nat
-and List groups. The frozen negative failed on the constructor, before its
-also-inconsistent recursor. No additional verified declarations or complete
-decisions follow from those results.
-
-Historical R-90 **production** locked release stdin replay with `scripts/check-arena.py`,
-base `a27137ea968c` vs the isolated probe change on public `cb9adefe`: both accepted 0
-and declined 258 good inputs; rejected 8 bad (5 invalid, 3 malformed) and
-declined 227. No changed or lost decisions, wrong answers, crashes or
-timeouts. Both decline `054_indNeg` at an unsupported expression. Full
-Mathlib is not provisioned here. Paired external frozen and full Mathlib
-runs on the published draft, independent review and CI remain pending;
-report the first stop and verified declaration count separately from verdicts.
+The probe matches the groups and fold bodies. The negative case fails
+on the constructor before reaching its inconsistent recursor. Neither
+result adds any checked declarations to the production environment.

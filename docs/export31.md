@@ -81,21 +81,9 @@ sizes, the entire translation, typing or the executable. The paired graph test
 compares actual records, name tables and every expression, including both
 uses of the shared variable, for the positive and mutated identity.
 
-Local locked release replay against both `f12a9b2ba103` and `e795b0b76a86` on
-the public **cb9adefe** archive: 493 inputs, 28 good accepted, 15 bad invalid,
-4 bad malformed, 446 declines. Zero new decisions, wrong decisions, losses,
-crashes or timeouts. Only two reasons changed. `bugs/pi-closure-context` and
-`bugs/closure-level-subst` used to decline on format; now each checks `FalseTy`
-and declines on `const` at `ie:3` (exit 2). Lean 4.37.1 `leanchecker --from-export`
-rejects `bad` and `lower` respectively. Global constants and subsequent
-conversion checks remain prerequisites; neither closure bug is resolved here.
-
-## Acceptance gates
-
-- AC-1: equal decoded graphs and strict profile boundaries. Test: `cargo test --locked v31`
-- AC-2: genuine Lean differentials and implementation bounds. Test: `bash scripts/check-export31.sh "$OLD_BIN" "$NEW_BIN" && bash scripts/check-proof.sh`
-- AC-3: require independent per-input public and full Mathlib comparisons on
-  the published integrated revision, no wrong or lost decisions or errors,
-  CI and review. Mathlib is not in the public archive. Operator results
-  apply only to the measured pair, not to subsequent merges. Test: operator
-  matched-revision Mathlib replay and `python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD"`
+Run `cargo test --locked v31` for the paired graphs and profile boundary.
+For a concrete limitation, feed `bad/bugs/pi-closure-context.ndjson` or
+`bad/bugs/closure-level-subst.ndjson` from the [public archive](performance.md#local-arena-replay)
+to the locked release at `eef75463ee4932f5950d07bb4b23786732f87c82`.
+Both decline with `unsupported: 3.1.0 constant`. Recognizing the format
+doesn't settle either case.

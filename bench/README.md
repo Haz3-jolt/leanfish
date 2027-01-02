@@ -35,13 +35,15 @@ the same domains for products and lambdas. Indices count from the innermost
 binder starting at zero. Intern terms per stream. Each family has 528 proof
 roots, each referenced by 32 distinctly named theorems (16,896 per stream).
 
-| Stream | Exit | Construction |
-| --- | ---: | --- |
-| `projections` | 0 | Alternate `Pᵢ : Prop, hᵢ : Pᵢ` (depth 2–64). For choice `k` from the end, return variable `2k` at type `2k+1`. |
-| `shared` | 0 | One `P : Prop`, then `n` hypotheses of `P` (depth 2–33). Return variable `k` at type `n`. |
-| `wrong` | 1 | After a valid projection, require the newer proposition but return the older hypothesis in a two-pair context. |
-| `scope` | 1 | Reuse the exact variable 4 checked at depth 6, now out of scope at depth 4. |
-| `axiom` | 2 | After a valid theorem, append a well-formed, unsupported axiom of type `Prop`. |
+- `projections` (exit 0): alternate `Pᵢ : Prop, hᵢ : Pᵢ` at depths 2–64.
+  For choice `k` from the end, return variable `2k` at type `2k+1`.
+- `shared` (exit 0): one `P : Prop`, then `n` hypotheses of `P` at depths
+  2–33. Return variable `k` at type `n`.
+- `wrong` (exit 1): after a valid projection, require the newer proposition
+  but return the older hypothesis in a two-pair context.
+- `scope` (exit 1): reuse variable 4 checked at depth 6, now out of scope
+  at depth 4.
+- `axiom` (exit 2): append an unsupported axiom of type `Prop` after a valid theorem.
 
 The tests reconstruct binder positions independently from the records, check
 sharing and the deliberate errors, and run a scripted Rust process **only**
@@ -49,7 +51,7 @@ to test the harness. No double provides a checker score.
 
 ## Sampling
 
-Once the real executable exists, pass its explicit path, e.g.:
+After the [release build](../README.md#check-a-proof), pass the executable path:
 
 ```sh
 python3 -B bench/run.py target/release/leanfish --samples 10 > bench/out/release.json
@@ -68,24 +70,26 @@ binary SHA-256 and observed preflight `verdicts` by stream), `counter` and
 ordered `samples`. Each sample identifies
 `side` and zero-based `pair`, includes `raw` by valid stream, and reports:
 
-| Field | Per stream | Whole sample |
-| --- | --- | --- |
-| `instructions_u` | Retired user instructions via unscaled `perf stat -e instructions:u` | Sum, not normalized by bytes or declarations |
-| `elapsed_ns` | Monotonic wall nanoseconds including process startup and GNU time wrapper, without perf | Sum |
-| `peak_rss_kib` | Checker high-water RSS in KiB from GNU time `%M` during that wall run | Maximum |
+- `instructions_u`: sum of retired user instructions from unscaled
+  `perf stat -e instructions:u`, not normalized by bytes or declarations.
+- `elapsed_ns`: sum of monotonic wall times in nanoseconds including process
+  startup and the GNU time wrapper, without perf.
+- `peak_rss_kib`: maximum checker high-water RSS in KiB from GNU time `%M`
+  during the wall runs.
 
 The separate instruction pass runs only if an unprivileged probe returns one
 usable full-coverage count. Otherwise `counter` is `unavailable` and **all**
 instruction fields are `null`, never zero or estimates. If the probe succeeds,
 even one missing, ambiguous or partial count aborts. Never adjust permissions.
 
-## Paired release guard (AC-3)
+## Paired release guard
 
 Use one trusted copy of `bench/` outside the builds. Record its revision, both
 checker revisions, lockfiles, `rustc -Vv`, target, profile, flags, CPU, OS and
 tool versions. On the same quiet host and toolchain, use identical environment
 and flags in each clean checkout. For example, with `BASE` and `HEAD` pointing
-to those roots and the same `RUSTFLAGS` (empty here):
+to those roots and the same `RUSTFLAGS` (empty here). Run
+[Kani setup](../CONTRIBUTING.md#choose-additional-checks) in each tree first:
 
 ```sh
 set -eu
@@ -115,10 +119,7 @@ at least 9 of 10 improving pairs in **each** batch. Report time and RSS
 separately; investigate regressions rather than hiding them in a composite.
 Reject incomplete, mixed, noisy or losing results. The runner never awards a win.
 
-Follow-up **LEAN-3**: after LEAN-1 and LEAN-2 land, measure the first locked release, profile the
-same valid streams separately (use unprivileged sampling where available or
-temporary phase timings outside scored builds), identify the dominant cost,
-then try **one** change justified by that profile. Repeat the guard against
-the saved baseline and keep or revert on evidence; don't gate new coverage on speed.
-
-Test: `python3 -B -m unittest discover -s bench -k test_paired_release_guard`
+Profile separately from scored builds, then try one change justified by
+the profile. The [performance notes](../docs/performance.md) show an example
+of measuring the effect of one optimization without mistaking fewer domain
+checks for a wall-clock speedup.

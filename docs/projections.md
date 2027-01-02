@@ -1,8 +1,8 @@
-# Projection boundary (LEAN-19)
+# Projection boundary
 
-**Release typing and conversion (LEAN-60/61).** Decode exactly `typeName`, `idx` and
+**Release typing and conversion.** Decode exactly `typeName`, `idx` and
 `struct` as unsigned 32-bit indices, resolving the name and the earlier
-expression. Bad payloads are malformed. The retained LEAN-57 pending set
+expression. Bad payloads are malformed. The pending set
 keeps a projection unsupported at EOF until a successful typing walk uses
 it or the [inductive validator](inductives.md) verifies a relocated copy
 of an already checked expression. This is not a cache of receiver types.
@@ -10,7 +10,7 @@ of an already checked expression. This is not a cache of receiver types.
 After the [structure schema](structures.md) verifies the family, constructor
 and rule, record the constructor and the parameter and field counts from
 the verified telescope on the family. The projection
-flag alone never provides a descriptor. `kernel/product/projection.rs`
+flag alone never provides a descriptor. [Projection inference](../src/kernel/product/projection.rs)
 infers the receiver (including **all** constructor arguments), exposes the
 family application via shared `whnf`, checks `projection_field` and
 instantiates the checked constructor with the receiver's normalized levels.
@@ -22,19 +22,20 @@ Substitute each actual parameter, then projections of earlier fields, into
 the telescope. Select the next domain. This supports multiple fields,
 including dependencies on earlier fields within the formation fragment.
 The [release converter](conversion.md) separately reduces projections on
-checked constructors. The original LEAN-19 model below is test/Kani-only.
+checked constructors. The original model below is test/Kani-only.
 
-**AC-1.** Check the instantiated receiver, select an existing field, substitute
-the receiver's parameters, and reduce only on a matching, fully applied and
-type-checked constructor. Decline unsupported dependencies and opaque types.
-Test: `cargo test --locked projection`
+`cargo test --locked projection` exercises the isolated rule and the CLI
+boundary. In [the stdin tests](../tests/cli/projections.rs),
+`projection_requires_verified_declarations` checks the complete `Prod`
+export and rejects forged uses. `unused_projection_is_not_checked_by_structure_publication`
+shows why just appending a projection to a checked group isn't enough.
 
-## Original conditional rule (LEAN-19)
+## Original conditional rule
 
 `DataStructure` is a private borrowed view constructed **only by the fixtures
-and proof**, not a verifier for declarations. Activation requires LEAN-15's
-verified nonrecursive, unindexed, single-constructor **data** group in LEAN-12's
-shared environment. Exclude `Prop` and possibly-`Prop` structures. Derive the
+and proof**, not a verifier for declarations. Activation requires connecting
+it to a verified nonrecursive, unindexed, single-constructor **data** group
+in the shared environment. Exclude `Prop` and possibly-`Prop` structures. Derive the
 canonical heads, instantiated parameter sorts and ordered field domains from
 the checked type and constructor signatures, in the caller's universe scope.
 Never derive permission from `hasProjections`, counts or the exporter's flags.
@@ -67,8 +68,10 @@ This is not general definitional equality or complete `HAdd` support.
   used only for inference and selection. The inference callbacks are assumptions,
   not a proof of inference, universe instantiation or decoding.
 
-**LEAN-77 AC-1.** Kani must verify `two_field_projection` within 120 seconds
-with both field selections reachable. Test: `bash scripts/check-proof.sh`
+The [proof runner](../scripts/check-proof.sh) runs `two_field_projection`
+first. It requires verification to succeed within 120 seconds **and** both
+field selections to be reachable. A passing assertion alone could miss a
+field if the model excluded its index.
 
 ## Differential checks
 
@@ -80,8 +83,8 @@ slots to preserve arena indices; it reads the head and projections separately.
 Renaming `Prod` in that comparison is synthetic. Neither that test nor the
 constructor-spine tests count as validated declarations.
 
-With `lean`, `leanexport` and `leanchecker` from the [pinned Lean
-toolchain](../tests/fixtures/README.md) on `PATH`, run:
+With Python 3.10 or newer and `lean`, `leanexport` and `leanchecker` from
+the [pinned Lean toolchain](../tests/fixtures/README.md) on `PATH`, run:
 
 ```bash
 bash scripts/check-projections.sh
@@ -101,33 +104,31 @@ three separate mutations of `reduceRight`: field 2, a `CargoPair` receiver,
 and a forged `CargoPair` owner on a `RenamedPair`. The script also checks the
 three kernel errors in `BadProjections.lean` (including a `Nat` receiver).
 `Packed.value` is valid in Lean but its earlier-field dependency remains outside
-the fragment. No Lean result is used for authorization. The prefix probe
-stops at the first unconsumed `proj` with `unsupported: unchecked projection` (exit 2).
-With LEAN-55 and shared conversion, the locked release checks both complete
-exported pairs and the frozen `Prod` accessors. The CLI regression also
-mutates the second accessor's field index and disables projection permission.
+the isolated model. No Lean result is used for authorization. The [prefix
+probe](structures.md#independent-operator-replay) stops at the first unconsumed
+`proj` with `unsupported: unchecked projection` (exit 2).
+The release checker handles the complete exported pairs and the frozen `Prod`
+accessors. The CLI regression also mutates the second accessor's field index
+and disables projection permission.
 
 ## Paired replay
 
-Provider replay P-632 compared `f12a9b2ba103` with `7b8261fb37b3` on frozen
-`cb9adefe`. P-758 repeated the comparison against `e795b0b76a86` with the
-same results. To repeat the downloadable subset with locked releases via stdin:
+An earlier replay compared `f12a9b2ba103` with `7b8261fb37b3` on frozen
+`cb9adefe`. To repeat the downloadable subset, set `ARCHIVE` to the
+[public tarball](performance.md#local-arena-replay) and `BASE_BINARY` and
+`HEAD_BINARY` to the respective locked release binaries:
 
 ```bash
-python3 scripts/check-arena.py /opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz \
-  "$BASE_BINARY" "${CARGO_TARGET_DIR:-target}/release/leanfish"
+python3 scripts/check-arena.py "$ARCHIVE" "$BASE_BINARY" "$HEAD_BINARY"
 ```
 
-In those runs all 493 outcomes were unchanged: 28/258 valid accepted, 19/235 invalid
+In that comparison all 493 outcomes were unchanged: 28/258 valid accepted, 19/235 invalid
 rejected (47 correct decisions), 446 declines, no wrong answers, lost
-decisions or errors. Both full Mathlib runs declined on expressions. Nine
-omitted large valid cases remain unassessed. Projections added zero verified
-declarations and zero decisions.
+decisions or errors. The separate Mathlib comparison also ended in declines.
+The downloadable subset alone cannot reproduce that comparison.
 
-With LEAN-15 (`f95da56cb891`), both `084` and the regenerated pair export
-decline at `structure shape` on line 64, before the first projection on
-line 70. Both have two parameters and two fields; the checked fragment
-requires one of each. That earlier CLI declined even a `proj` after `NBox`.
-The shared checker now tests successful and forged uses via `cargo test
---locked --test cli projections::`, including a swapped and an out-of-range
-second field.
+The older one-field validator at `f95da56cb891` declined the two-field
+group in tutorial 084 before reaching a projection. At
+`eef75463ee4932f5950d07bb4b23786732f87c82`, running the release binary on
+`tests/fixtures/prod-snd.ndjson` reaches `unsupported: expression` instead.
+Both statuses are 2. Neither run verified the projection.

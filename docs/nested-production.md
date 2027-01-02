@@ -1,13 +1,18 @@
-# Nested inductive groups (LEAN-68)
+# Nested inductive groups
 
-This is a **stacked production overlay**. The Factory base `eef7546` lacks
-the shared group validator and both probes. Its checker still declines nested
-groups. The overlay builds a checker in a separate, ignored scratch tree;
-there is no runtime patching, input exception or second group validator.
+The [release checker](../src/export/inductive.rs) declines nested inductive
+recursors. This experiment asks what it would take to check a group like
+`Lean.Syntax`, where recursion goes through a container. The
+[overlay](../scripts/nested-production.patch) connects the nested rules to
+the existing group validator in a separate build. It doesn't change the
+binary you built in the [quick start](../README.md#check-a-proof).
 
 ## Reproduce
 
-Run from the Factory checkout with the staged `target/operator-inputs/`:
+The [replay script](../scripts/replay-nested.sh) needs historical source
+trees and probe commits that a fresh checkout alone doesn't provide. The
+full replay also needs a private Mathlib prefix. With the inputs described
+below staged under `target/operator-inputs/`, run:
 
 ```bash
 bash scripts/replay-nested.sh
@@ -24,44 +29,50 @@ for toolchain setup. The full command also requires `trial332/`,
 It fails if the expected stops or the real group test
 are absent. `structures::frozen_progress` alone only reports the stop.
 
-| Staged tree | First unsupported record | Verified declarations | Published groups |
-| --- | --- | ---: | ---: |
-| `a990e938` before and after overlay | 352, `natVal` expression | 25 | 6 |
-| `ce6c864f` minus original nested wiring | 9824, nested recursors | 362 | 46 |
-| Same control plus this wiring | 11086, theorem work budget | 413 | 49 |
+## Reading the replay
 
-The last two rows use the **same unmodified input** and the same experimental
-support for earlier declarations. The script reverses only the four old
-kernel hooks, then applies the new hooks and nested module from the integrated
-build. The trial predates `Checker::push_telescope`; its scratch copy uses
+The local experiment recorded in `a34c43517832:docs/nested-production.md`
+used the same 11,086-record Mathlib prefix for each build. It counted
+checked declarations and published groups before the first unsupported record:
+
+- `integrated/` (`a990e938`) stopped at record 352, a `natVal` expression,
+  with 25 declarations and 6 groups, both with and without the overlay.
+- `trial332/` (`ce6c864f`) with the original nested wiring removed stopped
+  at record 9824, the nested recursors, with 362 declarations and 46 groups.
+- Adding the overlay to that control moved the stop to record 11086, where
+  a theorem exhausted the work budget, with 413 declarations and 49 groups.
+
+Both trial builds had the same experimental support for earlier declarations.
+The script reverses only the four old kernel hooks, then applies the new
+hooks and nested module from the integrated build. The trial predates
+`Checker::push_telescope`; its scratch copy uses
 `Terms::uniform` plus scoped `push_type` for that one check. Neither the
-adapter nor other trial changes belong in production. The full prefix is
-not accepted. The diagnostic comparison does not show that `a990e938` can
-pass record 352, or replace published-head Arena, Mathlib or performance gates.
+adapter nor other trial changes belong in production. None of the builds
+accepted the entire prefix. This is [diagnostic progress](performance.md),
+not verification of Mathlib or an Arena score.
 
-R-1296 passed 164 checkout and 235 integrated workspace tests and reproduced
-the paired stops and `syntax_registration_is_atomic`. On the assembled
-`a990e938` tree, Kani 0.69.0 (CBMC 6.11.0) verified all 60 harnesses with
-164/164 cover properties satisfied: 52 existing harnesses, six probe harnesses
+On the assembled `a990e938` tree, Kani 0.69.0 (CBMC 6.11.0) verified all
+60 harnesses with 164/164 cover properties satisfied: 52 existing harnesses,
+six probe harnesses
 and `temporary_rollback` and `restored_constructor` (two covers each). These
-bounded checks apply to the production overlay, not the experimental trial.
+bounded checks apply to the integrated overlay, not the trial or the release
+checker.
 
-In R-1283 the trial release binary accepted the 9824 prefix, rejected three
-separate index mutations and a changed recursive operand (exit 1), and
-declined the full diagnostic input (exit 2). The pinned Lean differential
-remains a separate integration gate.
+The trial binary with the overlay accepted the first 9824 records, rejected
+three separate index mutations and a changed recursive operand (exit 1),
+and declined the full diagnostic input (exit 2). Comparing these verdicts
+with pinned Lean is a separate check.
 
 ## Direct integration
 
-Keep #53 → #54 → #55 order and existing review and CI gates. The tested
-API is `a990e938` (`Formation`, `Terms`, `Checker::push_telescope` and
+The tested API is `a990e938` (`Formation`, `Terms`, `Checker::push_telescope` and
 `CheckedGroup::publish`). Use #39 `264023d2` for classification, its recursive
 probe visibility changes, fixture, tests and counting helper; use #34
 `27b7b63d` for specialization, term operations, fixtures and tests. The
 assembly in `scripts/replay-nested.sh` lists the exact prerequisite paths.
 It takes the proof scripts from `a990e938`, not the older probes.
 
-With those paths present and the new files from this change, apply
+In a scratch copy of that stack with the overlay files present, apply
 `git apply --check scripts/nested-production.patch` then
 `git apply scripts/nested-production.patch` once on that stack. The patch
 moves the probe implementations under `src` so the source-only release and
@@ -82,7 +93,7 @@ on a stack that supports the earlier Mathlib declarations, pass the **9824**
 record prefix to `check-nested-production.sh` for the private differential.
 The Rust replay runs the private atomicity test without requiring Lean.
 
-## Checked boundary
+## What the overlay checks
 
 Discovery accepts a single safe unindexed type with large elimination and
 up to two type parameters in the same `Type u` (or `Type 0`). It checks
@@ -108,11 +119,9 @@ original family and constructors and the validated recursor signatures as
 one group. Auxiliary recursors get no ordinary iota descriptor: container
 parameters are not the origin parameter prefix.
 
-- AC-1: `syntax_registration_is_atomic` checks the real group, reordered
-  declarations, all three forged index counts, all seven forged rule bodies,
-  swapped types and rules, a changed call and unchanged prior signatures.
-  The integrated tests cover strict positivity, parameter mapping, collisions
-  and unsupported cases. Test: `bash scripts/replay-nested.sh`
-- AC-2: Require the paired 9824 → 11086 advancement, independent integrated
-  checks and the real group test, not merely a successful progress reporter.
-  Test: `bash scripts/replay-nested.sh`
+The full replay also runs `syntax_registration_is_atomic` on the real group.
+It checks reordered declarations, all three forged index counts, all seven
+forged rule bodies, swapped types and rules, a changed call and unchanged
+prior signatures. The integrated tests cover strict positivity, parameter
+mapping, collisions and unsupported cases. A later stop alone wouldn't
+show that the checker rejected those mutations.
