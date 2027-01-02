@@ -133,7 +133,7 @@ semantics or end-to-end soundness.
 ## Frozen replay and integration
 
 Using `bin` and `check_decline` from the isolated replay, run this in Bash
-to check the first diagnostic as well as the exit status. With `151964dcc495`
+to check the first diagnostic as well as the exit status. With `2652890f749a`
 integrated, all four inputs reach the nested recursor boundary. The earlier
 stops at `OfNat`, `OddList`/`EvenList` and `B.casesOn` on `eef75463ee49`
 are historical, not current replay expectations.
@@ -216,33 +216,48 @@ the two export 3.1 checks and four auxiliary checks.
 
 ### Current integration gate
 
-P-10475 verified `1c61ec2b0f29` against `a34c43517832`, not against the
-new base containing LEAN-78. P-10639 reported parity on divergent tips.
-Regression check for G-416 in a checkout with both commits: require the
-ancestry diagnostic, not just a failure due to missing history or stale refs.
+P-10797 verified `c90c3d0ab882` against `151964dcc495`. P-10989 reported
+parity against `2652890f749a`, but that base contains LEAN-77 and LEAN-38
+and is not an ancestor of the measured head. Test both divergent pairs
+(G-416 and G-426) with full history. Require the ancestry diagnostic, not
+just a failure due to missing history or stale refs.
 
 ```sh
-base=151964dcc495b8b7c1de60d3dea2aaa855836454
-stale=1c61ec2b0f2952242fb97871dc9eef57d7270f89
-test "$(git merge-base "$base" "$stale")" = a34c43517832eb822e54b44c312feeef8b46355a || exit 1
-status=0
-result=$(bash scripts/check-nested-aux-pair.sh "$base" "$stale" "$archive" 2>&1) || status=$?
-test "$status" = 1 || exit 1
-test "$result" = "Not an integrated pair: $base is not an ancestor of $stale" || exit 1
+reject_divergent() {
+  local base=$1 stale=$2 common=$3 status=0 result
+  test "$(git merge-base "$base" "$stale")" = "$common" || return 1
+  result=$(bash scripts/check-nested-aux-pair.sh "$base" "$stale" "$archive" 2>&1) || status=$?
+  test "$status" = 1 &&
+    test "$result" = "Not an integrated pair: $base is not an ancestor of $stale"
+}
+reject_divergent 151964dcc495b8b7c1de60d3dea2aaa855836454 \
+  1c61ec2b0f2952242fb97871dc9eef57d7270f89 a34c43517832eb822e54b44c312feeef8b46355a || exit 1
+reject_divergent 2652890f749a6e7f79c2d39d08a896d6417c9fa4 \
+  c90c3d0ab88264cd28617d5457262b179dc121d8 151964dcc495b8b7c1de60d3dea2aaa855836454 || exit 1
 ```
 
-Factory supplied R-1560 with local merge
-`783503816210dedb3600d3dd7a5a1b4cf96903be` over direct parent
-`151964dcc495b8b7c1de60d3dea2aaa855836454`. It retains LEAN-65's runner
+Factory supplied R-1607 with local merge
+`4a73b8ee2f9eee3e2fb9147ca1f5e8d69ca2bf64` over direct parent
+`2652890f749a6e7f79c2d39d08a896d6417c9fa4`. It retains LEAN-65's runner
 snapshot checks, LEAN-78's `complete_signature` MiniSat selection, exact
-command and three-run coverage test, and all 66 proof registrations. Local locked
-replay matched the base on all 493 cases (172 accepted, 128 invalid, 29
+command and three-run coverage test, and LEAN-77's `two_field_projection`
+verdict, timeout and two-cover checks. `bash scripts/test-kani-concurrency.sh`
+now requires at least 70 distinct proof commands (66 from main plus the four
+auxiliary harnesses). This checks registration, not proof success. Separately,
+`bash scripts/check-proof.sh` passed all 70 harnesses locally (196/196 cover
+goals, including 8/8 auxiliary), and `bash scripts/test-complete-signature.sh`
+passed all three runs with 3/3 cover goals each.
+
+Local locked replay matched the base on all 493 cases (172 accepted, 128 invalid, 29
 malformed, 164 declined), including first decline reasons. No wrong or lost
 decisions or execution errors. Production sources are unchanged: **zero new
 fully checked declarations and zero whole-file gains**. This is not the
-independent published-head or full Mathlib result.
+independent published-head or full Mathlib result. P-11167 reported main at
+`6e6ea8855f3ac51feb0f27357a414d9f23636805` while this checkout still had
+`origin/main` at `2652890f749a`. Neither this local pair nor P-11167's
+comparison against the old published head clears the gate.
 
-Per P-10710, Factory must record the full base and **published**
+Per P-11041 and P-11169, Factory must record the live base and **published**
 post-snapshot C-34 head SHAs on the LEAN-44 board before replay. Set `BASE_SHA`
 and `HEAD_SHA` from that record, not the local merge. Use fresh remote-tracking
 refs and check out the pinned head. The script checks ancestry before building
