@@ -70,6 +70,14 @@ This is not general definitional equality or complete `HAdd` support.
 **LEAN-77 AC-1.** Kani must verify `two_field_projection` within 120 seconds
 with both field selections reachable. Test: `bash scripts/check-proof.sh`
 
+The runner first builds this exact harness in `target/proof` with
+`--only-codegen` so cold compilation does not consume the verification
+window. Each command has a 120-second timeout and a 4 GiB virtual memory
+limit. Neither compilation nor the simulated runs in
+`scripts/test-kani-concurrency.sh` count as verification. The real run must
+exit zero and report success and both covers. A timeout (124) without a
+verdict is incomplete, not a counterexample.
+
 ## Differential checks
 
 `tests/fixtures/prod-snd.ndjson` is byte-for-byte `good/tutorial/084_Prod.snd.ndjson`
