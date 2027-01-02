@@ -38,10 +38,7 @@ for input in unequal wrong-type wrong-result bad-minor bad-rule; do
 done
 leanexport Naturals -- OptionalField > "$work/optional.ndjson"
 leanchecker --from-export "$work/optional.ndjson"
-status=0
-"$binary" < "$work/optional.ndjson" 2> "$work/rust.log" || status=$?
-[[ $status == 2 ]]
-grep -Fx 'unsupported: optional constructor field' "$work/rust.log"
+"$binary" < "$work/optional.ndjson"
 forged="$work/forged.ndjson"
 leanexport Naturals -- Pretender | sed 's/"str":"Pretender"/"str":"Nat"/' > "$forged"
 "$binary" < "$forged"

@@ -386,9 +386,10 @@ recursive-field harnesses have three and the operand harness has three more.
 The two [export profile harnesses](export31.md) have five.
 The three [indexed harnesses](indexed.md) have eight covers.
 The four natural arithmetic harnesses have seventeen covers.
-The six shared inductive harnesses have seventeen covers: three for motive
+The seven shared inductive harnesses have twenty covers: three for motive
 universe selection, two for binder relocation, two for [prefix application
-comparison](inductives.md), two for large elimination, four for saturated selectors
+comparison](inductives.md), two for large elimination, four for saturated selectors,
+three for optional field annotations
 and four for [singleton elimination](singletons.md).
 Each of the three Nat eligibility harnesses has two covers: authorization
 and denial.
@@ -512,8 +513,8 @@ Malformed input and invalid derivations both exit 1 with distinct diagnostics.
 Exit 2 declines other format versions, universe resource limits,
 mutual definitions, axioms, unsafe or partial definitions, opaque declarations,
 quotients, inductives outside the [supported schemas](inductives.md), unchecked
-lets and projections, unauthenticated natural literals, root `optParam`
-constructor fields, other literal kinds and expression metadata. Shared conversion
+lets and projections, unauthenticated natural literals, unchecked `optParam`
+constructor annotations, other literal kinds and expression metadata. Shared conversion
 does not replace exact checks on generated recursor and rule annotations.
 Before declining a recognized 3.2.0 record,
 the decoder checks its name, level and expression references against the

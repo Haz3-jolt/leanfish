@@ -67,7 +67,7 @@ application_command() {
 }
 application_command application_and_substitution > target/one-shot
 for pid in "${pids[@]:2}"; do
-    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 80 ]]
+    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 82 ]]
     grep -F application_and_substitution "target/harnesses-$pid" | diff -u target/one-shot -
     for harness in kernel::recursor_key kernel::saturated_spine kernel::structure::structure_application lifted_field structure_rule \
                    kernel::product::proofs::{let_lookup,nested_zeta} \
@@ -75,7 +75,7 @@ for pid in "${pids[@]:2}"; do
                    kernel::product::conversion::proofs::whnf_budget \
                    kernel::product::native::power::proofs::{authorization,power_step,power_bounds} \
                    kernel::product::proofs::{aligned_binders,variable_lift,variable_edits,spine_edits,let_and_projection_cutoffs,projection_selection} \
-                   export::inductive::formation::{singleton_elimination,saturated_selector} \
+                   export::inductive::formation::{singleton_elimination,saturated_selector,optional_field_annotation} \
                    field_parameters telescope_arguments export::projection::{parameter_selection_and_lift,two_field_projection} \
                    export::inductive::schema::proofs::{prefix_application,structure_formation,structure_rule} \
                    kernel::prefix_reuse_matches_validation kernel::delta::checked_delta_step \

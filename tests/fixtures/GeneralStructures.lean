@@ -23,3 +23,13 @@ def SortAlias := Prop
 
 structure Certificate (p : SortAlias) : Type where
   proof : p
+
+inductive Origin where
+  | synthetic (canonical : Bool := false)
+  | unknown
+
+inductive Fallback (α : Type u) (family : α → Type v) where
+  | mk (key : α) (seed : family key) (first : family key := seed) (last : family key := first)
+
+inductive Layered where
+  | mk (flag : optParam Bool false := true)
