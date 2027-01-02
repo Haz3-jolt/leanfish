@@ -15,6 +15,9 @@ timeout -k 10s 120s cargo kani --lib --target-dir target/proof --harness export:
          /^VERIFICATION:- SUCCESSFUL$/ { verified = 1 }
          END { exit !(covered && verified) }'
 timeout -k 10s 120s kani src/export/inductive/arity.rs --target-dir target/proof --harness counts_leading_products --exact --output-format terse
+for harness in prerequisite_gate provenance_and_universes computation; do
+    timeout -k 10s 120s kani src/quotient.rs --target-dir target/proof --harness "proofs::$harness" --exact --output-format terse
+done
 for harness in enumeration_telescope enumeration_elimination; do
     timeout -k 10s 120s kani src/export/inductive/enumeration/rules.rs --target-dir target/proof --harness "$harness" --exact --output-format terse
 done
