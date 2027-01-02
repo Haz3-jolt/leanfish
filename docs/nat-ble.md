@@ -91,6 +91,24 @@ the existing budget. No proof or remaining declaration is skipped.
   exhausts the shared checker's existing product budget.
   Lean output is only a test oracle.
 
+## Integrated replay (LEAN-86)
+
+AC-1: Run the pinned positive and adversarial fixtures above, then check the
+supplied `target/operator-inputs/mathlib-11260.ndjson` (or pass its path as
+the second argument). Use the same release binary and release tests at the
+unchanged 100,000-unit bound, without staging `trial332`. Require both large
+comparisons to return true with native authorization on the prefix itself,
+and no native steps on forged definitions. The binary and progress report
+must agree on complete verification or a first unsupported record strictly
+after 11086. The report prints verified counts even when the gate fails;
+`structures::frozen_progress` alone does not enforce progress. The historical
+paired results below are not evidence of integrated success.
+Test: `bash scripts/check-nat-ble.sh --integrated`
+
+**Replay pending.** The author checkout lacked pinned Lean and the prefix.
+For reproducibility, the operator's 11,260-record input (P-12488) has SHA-256
+`511f5c32855249382ff5780dd6054d9bca3d7e2fe82601839ef5e6655ace5e1a`.
+
 ## Paired replay (AC-2)
 
 Test: `bash scripts/check-nat-ble.sh --paired` with `trial332/` and
