@@ -151,8 +151,14 @@ fn full_application_and_substitution() {
 fn check_application(length: usize, mismatch_length: usize) {
     use BinderType::{Arrow, Sort, Var};
     use std::convert::TryFrom;
-    let source: [BinderType; 5] = kani::any();
-    let argument: [BinderType; 2] = kani::any();
+    let source = [
+        kani::any(),
+        kani::any(),
+        kani::any(),
+        kani::any(),
+        kani::any(),
+    ];
+    let argument = [kani::any(), kani::any()];
     let arity: usize = kani::any();
     kani::assume(arity <= argument.len());
     let replacement: Option<BinderType> = kani::any();
@@ -176,7 +182,10 @@ fn check_application(length: usize, mismatch_length: usize) {
     let mut substituted = false;
     let mut lowered = false;
     let mut preserved = false;
-    for position in 0..length - 1 {
+    for position in 0..source.len() - 1 {
+        if position == length - 1 {
+            break;
+        }
         let depth = length - 2 - position;
         let lifted = |value: usize| usize::try_from(value as u128 + depth as u128).ok();
         let index_after = |index: usize| {
