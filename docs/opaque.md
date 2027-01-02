@@ -94,11 +94,44 @@ The pinned base declines both opaque records at line 107. With opaque checking
 and [checked Nat literals](naturals.md), the prefixes through line 122 in the
 literal case and line 135 in the wrapper case pass. Only the final theorems
 fail: the second arguments differ even though `o` ignores them.
-The local locked `scripts/check-arena.py` comparison against
-`61faa1a5388083e8221919538f86070d2e0d1b76` preserves all 329 decisions and
-adds these two checked rejections: 172/258 valid accepted, 159/235 invalid
-inputs rejected (130 invalid, 29 malformed), 162 declined. No losses, wrong
-decisions or errors on these 493 inputs. This is not an independent result.
-Nine omitted cases are unmeasured.
-Require separate revision-pinned operator comparisons on the published integrated
-revision for cb9adefe and full Mathlib, plus CI and independent review.
+
+Local locked `scripts/check-arena.py` replay, **not independent evidence**:
+
+| Revision | Valid accepted | Invalid rejected | Declined |
+| --- | ---: | ---: | ---: |
+| Base `a34c43517832eb822e54b44c312feeef8b46355a` | 172/258 | 157/235 | 164 |
+| Provider merge `a1ea8024b441bf2d176395df6990a23cdf48bbe5` | 172/258 | 159/235 | 162 |
+
+All 329 decisions survived. Only the two opaque rejections above changed
+from declines to decisions. There were no losses, wrong decisions or execution
+errors on these 493 inputs. The prefixes do not count as gains. Nine omitted
+cases and full Mathlib were not measured locally.
+
+## Independent replay
+
+Pin the published revisions once, not the local provider merge. With current
+remote refs, run `verify_pair` before and after measurement without changing
+either pin. The ancestry check excludes a stale head even if it preserves every
+base decision.
+
+```bash
+set -euo pipefail
+base_sha=$(git rev-parse origin/main)
+head_sha=$(factory change status C-45 | jq -er .head_sha)
+verify_pair() {
+    test "$base_sha" = "$(git rev-parse origin/main)" &&
+    test "$head_sha" = "$(git rev-parse origin/factory/lean-43)" &&
+    git merge-base --is-ancestor "$base_sha" "$head_sha" &&
+    test "$head_sha" = "$(git rev-parse HEAD)"
+}
+verify_pair
+printf 'base=%s head=%s\n' "$base_sha" "$head_sha"
+```
+
+Build both clean revisions with `cargo build --locked --release`. Run
+`python3 scripts/check-arena.py "$archive" "$base_binary" "$head_binary"`
+and replay full Mathlib separately on stdin with each binary. Refresh the refs
+and repeat `verify_pair`; on mismatch, refresh through Factory and remeasure.
+Record both SHAs, gains, declines, losses, wrong decisions and errors for each
+suite on LEAN-43. Require zero losses, wrong decisions and errors, green CI
+including the full Kani suite, and independent review of that same head.
