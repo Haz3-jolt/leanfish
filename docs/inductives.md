@@ -71,7 +71,8 @@ shape before enforcing the ordinary recursor correspondence.
    family-headed. Other arguments must be free of the group or repeat the
    same selected arena node. This is not general nested inductive support.
    `push_type` still checks the unreduced field, including discarded arguments,
-   and the minor and rule must copy that unreduced field. Neither
+   and the minor and rule must copy that unreduced field except for the
+   checked `optParam` layers below. Neither
    domains of `ys` nor index expressions may contain group names. The head
    has exactly the family universe parameters and its term parameters are
    the original variables in order. For a constructor result this establishes
@@ -104,6 +105,18 @@ shape before enforcing the ordinary recursor correspondence.
    `semiOutParam` parameter annotations are stripped for generated binders
    only after checking their identity definitions; an arbitrary identity
    definition does not authorize stripping.
+
+   For constructor fields, `binderInfo` describes binder visibility, not a
+   default. `optParam.{u} A d` is a type application. Formation scans and
+   type-checks the original domain, including `d : A`, under all previous
+   binders and retains it in the constructor signature and checking context.
+   Only after constructor validation does `eliminator_field` peel saturated
+   root `optParam` applications for the minor and computation rule. Each
+   layer needs one universe argument and the previously checked definition
+   `Π (A : Sort u), A → Sort u` with body `fun A _ => A`. Two beta steps
+   return the original `A` without any surviving binder. Other heads are
+   not peeled; a same-named noncanonical definition is unsupported. Neither
+   field count nor the relocation of later dependent domains changes.
 6. Preflight all names before extending the shared map. Family and recursor
    signatures carry matching `InductiveInfo`, including constructor names,
    field counts and checked RHS IDs. [Shared conversion](conversion.md)
@@ -297,6 +310,34 @@ arena and correct selection of Pi bodies. It does not prove those assumptions,
 the grouping checks, unbounded traversal, or soundness of inductive types.
 
 ## Lean differential
+
+For LEAN-88, use Lean `4b0b4e96` and release binaries built on merged #77
+(`5f3533e4`, same tree as `5cbc6db5`), replacing its temporary optional-field decline with the
+checked implementation in `src/export/inductive/formation.rs` for the
+candidate. The earlier `edc9e216` alone stops at positive Nat recursion
+before `Lean.SourceInfo`.
+
+- AC-1: Check `Origin`, dependent defaults in `Fallback`, stacked annotations
+  in `Layered`, a changed binder and default, malformed types, defaults,
+  levels, minor and rule domains, and renamed or forged wrappers. The paired
+  replay below also checks the original Mathlib prefix with pinned Lean.
+  Test: `bash scripts/check-structures.sh && bash scripts/check-optional-fields.sh "$BASE" "$CANDIDATE" "$MATHLIB" "$ARCHIVE"`
+- AC-2: `formation::optional_field_annotation` checks the production recognizer
+  and field selection on one and two layers with symbolic names, indices,
+  optional universe argument, result sort and definition body. It checks
+  that partial or unrelated applications are preserved and unauthenticated
+  annotations decline. It assumes an acyclic decoded arena, correct name
+  lookup and prior definition and constructor checking. It does not prove
+  general substitution, arbitrary nesting or the type checker.
+  Test: `bash scripts/check-proof.sh`
+- AC-3: On the frozen Mathlib stream the accepted prefix advances from
+  9,465 to 9,823 lines (347 to 362 declarations); the next decline moves
+  from `Lean.SourceInfo.synthetic.canonical` to nested recursors for
+  `Lean.Syntax`. Both full runs exit 2. On `cb9adefe`, 339/493 decisions
+  stay correct (178 accepted, 132 invalid, 29 malformed). Of 154 declines,
+  one good and one bad move to nested recursors; no losses, wrong answers
+  or errors. These are local comparisons, not official Arena scores.
+  Test: `bash scripts/check-optional-fields.sh "$BASE" "$CANDIDATE" "$MATHLIB" "$ARCHIVE"`
 
 For recursive selectors, `tests/cli/recursive.rs` builds direct and pointwise
 variants of `Branch`, each with a one-operand forged recursive call. The
