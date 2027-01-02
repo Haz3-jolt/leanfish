@@ -13,6 +13,6 @@ for run in 1 2 3; do
             --harness "$harness" --exact --output-format terse | tee "$result"
         grep -Eq '^ +\*\* 0 of [1-9][0-9]* failed' "$result"
         grep -Fxq 'VERIFICATION:- SUCCESSFUL' "$result"
-        grep -Fq '** 5 of 5 cover properties satisfied' "$result"
+        grep -Fq '** 6 of 6 cover properties satisfied' "$result"
     done
 done
