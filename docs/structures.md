@@ -212,10 +212,11 @@ for binary in "$base" "$head"; do
 done
 mkdir -p target/frozen
 tar xzf "$archive" -C target/frozen
+find target/frozen -name '*.ndjson' -type f | bash scripts/replay-inputs.sh > target/frozen/inputs
 counts() { cargo test --manifest-path "$1/Cargo.toml" --release --locked --lib structures::frozen_progress -- --ignored --exact --nocapture; }
 for tree in "$base_tree" "$head_tree"; do
     git -C "$tree" rev-parse HEAD
-    find "$PWD/target/frozen" -name '*.ndjson' -type f | counts "$tree"
+    counts "$tree" < target/frozen/inputs
     printf '%s\n' "$mathlib" | counts "$tree"
 done
 ```
