@@ -49,8 +49,9 @@ decimal comparison instead. The count never drives literal expansion.
 For a comparison requiring digits, ordinary WHNF stops at a typed literal
 from that same Nat or exposes checked zero and successors.
 For `Magnitude::Small` use the decimal representation of the
-value; for `Interned` read the canonical digits in this arena and charge
-their length before copying. Decimal carry accounts for each explicit successor. Canonical
+value; for `Interned` read the canonical digits from the arena or the
+store-local predecessor pool and charge their length before copying.
+Decimal carry accounts for each explicit successor. Canonical
 decimal lengths decide unequal widths; at equal width the first differing
 digit decides, with equality returning true. The result is the corresponding
 checked Bool constructor. Normalization, authentication and digit work use
@@ -79,8 +80,11 @@ the existing budget. No proof or remaining declaration is skipped.
   proofs, including open equations, equality, carry and operands wider than
   `u64`. It checks forgery, each altered equation, a bad matcher, a bad recursor,
   swapped constructors, an incorrect result and cross-export isolation.
-  Some bad streams decline at a positive natural recursor after native
-  refusal; this is not a rejection. Pinned Lean accepts the Nat constructor-name
+  After native refusal, ordinary reduction rejects the altered step but
+  reaches the scoped product limit for the two altered base equations and
+  swapped Bool names. These declines are not rejections. `blePredecessor`
+  compares a large predecessor produced by checked `Nat.rec` with a smaller
+  input literal. Pinned Lean accepts the Nat constructor-name
   swap; the checker declines at literal typing. The lazy fixtures check both
   base equations with an unused closed positive recursor. After cancelling
   two matching successor heads, `bleLazyStep` ignores a 100,001-digit right

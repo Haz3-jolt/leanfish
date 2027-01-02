@@ -107,6 +107,12 @@ grep -F 'lazy.ndjson: Ok(())' "$work/progress"
 [[ $(grep -Fc 'ble succ _ <= 0: false' "$work/trace") == 2 ]]
 grep -F 'ble 1 <= 1: true' "$work/trace"
 grep -F 'ble 2 <= 1: false' "$work/trace"
+"$bin/leanexport" NatBle -- blePredecessor > "$work/predecessor.ndjson"
+"$bin/leanchecker" --from-export "$work/predecessor.ndjson"
+env -i PATH='' "$binary" < "$work/predecessor.ndjson"
+run "$work" "$work/predecessor.ndjson"
+grep -F 'predecessor.ndjson: Ok(())' "$work/progress"
+grep -F 'ble 100000000000000000000 <= 99999999999999999999: false' "$work/trace"
 "$bin/leanexport" NatBle -- bleBase bleOther bleOpen > "$work/open.ndjson"
 "$bin/leanchecker" --from-export "$work/open.ndjson"
 env -i PATH='' "$binary" < "$work/open.ndjson"
@@ -137,11 +143,11 @@ mutate() {
     if grep -q '^ble .* <= ' "$work/trace"; then exit 1; fi
 }
 invalid='Err(Invalid("product type mismatch"))'
-fallback='thm: positive natural recursor'
+fallback='thm: scoped product limit'
 mutate forged 's/"body":313,/"body":45,/' "$invalid"
 mutate base 's/"body":47,"name":87/"body":45,"name":87/' "$fallback"
 mutate other 's/"body":45,"name":87/"body":47,"name":87/' "$fallback"
-mutate step 's/"arg":2,"fn":297/"arg":63,"fn":297/' "$fallback"
+mutate step 's/"arg":2,"fn":297/"arg":63,"fn":297/' "$invalid"
 mutate matcher 's/"body":126,"name":83/"body":125,"name":83/' "$invalid"
 mutate swapped-bool '64s/"false"/"true"/;65s/"true"/"false"/' "$fallback"
 mutate swapped-nat '88s/"zero"/"succ"/;89s/"succ"/"zero"/' 'natVal: unchecked natural type' 0

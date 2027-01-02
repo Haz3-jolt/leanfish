@@ -104,13 +104,49 @@ fn proof_irrelevance() {
 fn natural_successor() {
     let n: u32 = kani::any();
     let target: u32 = kani::any();
-    let result = peel_successor(Magnitude::Small(n)).unwrap();
+    let result = peel_successor(Magnitude::Small(n), |_| unreachable!()).unwrap();
     assert_eq!(
         result == Some(Magnitude::Small(target)),
         u64::from(n) == u64::from(target) + 1
     );
     assert_eq!(result.is_none(), n == 0);
-    assert!(peel_successor(Magnitude::Interned(n)).is_err());
+    let checked: crate::export::CheckedNat = kani::any();
+    let [family, zero, succ] = checked.constants();
+    let witness = kani::any::<bool>().then_some(&checked);
+    let owner: NameId = kani::any();
+    let literal = Natural {
+        family: kani::any(),
+        value: Magnitude::Small(n),
+    };
+    let authenticated = witness.is_some() && owner == family && literal.family == family;
+    let view = successor_view(witness, owner, literal, |_| unreachable!());
+    assert_eq!(view.is_ok(), authenticated && n > 0);
+    if let Ok((head, field)) = view {
+        assert_eq!(head, succ);
+        if n == 1 {
+            assert_eq!(field, Node::Const(zero, 0));
+        } else {
+            assert_eq!(
+                field,
+                Node::Nat(Natural {
+                    family,
+                    value: Magnitude::Small(n - 1)
+                })
+            );
+        }
+        kani::cover!(n == 1);
+        kani::cover!(n > 1);
+    }
+    let large = Natural {
+        value: Magnitude::Interned(n),
+        ..literal
+    };
+    let denied = successor_view(witness, owner, large, |id| {
+        assert!(authenticated && id == n);
+        Err(CONVERSION)
+    });
+    assert!(denied.is_err());
+    kani::cover!(witness.is_some() && owner != family && literal.family == family);
     kani::cover!(n == 0);
     kani::cover!(n == u32::MAX && target == n - 1);
 }
