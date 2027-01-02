@@ -68,6 +68,11 @@ This is not general definitional equality or complete `HAdd` support.
   used only for inference and selection. The inference callbacks are assumptions,
   not a proof of inference, universe instantiation or decoding.
 
+The [proof runner](../scripts/check-proof.sh) runs `two_field_projection`
+first. It requires verification to succeed within 120 seconds **and** both
+field selections to be reachable. A passing assertion alone could miss a
+field if the model excluded its index.
+
 ## Differential checks
 
 `tests/fixtures/prod-snd.ndjson` is byte-for-byte `good/tutorial/084_Prod.snd.ndjson`

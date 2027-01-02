@@ -28,8 +28,9 @@ first unfamiliar construct:
 - [Elimination from Prop](prop-elim.md) compares an isolated motive check
   with the release rules for using proofs to compute data.
 - [Natural literals](naturals.md) explains why a declaration named `Nat`
-  alone can't give a numeral its type. The separate [arithmetic experiment](nat-mul-div.md)
-  checks multiplication, division, remainder and gcd in tests and Kani only.
+  alone can't give a numeral its type. Two experiments outside the release
+  path address different questions: [which definitions qualify for native
+  operations](nat-eligibility.md) and [how to compute with checked operands](nat-mul-div.md).
 
 ## Check the evidence
 

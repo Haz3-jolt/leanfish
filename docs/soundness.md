@@ -323,6 +323,9 @@ two-field structures, enumeration use and shared recursor universe selection
 The original [function eta](eta.md) and [projection](projections.md) harnesses
 exercise test/Kani-only modules. So do the [natural arithmetic harnesses](nat-mul-div.md#bounded-evidence):
 they assume evidence for the operation, not provided by the release checker.
+The [Nat eligibility harnesses](nat-eligibility.md#evidence-and-limits) check
+which definitions qualify on a supplied view of declarations. The release
+checker doesn't build that view or use the result to authorize arithmetic.
 The [Prop elimination](prop-elim.md) harnesses check an isolated rule, not
 the release decision to allow large elimination. The recursive field checks
 (`only_uniform_direct_fields`, `recursive_calls_in_field_order`)
@@ -345,13 +348,15 @@ In the same module, `natural_successor` checks [natural literals](naturals.md#ch
 and adds two more covers.
 The seven [structure harnesses](structures.md) have seventeen covers.
 The four [enumeration harnesses](enumerations.md) have eleven covers.
-The eta and Prop elimination pairs have seven covers each. The two projection
-harnesses have six and the two direct recursive-field harnesses three. The
+The eta and Prop elimination pairs have seven covers each. The two [projection
+harnesses](projections.md) have six and the two direct recursive-field harnesses three. The
 operand harness has three more. The [standalone occurrence proofs](recursive.md#implementation-proof-boundary)
 have five covers between them.
 The two [export profile harnesses](export31.md) have five.
 The three [indexed harnesses](indexed.md) have eight covers.
 The four natural arithmetic harnesses have seventeen covers.
+Each of the three Nat eligibility harnesses has two covers: authorization
+and denial.
 The five shared inductive harnesses have thirteen covers: three for motive
 universe selection, two for binder relocation, two for [prefix application
 comparison](inductives.md), two for large elimination
