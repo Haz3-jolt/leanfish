@@ -203,7 +203,9 @@ verify_pair
 
 `test-kani-setup.sh` checks concurrent setup and proof runs with simulated
 tools, then runs the real combined proof suite. `scripts/test-kani-concurrency.sh`
-requires at least 83 distinct invocations per simulated run. It checks the
+requires at least 84 distinct invocations per simulated run: the 82 on
+`6c5e312d1ef8` (including `optional_field_annotation`) plus the two indexed
+constructor harnesses. It checks the
 exact commands for `decimal_comparison`, `uniform_prefix_at_depth` and
 `no_family_in_indices` and the `nat_eligibility` names `addition_and_scope`,
 `multiplication_dependency` and `ordered_equality`. The separate

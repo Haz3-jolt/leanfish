@@ -196,6 +196,131 @@ fn selected_argument(arena: &Arena, mut body: ExprId, args: &[ExprId]) -> Option
     Some(binding(args, index).ok()?.0)
 }
 
+fn is_opt_param(arena: &Arena, definition: &Signature) -> bool {
+    if let Expr::Pi { domain, body } = *arena.get(definition.ty)
+        && let Expr::Sort(level) = *arena.get(domain)
+        && let Some(Level::Param(param)) = arena.levels.get(level)
+        && definition.params == [param]
+        && let Expr::Pi {
+            domain: default,
+            body: result,
+        } = *arena.get(body)
+        && arena.get(default) == &Expr::BVar(0)
+        && arena.get(result) == arena.get(domain)
+        && let Some(value) = definition.body
+        && let Expr::Lam { body, .. } = *arena.get(value)
+        && let Expr::Lam { body, .. } = *arena.get(body)
+    {
+        arena.get(body) == &Expr::BVar(1)
+    } else {
+        false
+    }
+}
+
+fn eliminator_field(
+    arena: &Arena,
+    mut field: ExprId,
+    opt_param: Option<(NameId, bool)>,
+) -> Check<ExprId> {
+    while let Some((root, checked)) = opt_param
+        && let Expr::App { function, .. } = *arena.get(field)
+        && let Expr::App { function, argument } = *arena.get(function)
+        && let Expr::Const { name, levels } = arena.get(function)
+        && *name == root
+    {
+        if !checked || levels.len() != 1 {
+            return Err(Unsupported("unchecked optional field annotation"));
+        }
+        field = argument;
+    }
+    Ok(field)
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(9)]
+fn optional_field_annotation() {
+    use crate::term::model_expr_id as id;
+
+    let [root, name, param, declared] = kani::any::<[NameId; 4]>();
+    let [default_type, selected, field_index, default_index] = kani::any::<[usize; 4]>();
+    let [has_body, same_sort, has_level] = kani::any::<[bool; 3]>();
+    let mut levels = crate::level::Levels::default();
+    kani::assume(param != NameId(0));
+    let level = levels.push(1, Level::Param(param)).unwrap();
+    let application = |function, argument| Expr::App {
+        function: id(function),
+        argument: id(argument),
+    };
+    let mut arena = Arena::model(vec![
+        Expr::Sort(level),
+        Expr::BVar(default_type),
+        Expr::Sort(if same_sort { level } else { LevelId::ZERO }),
+        Expr::Pi {
+            domain: id(1),
+            body: id(2),
+        },
+        Expr::Pi {
+            domain: id(0),
+            body: id(3),
+        },
+        Expr::BVar(selected),
+        Expr::Lam {
+            domain: id(1),
+            body: id(5),
+        },
+        Expr::Lam {
+            domain: id(0),
+            body: id(6),
+        },
+    ]);
+    arena.levels = levels;
+    let signature = Signature {
+        name: root,
+        params: vec![declared],
+        ty: id(4),
+        body: has_body.then_some(id(7)),
+        inductive: None,
+        recursor: None,
+    };
+    let checked = is_opt_param(&arena, &signature);
+    let authentic =
+        param == declared && same_sort && default_type == 0 && has_body && selected == 1;
+    assert_eq!(checked, authentic);
+    let fields = Arena::model(vec![
+        Expr::BVar(field_index),
+        Expr::BVar(default_index),
+        Expr::Const {
+            name,
+            levels: if has_level {
+                Box::new([LevelId::ZERO])
+            } else {
+                Box::new([])
+            },
+        },
+        application(2, 0),
+        application(3, 1),
+        application(2, 4),
+        application(5, 1),
+    ]);
+    let verify = |field| {
+        let result = eliminator_field(&fields, field, Some((root, checked)));
+        if name != root || field == id(3) {
+            assert_eq!(result, Ok(field));
+        } else if authentic && has_level {
+            assert_eq!(result, Ok(id(0)));
+        } else {
+            assert!(matches!(result, Err(Unsupported(_))));
+        }
+    };
+    verify(id(3));
+    verify(id(4));
+    verify(id(6));
+    kani::cover!(name == root && authentic && has_level && field_index != default_index);
+    kani::cover!(name == root && !authentic && has_level && selected == 1);
+    kani::cover!(name != root && authentic && has_level);
+}
+
 #[cfg(kani)]
 #[kani::proof]
 #[kani::unwind(6)]
@@ -489,6 +614,17 @@ impl Inductive {
             result,
             group,
         };
+        let opt_param = decoder
+            .canonical
+            .get(&(NameId(0), Component::Str("optParam".into())))
+            .map(|name| {
+                (
+                    *name,
+                    declarations
+                        .get(name)
+                        .is_some_and(|decl| is_opt_param(arena, decl)),
+                )
+            });
         for (index, &(ty, rec)) in owners.iter().enumerate() {
             if rec.rules.len() != if ty.has_large_elim { ty.ctors.len() } else { 0 } {
                 return Err(Invalid("incorrect computation rule count"));
@@ -509,12 +645,15 @@ impl Inductive {
                     Some(_) => return Err(Invalid("recursor rule order")),
                     None => None,
                 };
-                let branch = formation.constructor(
+                let mut branch = formation.constructor(
                     index,
                     ctor.decl.signature(decoder, arena)?,
                     rhs,
                     ty.is_impredicative,
                 )?;
+                for field in &mut branch.fields {
+                    *field = eliminator_field(arena, *field, opt_param)?;
+                }
                 formation.group.families[index].branches.push(branch);
             }
         }

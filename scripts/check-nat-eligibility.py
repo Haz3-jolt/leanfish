@@ -148,7 +148,6 @@ def replay(archive, binary):
         + [("def", name) for name in ("False", "True", "True.intro")]
     )
     mismatch = 1, b"invalid: product type mismatch"
-    recursor = 2, b"unsupported: positive natural recursor"
     cases = [
         ("nat-add-native", through_is_zero + [
             ("def", "Nat.add"), ("thm", "addZero"), ("natVal", "2"), ("thm", "bad"),
@@ -158,7 +157,8 @@ def replay(archive, binary):
         ], mismatch),
         ("nat-lor-sampled", through_is_zero + [
             ("natVal", "7"), ("def", "Nat.lor"), ("natVal", "1"), ("thm", "lorZero"),
-        ], recursor),
+            ("natVal", "0"), ("thm", "bad"),
+        ], mismatch),
         ("forged-bool-swapped-beq-false", through_intro + [
             ("def", "Nat.beq"), ("natVal", "0"), ("thm", "bad_bool_eq"),
         ], mismatch),
