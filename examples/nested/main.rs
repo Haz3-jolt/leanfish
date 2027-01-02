@@ -41,6 +41,12 @@ pub fn validate(input: impl Read) -> Result<NestedOccurrence> {
             } else {
                 prior = Some(classify::check_container(&tables, group)?);
             }
+        } else if ["def", "thm", "axiom", "opaque", "quot"]
+            .iter()
+            .any(|tag| record.get(tag).is_some())
+        {
+            keys(&record, 1)?;
+            return Err(Unsupported("declaration"));
         } else {
             tables.push(&record)?;
         }

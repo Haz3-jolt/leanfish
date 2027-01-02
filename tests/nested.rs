@@ -178,6 +178,28 @@ fn container_universes() {
 
 #[test]
 fn unresolved_prerequisites() {
+    let intervening = variant(|records| {
+        let family = records.pop().unwrap();
+        records.push(json!({"in":30,"str":{"pre":0,"str":"ChainAlias"}}));
+        records.push(json!({"def":{
+            "all":[30],"name":30,"levelParams":[2],"type":1,"value":2,
+            "safety":"safe","hints":"abbrev"
+        }}));
+        records.push(family);
+    });
+    let (prefix, _) = intervening.rsplit_once(r#"{"inductive""#).unwrap();
+    leanfish::check_export(prefix.as_bytes()).unwrap();
+    for input in [
+        intervening.as_str(),
+        include_str!("fixtures/identity.ndjson"),
+    ] {
+        assert_eq!(validate(input.as_bytes()), Err(Unsupported("declaration")));
+    }
+    let incomplete = variant(|records| *expr(records, 0) = json!({"ie":0}));
+    assert_eq!(
+        validate(incomplete.as_bytes()),
+        Err(Malformed("unexpected fields"))
+    );
     for input in [
         variant(|records| records.retain(|record| record["inductive"]["types"][0]["name"] != 1)),
         variant(|records| expr(records, 59)["const"]["us"] = json!([3])),
