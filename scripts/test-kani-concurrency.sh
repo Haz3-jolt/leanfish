@@ -2,7 +2,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-ln -s "$PWD/scripts" "$work/scripts"
+cp -R scripts "$work/"
 cd "$work"
 mkdir -p target/kani/bin
 ln -s "$BASH" target/kani/bin/kani
@@ -34,6 +34,10 @@ timeout() {
     mkdir target/proving
     sleep 0.01
     echo "$*" >> "target/harnesses-$$"
+    if [[ -f target/edited && $* == *'--harness application_and_substitution --exact'* ]]; then
+        cat target/edited > scripts/check-proof.sh
+        rm target/edited
+    fi
     rmdir target/proving
 }
 export -f cargo rustc rustup kani timeout
@@ -67,3 +71,18 @@ for pid in "${pids[@]:2}"; do
         grep -Fq -- "--harness $harness --exact" "target/harnesses-$pid"
     done
 done
+
+original="target/harnesses-${pids[2]}"
+[[ -z $(sort "$original" | uniq -d) ]]
+sed 's/ application_and_substitution/& snapshot_probe/' scripts/check-proof.sh > target/edited
+bash scripts/check-proof.sh &
+active=$!
+wait "$active"
+diff -u "$original" "target/harnesses-$active"
+
+bash scripts/check-proof.sh &
+fresh=$!
+wait "$fresh"
+grep -Fq -- '--harness snapshot_probe --exact' "target/harnesses-$fresh"
+sed '/--harness application_and_substitution --exact/{p;s/application_and_substitution/snapshot_probe/;}' "$original" > target/expected
+diff -u target/expected "target/harnesses-$fresh"
