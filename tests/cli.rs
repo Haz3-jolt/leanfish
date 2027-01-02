@@ -34,6 +34,8 @@ mod recursive;
 mod safety;
 #[path = "cli/singleton.rs"]
 mod singleton;
+#[path = "cli/strings.rs"]
+mod strings;
 #[path = "cli/v31.rs"]
 mod v31;
 #[path = "cli/wide.rs"]

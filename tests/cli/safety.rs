@@ -76,7 +76,7 @@ fn safety_unresolved_prerequisite() {
         ),
         (
             append(primitives(), &[json!({"ie":7,"strVal":"x"})]),
-            "expression",
+            "unchecked string prelude",
         ),
     ] {
         assert_eq!(
