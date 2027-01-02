@@ -49,8 +49,8 @@ small encoding, including `4294967296 → 4294967295`. Reuse a matching arena
 ID first. Other results occupy disjoint IDs after the immutable arena pool
 in the current store only. Missing evidence or digits, exhausted IDs, fuel or
 visits decline. The newly reachable `Lean.SourceInfo` has a root `optParam`
-field whose annotation Lean omits in the generated eliminator. Decline such
-fields rather than rejecting a valid export or relaxing exact schema checks.
+field whose annotation Lean omits in the generated eliminator. See the
+[checked constructor annotation rule](inductives.md) for validation.
 
 AC-1: Compare pinned Lean with release stdin for zero, positive, dependent,
 overapplied large and boundary cases, bad branches, wrong results and forged
