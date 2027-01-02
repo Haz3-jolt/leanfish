@@ -7,6 +7,8 @@ use beta::{Budget, Inferred};
 
 mod beta;
 mod definition;
+#[cfg(any(test, kani))]
+pub(crate) mod delta;
 mod enumeration;
 #[cfg(any(test, kani))]
 mod eta;

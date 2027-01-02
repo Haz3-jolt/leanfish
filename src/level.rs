@@ -1,4 +1,6 @@
 mod atom;
+#[cfg(test)]
+mod delta;
 mod substitution;
 #[cfg(test)]
 mod tests;
