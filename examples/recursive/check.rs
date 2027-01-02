@@ -1,3 +1,4 @@
+use super::equation::{Argument, CheckedBranch, Shape, SuppliedRule, TermView, check_rule};
 use super::input::{Node, Tables, array, index, keys};
 use super::occurrence::{Failure, FamilyShape, Occurrence, classify_occurrence};
 use super::syntax::field::{Field, Head, classify, de_bruijn, fold_recursive};
@@ -6,6 +7,34 @@ use super::{Invalid, Result, Unsupported};
 use Term::{Const, Sort, Var};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
+
+impl TermView for Tables {
+    type Domain = Term;
+
+    fn shape(&self, id: usize) -> Result<Shape<'_>> {
+        Ok(match &self.nodes[id] {
+            Node::Var(index) => Shape::Var(*index),
+            Node::Const(name, levels) => Shape::Const(*name, levels),
+            Node::App(function, arg) => Shape::App(*function, *arg),
+            Node::Lam(ty, body) => Shape::Lam(*ty, *body),
+            Node::Sort(_) | Node::Pi(..) => Shape::Other,
+        })
+    }
+
+    fn domain(&self, expected: &Term, id: usize, depth: usize) -> Result<bool> {
+        Ok(expected.matches(&self.nodes, id, depth))
+    }
+}
+
+impl SuppliedRule {
+    pub(crate) fn resolve(tables: &Tables, rule: &Value) -> Result<Self> {
+        Ok(Self {
+            constructor: tables.name(&rule["ctor"])?,
+            nfields: index(&rule["nfields"])?,
+            rhs: tables.expr(&rule["rhs"])?,
+        })
+    }
+}
 
 impl Term {
     pub(crate) fn matches(&self, nodes: &[Node], id: usize, depth: usize) -> bool {
@@ -177,6 +206,35 @@ impl Family {
         Ok((ty, rules))
     }
 
+    fn check_direct_eliminator(&self, tables: &Tables, rec: &Value, level: usize) -> Result<()> {
+        let (ty, prefix) = self.eliminator_type(level);
+        ty.check(tables, &rec["type"], "eliminator type")?;
+        let mut levels = vec![level];
+        levels.extend(&self.levels);
+        for (position, ctor) in self.constructors.iter().enumerate() {
+            let fields: Vec<_> = self
+                .fields(ctor)
+                .into_iter()
+                .zip(ctor.fields.iter().map(|field| match field {
+                    Field::Parameter(_) => Argument::Plain,
+                    Field::Recursive => Argument::Direct {
+                        recursor: self.rec,
+                        levels: &levels,
+                    },
+                }))
+                .collect();
+            let branch = CheckedBranch {
+                constructor: ctor.name,
+                prefix: &prefix,
+                minor: self.parameters.len() + 1 + position,
+                fields: &fields,
+            };
+            let rule = &rec["rules"][position];
+            check_rule(tables, &branch, SuppliedRule::resolve(tables, rule)?)?;
+        }
+        Ok(())
+    }
+
     fn check_eliminator(&self, tables: &Tables, rec: &Value, functions: &Functions) -> Result<()> {
         let rec_params = array(&rec["levelParams"])?;
         let Some(first) = rec_params.first() else {
@@ -187,16 +245,18 @@ impl Family {
             return Err(Invalid("elimination universe not fresh"));
         }
         let level = tables.level(json!({"param":fresh}))?;
-        let (ty, derived) = if functions.is_empty() {
-            self.eliminator(level)
+        if functions.is_empty() {
+            self.check_direct_eliminator(tables, rec, level)?;
         } else {
-            self.function_eliminator(level, functions)?
-        };
-        ty.check(tables, &rec["type"], "eliminator type")?;
+            let (ty, derived) = self.function_eliminator(level, functions)?;
+            ty.check(tables, &rec["type"], "eliminator type")?;
+            for (position, rhs) in derived.into_iter().enumerate() {
+                rhs.check(tables, &rec["rules"][position]["rhs"], "computation rule")?;
+            }
+        }
         let mut rules = Vec::new();
-        for (index, (ctor, rhs)) in self.constructors.iter().zip(derived).enumerate() {
-            let supplied = &rec["rules"][index]["rhs"];
-            rhs.check(tables, supplied, "computation rule")?;
+        for (position, ctor) in self.constructors.iter().enumerate() {
+            let supplied = &rec["rules"][position]["rhs"];
             rules.push(json!({"ctor":ctor.name,"nfields":ctor.fields.len(),"rhs":supplied}));
         }
         let mut expected_params = vec![fresh];

@@ -10,6 +10,8 @@ mod arity;
 pub(super) mod elim;
 #[cfg(test)]
 mod enumeration;
+#[cfg(kani)]
+mod equation;
 mod formation;
 mod schema;
 

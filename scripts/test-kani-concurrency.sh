@@ -78,7 +78,7 @@ application_command() {
 application_command application_and_substitution > target/one-shot
 for pid in "${pids[@]:2}"; do
     log="target/harnesses-$pid"
-    [[ $(sort -u "$log" | wc -l) -ge 88 ]]
+    [[ $(sort -u "$log" | wc -l) -ge 94 ]]
     grep -F application_and_substitution "$log" | diff -u target/one-shot -
     for harness in kernel::recursor_key kernel::saturated_spine kernel::structure::structure_application lifted_field structure_rule \
                    auxiliary_{freshness,binder_shift,uniform_arguments,inverse} decimal_comparison \
@@ -109,6 +109,9 @@ for pid in "${pids[@]:2}"; do
     done
     for harness in uniform_prefix_at_depth no_family_in_indices; do
         grep -Fxq -- "-k 10s 120s kani examples/recursive_indexed/spine.rs --target-dir target/proof --harness $harness --exact --output-format terse" "$log"
+    done
+    for harness in equation_binder_slots equation_recursive_arguments; do
+        grep -Fxq -- "-k 10s 120s cargo kani --lib --target-dir target/proof --harness export::inductive::equation::proof::$harness --exact --output-format terse" "$log"
     done
     for harness in eligible_positions nested_spines; do
         grep -Fxq -- "-k 10s 120s kani examples/nested/rules.rs --target-dir target/proof --harness $harness --exact --output-format terse" "$log"

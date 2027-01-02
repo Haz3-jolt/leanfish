@@ -47,6 +47,7 @@ for harness in export::inductive::{motive_universes,schema::binder_relocation,fo
                kernel::beta::checked_head_step{,_short,_under_binder,_under_two_binders} \
                export::v31::proofs::exact_version export::v31::proofs::polymorphic_values \
                export::recursive::direct_call_operand \
+               export::inductive::equation::proof::{equation_binder_slots,equation_recursive_arguments} \
                export::inductive::formation::{singleton_elimination,saturated_selector,optional_field_annotation} \
                export::inductive::schema::proofs::{prefix_application,structure_formation,structure_rule} \
                export::structure::natural::natural_identity natural::{decimal_and_typing,decimal_overflow} \
