@@ -59,9 +59,17 @@ These bounds do not restrict the executable. The existing guarded-atom proof
 is separate. Decoding, whole normal forms, interning, context construction,
 inference, publication and EOF handling remain outside these proofs.
 
-LEAN-78 AC-1: `complete_signature` uses MiniSat for this harness alone. After
-Kani setup, three consecutive runs must verify with all three covers, each
-within the existing 120-second limit. Test: `bash scripts/test-complete-signature.sh`
+Only the [`complete_signature` harness](../src/kernel/definition.rs) selects
+MiniSat explicitly. Its three cover goals show that both outcomes are
+reachable. The accepting case matches five entries with a variable as the
+result. In both rejecting cases the results match, but either the single
+domain types differ or only one signature has a domain.
+
+After [setting up Kani](../CONTRIBUTING.md#choose-additional-checks), run
+`bash scripts/test-complete-signature.sh`. The
+[regression check](../scripts/test-complete-signature.sh) requires three
+consecutive runs to verify the assertion and reach all three cover goals,
+each run within 120 seconds.
 
 ## Reproduction
 
