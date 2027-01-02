@@ -43,6 +43,10 @@ timeout() {
         echo " ** ${projection_covers:-2} of 2 cover properties satisfied"
         echo "VERIFICATION:- ${projection_verdict:-SUCCESSFUL}"
         return "${projection_status:-0}"
+    elif [[ $* == '-k 10s 120s kani src/context.rs --target-dir target/proof --harness application_and_substitution --exact --output-format terse' ]]; then
+        echo ' ** 0 of 1 failed'
+        echo " ** ${substitution_covers:-6 of 6} cover properties satisfied"
+        echo 'VERIFICATION:- SUCCESSFUL'
     fi
 }
 export -f cargo rustc rustup kani timeout
@@ -87,6 +91,13 @@ if projection_covers=1 bash scripts/check-proof.sh >/dev/null ||
     projection_verdict=FAILED bash scripts/check-proof.sh >/dev/null ||
     projection_status=124 bash scripts/check-proof.sh >/dev/null; then
     echo 'Accepted an incomplete or failed projection proof' >&2
+    exit 1
+fi
+
+bash scripts/test-application-and-substitution.sh >/dev/null
+if substitution_covers='5 of 6' bash scripts/test-application-and-substitution.sh >/dev/null ||
+    substitution_covers='5 of 5' bash scripts/test-application-and-substitution.sh >/dev/null; then
+    echo 'Accepted incomplete substitution coverage' >&2
     exit 1
 fi
 

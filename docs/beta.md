@@ -80,7 +80,8 @@ The replay checks the revision of `lean` beside `leanchecker-paranoid`.
 CI runs both isolated pairs with `--fixtures` on each revision. The archive
 replay runs those pairs first, then tutorials 006–009.
 
-For qualification, use a clean checkout with current remote refs. Pin the
+For qualification, use a clean checkout with current remote refs and run
+`bash scripts/setup-kani.sh` for the standalone six-cover check. Pin the
 full `BASE_REV` and `HEAD_REV` from the independent measurement request and
 set `BASE` to a separate locked release executable built from `BASE_REV`.
 Check both ancestry and publication: a provider merge can contain current
@@ -100,6 +101,7 @@ verify_pair() {
 verify_pair
 printf 'base=%s head=%s\n' "$BASE_REV" "$HEAD_REV"
 bash scripts/test-kani-concurrency.sh
+bash scripts/test-application-and-substitution.sh
 cargo build --release --locked
 HEAD_BIN=${CARGO_TARGET_DIR:-target}/release/leanfish
 ARCHIVE=/opt/lean-factory/arena/cb9adefe/lean-arena-tests.tar.gz
