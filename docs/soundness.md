@@ -10,7 +10,8 @@ The machine-checked results are narrower:
   plus the lookup, application, universe and prefix lemmas below.
 - For inductives, bounded checks cover [telescope lengths, binder relocation
   and elimination permissions](inductives.md), parts of the [structure](structures.md)
-  and [singleton](singletons.md) rules, and a [recursive operand](recursive.md#implementation-proof-boundary).
+  and [singleton](singletons.md) rules, and checks on [recursive fields
+  and operands](recursive.md#implementation-proof-boundary).
 - For [natural literals](naturals.md), Kani checks family recognition on a
   four-signature model, decimal decoding up to four bytes, individual
   arithmetic steps and preservation of a closed leaf when mapping children.
@@ -18,6 +19,9 @@ The machine-checked results are narrower:
   steps. The older [enumeration](enumerations.md), [indexed](indexed.md),
   [function eta](eta.md) and [projection](projections.md) models don't prove
   the shared evaluator or the general inductive validator.
+- The [declaration safety model](safety.md) checks when a proof can use a
+  signature or unfold a body. It runs only in tests and Kani. The release decoder
+  declines unsafe and partial definitions before checking their dependents.
 
 See [limits and trust](#limits-and-trust) for what those proofs assume.
 
@@ -320,8 +324,9 @@ and with `cargo kani` on the library including [indexed](indexed.md) checks,
 two-field structures, enumeration use and shared recursor universe selection
 (4 GiB virtual memory per process, GNU `timeout` at 120 s per harness).
 
-The original [function eta](eta.md) and [projection](projections.md) harnesses
-exercise test/Kani-only modules. So do the [natural arithmetic harnesses](nat-mul-div.md#bounded-evidence):
+The original [function eta](eta.md) and [projection](projections.md) models
+and the [declaration safety model](safety.md) run only in tests and Kani.
+So do the [natural arithmetic harnesses](nat-mul-div.md#bounded-evidence):
 they assume evidence for the operation, not provided by the release checker.
 The [Nat eligibility harnesses](nat-eligibility.md#evidence-and-limits) check
 which definitions qualify on a supplied view of declarations. The release
@@ -348,9 +353,11 @@ In the same module, `natural_successor` checks [natural literals](naturals.md#ch
 and adds two more covers.
 The seven [structure harnesses](structures.md) have seventeen covers.
 The four [enumeration harnesses](enumerations.md) have eleven covers.
+The two [declaration safety harnesses](safety.md#evidence-and-bounds) have five covers each.
 The eta and Prop elimination pairs have seven covers each. The two [projection
-harnesses](projections.md) have six and the two direct recursive-field harnesses three. The
-operand harness has three more. The [standalone occurrence proofs](recursive.md#implementation-proof-boundary)
+harnesses](projections.md) have six. The two direct recursive-field harnesses
+have three covers and the operand harness has three more.
+The [standalone occurrence proofs](recursive.md#implementation-proof-boundary)
 have five covers between them.
 The two [export profile harnesses](export31.md) have five.
 The three [indexed harnesses](indexed.md) have eight covers.

@@ -16,6 +16,8 @@ first unfamiliar construct:
 - [Wide universe scopes](wide-levels.md) covers level parameters and limits.
 - [Definitions](definitions.md) and [scoped products](products.md) cover
   checking a value against a signature and handling functions as arguments.
+- [Declaration safety](safety.md) explores why using a signature and unfolding
+  a definition need separate checks. This model runs only in tests and Kani.
 - [Conversion](conversion.md) explains how different terms can be equal.
   [Projections](projections.md) and [function eta](eta.md) distinguish
   release checks from the earlier models used in bounded proofs.
