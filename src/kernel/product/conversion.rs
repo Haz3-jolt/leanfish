@@ -242,9 +242,10 @@ impl Checker<'_> {
         self.apply_all(result, &args[major + 1..]).map(Some)
     }
 
-    pub(super) fn whnf(&mut self, mut term: Id, mut fuel: usize) -> Checked<Id> {
+    pub(super) fn whnf(&mut self, mut term: Id, fuel: usize) -> Checked<Id> {
+        let fuel = self.store.step(fuel)?;
         loop {
-            fuel = self.store.step(fuel)?;
+            self.store.visit()?;
             let (head, args) = self.spine(term)?;
             if let Some((body, value, consumed)) = binding_redex(self.store.nodes[head], &args) {
                 let result = self.instantiate(body, value)?;

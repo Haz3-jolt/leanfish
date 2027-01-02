@@ -4,6 +4,7 @@ use crate::natural::Magnitude;
 use crate::term::{Expr, ExprId};
 
 mod ble;
+mod power;
 
 #[derive(Clone, Copy)]
 struct Family {
@@ -28,6 +29,7 @@ enum NatHead {
 #[derive(Default)]
 pub(crate) struct Native {
     comparison: Option<Comparison>,
+    power: Option<power::Power>,
 }
 
 impl Native {
@@ -41,8 +43,21 @@ impl Native {
                 rec: child(owner, "rec")?,
             })
         };
-        if let Some(nat) = family("Nat", "zero", "succ")
-            && child(nat.owner, "ble") == Some(name)
+        let Some(nat) = family("Nat", "zero", "succ") else {
+            return;
+        };
+        if child(nat.owner, "pow") == Some(name)
+            && let Some(add) = child(nat.owner, "add")
+            && let Some(mul) = child(nat.owner, "mul")
+        {
+            self.power = Some(power::Power {
+                nat,
+                add,
+                mul,
+                name,
+            });
+        }
+        if child(nat.owner, "ble") == Some(name)
             && let Some(boolean) = family("Bool", "false", "true")
         {
             self.comparison = Some(Comparison {
@@ -68,7 +83,7 @@ impl Checker<'_> {
         if let Some(result) = self.reduce_ble(name, levels, args, fuel)? {
             return Ok(Some(result));
         }
-        Ok(None)
+        self.reduce_power(name, levels, args, fuel)
     }
 
     pub(super) fn without_native<T>(

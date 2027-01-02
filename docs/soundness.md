@@ -14,6 +14,17 @@ bytes and preservation of a closed leaf when mapping binder children.
 For [closed Nat.ble](nat-ble.md), Kani checks comparison and increment on
 one- and two-digit inputs. Lean proves the three equations determine order;
 the Rust authorization, digit interning and dispatch are not formally verified.
+For [closed powers](naturals.md#closed-powers), `authorization` checks the
+production head/universe/closure guard, conjunction of six symbolic comparisons
+and reuse of a completed verdict (not an error). `power_step` checks charging
+and exact narrowing for arbitrary 128-bit products. `power_bounds` checks the
+whole loop for base two and arbitrary 64-bit exponents. The pinned Lean
+[proofs](../tests/fixtures/ScopedProduct.lean) establish the product width
+bound and that the six open equations determine exponentiation for all Nat
+arguments. These assume correct translation of equations, checked declarations,
+conversion, decimal I/O and interning; they do not verify the Rust dispatcher
+end to end. `whnf_budget` checks the production frame and visit guards for a
+frame, a tail iteration and a nested call, not arbitrary reduction traces.
 Separate bounded proofs cover [recursive fields and operands](recursive.md)
 in production. The [projection model](projections.md), [function eta](eta.md)
 and [declaration safety](safety.md) proofs exercise test/Kani-only modules and

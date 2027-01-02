@@ -56,6 +56,27 @@ fn opacity_and_resource_failure_are_not_conversion() {
 }
 
 #[test]
+fn scoped_product_resource_bounds() {
+    let arena = Arena::default();
+    let declarations = Declarations::new();
+    let mut checker = Checker::new(&arena, &declarations, &[]).unwrap();
+    let prop = checker.store.intern(Node::Sort(0));
+    let universe = checker.infer(prop, DEPTH).unwrap().1;
+    let mut term = prop;
+    for _ in 0..=DEPTH {
+        term = checker.store.intern(Node::Let(universe, prop, term));
+    }
+    let cost = 2 * (DEPTH + 1) + 2;
+    checker.store.remaining = 2 * cost - 1;
+    assert_eq!(checker.whnf(term, 1), Ok(prop));
+    assert_eq!(checker.store.remaining, cost - 1);
+    assert_eq!(checker.whnf(term, 1), Err(super::super::LIMIT));
+    assert_eq!(checker.store.remaining, 0);
+    checker.store.remaining = cost;
+    assert_eq!(checker.whnf(term, 0), Err(super::super::LIMIT));
+}
+
+#[test]
 fn beta_under_lambdas_never_captures() {
     let arena = Arena::default();
     let declarations = Declarations::new();
@@ -188,6 +209,8 @@ fn two_field_projection_uses_the_checked_parameter_offset() {
     let wrapped = checker.store.intern(Node::Let(pair_type, pair, recent));
     for (index, value, ty) in [(0, recent, prop), (1, other, other_type)] {
         let projection = checker.store.intern(Node::Proj(owner, index, wrapped));
+        assert_eq!(checker.whnf(projection, 1), Err(super::super::LIMIT));
+        assert_eq!(checker.whnf(projection, 2), Ok(value));
         assert_eq!(checker.infer(projection, DEPTH).map(|(_, ty)| ty), Ok(ty));
         assert_eq!(checker.defeq(projection, value, DEPTH), Ok(true));
         let wrong = if index == 0 { other_type } else { prop };
