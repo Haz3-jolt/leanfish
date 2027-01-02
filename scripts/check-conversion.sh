@@ -51,6 +51,12 @@ LEANFISH_TEST_BIN="$binary" LEANFISH_TEST_LEANCHECKER=leanchecker-paranoid \
 [[ $(grep -Fc 'Invalid recursor NBox.rec' "$out/lets.log") == 4 ]]
 
 LEANFISH_TEST_BIN="$binary" LEANFISH_TEST_LEANCHECKER=leanchecker-paranoid \
+    cargo test --locked --test cli recursive::selector_ -- --nocapture --test-threads=1 \
+    2>&1 | tee "$out/selectors.log"
+[[ $(grep -c 'Lean default kernel accepts the solution' "$out/selectors.log") == 3 ]]
+[[ $(grep -Fc 'Invalid recursor Branch.rec' "$out/selectors.log") == 3 ]]
+
+LEANFISH_TEST_BIN="$binary" LEANFISH_TEST_LEANCHECKER=leanchecker-paranoid \
     cargo test --locked --test cli -- lets::let_type lets::let_reduction --nocapture --test-threads=1 \
     2>&1 | tee "$out/ordinary-lets.log"
 [[ $(grep -Fc 'Lean default kernel accepts the solution' "$out/ordinary-lets.log") == 4 ]]

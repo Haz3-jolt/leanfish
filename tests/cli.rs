@@ -26,6 +26,8 @@ mod prop_elim;
 mod quotient;
 #[path = "cli/recursive.rs"]
 mod recursive;
+#[path = "cli/safety.rs"]
+mod safety;
 #[path = "cli/singleton.rs"]
 mod singleton;
 #[path = "cli/v31.rs"]
