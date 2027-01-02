@@ -36,7 +36,9 @@ first unfamiliar construct:
   the right name and type need not be a trusted primitive. The release
   checker declines quotient declarations.
 - [Natural literals](naturals.md) explains why a declaration named `Nat`
-  alone can't give a numeral its type. Two experiments outside the release
+  alone can't give a numeral its type. [Closed comparisons](nat-ble.md)
+  explains how the checker verifies `Nat.ble` before comparing digits.
+  Two experiments outside the release
   path address different questions: [which definitions qualify for native
   operations](nat-eligibility.md) and [how to compute with checked operands](nat-mul-div.md).
 
