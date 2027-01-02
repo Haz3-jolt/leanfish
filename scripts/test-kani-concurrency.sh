@@ -68,7 +68,7 @@ application_command() {
 application_command application_and_substitution > target/one-shot
 for pid in "${pids[@]:2}"; do
     log="target/harnesses-$pid"
-    [[ $(sort -u "$log" | wc -l) -ge 82 ]]
+    [[ $(sort -u "$log" | wc -l) -ge 83 ]]
     grep -F application_and_substitution "$log" | diff -u target/one-shot -
     for harness in kernel::recursor_key kernel::saturated_spine kernel::structure::structure_application lifted_field structure_rule \
                    kernel::product::proofs::{let_lookup,nested_zeta} \
@@ -92,6 +92,7 @@ for pid in "${pids[@]:2}"; do
         grep -Fq -- "--harness $harness --exact" "$log"
     done
     grep -Fxq -- '-k 10s 120s cargo kani --lib --target-dir target/proof --harness kernel::definition::complete_signature --exact --output-format terse' "$log"
+    grep -Fxq -- '-k 10s 120s kani src/kernel/product/native/ble.rs --target-dir target/proof --harness decimal_comparison --exact --output-format terse' "$log"
     for harness in uniform_prefix_at_depth no_family_in_indices; do
         grep -Fxq -- "-k 10s 120s kani examples/recursive_indexed/spine.rs --target-dir target/proof --harness $harness --exact --output-format terse" "$log"
     done

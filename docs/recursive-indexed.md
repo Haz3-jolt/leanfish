@@ -57,7 +57,7 @@ with one altered application or change `Carry α β y` to `Carry α α y` for
 case goes unchanged to `leanchecker --from-export /dev/stdin`,
 the isolated probe and release `leanfish`. The `recursion-flag` control changes
 only `Shift`'s `isRec` to false. Local results on the LEAN-84 checkout
-based on `4523f2550848`:
+based on `edc9e216395f`:
 
 | Input | Lean kernel | Constructor probe | Locked release |
 | --- | --- | --- | --- |
@@ -114,23 +114,24 @@ bounded proofs do not establish those production checks.
 ### Paired replay
 
 LEAN-84 resumes LEAN-47 (`9cc7b7d4`, recovered delta `49418cdf` against
-`3da0b11b`). On `4523f25508489cb81504771bee24d199a2d21982` the combined
-driver has exactly 82 distinct commands: the base's 80 plus the two indexed
+`3da0b11b`). On `edc9e216395fed44cde086b28375d9dffd83b43a` the combined
+driver has exactly 83 distinct commands: the base's 81 plus the two indexed
 harnesses. Comparing expanded command lines, not just totals, preserves the
 single full `application_and_substitution` invocation as well as main's
-quotient, delta and natural eligibility proofs. The separately built locked
-releases were byte-identical. These are the **local** cb9adefe transitions
-against `4523f2550848`, not independent evidence for a published snapshot:
+quotient, delta, natural eligibility and `decimal_comparison` proofs. The
+separately built locked releases were byte-identical. These are the **local**
+cb9adefe transitions against `edc9e216395f`, not independent evidence for a
+published snapshot:
 
 | Verdict or first blocker on both sides | Good | Bad |
 | --- | ---: | ---: |
-| Accepted | 175 | 0 |
-| Invalid | 0 | 128 |
+| Accepted | 177 | 0 |
+| Invalid | 0 | 129 |
 | Malformed | 0 | 29 |
-| Unsupported: positive natural recursor | 45 | 34 |
+| Unsupported: positive natural recursor | 42 | 33 |
 | Unsupported: nested inductive recursors | 10 | 10 |
 | Unsupported: scoped product limit | 18 | 2 |
-| Unsupported: declaration | 9 | 10 |
+| Unsupported: declaration | 10 | 10 |
 | Unsupported: unchecked natural type | 0 | 7 |
 | Unsupported: axiom | 1 | 4 |
 | Unsupported: definition safety | 0 | 4 |
@@ -141,10 +142,17 @@ against `4523f2550848`, not independent evidence for a published snapshot:
 | Unsupported: product requires conversion | 0 | 1 |
 
 **Zero fully checked gains**, losses, wrong answers or execution errors
-against the pinned base: 332 correct decisions and 161 declines. The largest
-first blocker is `positive natural recursor` (79 declines): conversion stops
+against the pinned base: 335 correct decisions and 158 declines. Both sides
+accept `bugs/nat-log2-not-native` and `other/nat-lit-ble` and reject
+`bugs/nat-log2-not-native-bad`. These three decisions were missing from
+the stale draft, not gains from the constructor probe. On this pair the largest
+first blocker was `positive natural recursor` (75 declines): conversion stopped
 on a `Node::Nat` major premise in `src/kernel/product/conversion.rs`.
 The constructor probe's results are not production decisions.
+
+Main subsequently advanced to `5f3533e419b5` (339 correct decisions, P-13172).
+The local pair does not establish parity with that base. Per P-13322, refresh
+through the provider and retain the 83 commands plus any upstream additions.
 
 For independent replay, obtain full `BASE_SHA` and `HEAD_SHA` from current
 main and the published LEAN-84 draft **outside the checkout**. Set `CHANGE`
@@ -157,7 +165,7 @@ Build the pair here rather than supplying binaries from a previous run.
 set -euo pipefail
 verify_pair() {
     test "$(git rev-parse origin/main)" = "${BASE_SHA:?}"
-    git merge-base --is-ancestor 4523f25508489cb81504771bee24d199a2d21982 "$BASE_SHA"
+    git merge-base --is-ancestor 5f3533e419b503fafd61e8322ad76ef3fd63a5db "$BASE_SHA"
     test "$(factory change status "${CHANGE:?}" --output json | jq -er .head_sha)" = "${HEAD_SHA:?}"
     test "$(git rev-parse origin/factory/lean-84)" = "$HEAD_SHA"
     git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA"
@@ -181,6 +189,7 @@ bash scripts/check-release.sh "$release"
 bash scripts/test-kani-setup.sh
 bash scripts/test-application-and-substitution.sh
 export PATH="${NEW_BIN:?}:$PATH"
+bash scripts/check-nat-ble.sh --fixtures
 python3 scripts/check-nat-eligibility.py "$archive" "$release"
 bash scripts/check-indexed.sh
 bash scripts/check-recursive-indexed.sh "$archive"
@@ -194,11 +203,12 @@ verify_pair
 
 `test-kani-setup.sh` checks concurrent setup and proof runs with simulated
 tools, then runs the real combined proof suite. `scripts/test-kani-concurrency.sh`
-enforces the minimum distinct invocation count for each simulated run and
-checks harness names, including `uniform_prefix_at_depth`, `no_family_in_indices`
-and the `nat_eligibility` proofs `addition_and_scope`, `multiplication_dependency`
-and `ordered_equality`. The separate `test-application-and-substitution.sh`
-requires zero failed properties and all five covers for that harness.
+requires at least 83 distinct invocations per simulated run. It checks the
+exact commands for `decimal_comparison`, `uniform_prefix_at_depth` and
+`no_family_in_indices` and the `nat_eligibility` names `addition_and_scope`,
+`multiplication_dependency` and `ordered_equality`. The separate
+`test-application-and-substitution.sh` requires zero failed properties and
+all five covers for that harness.
 `OLD_BIN` and `NEW_BIN`
 are the Lean 4.37.1 and 4.38.0-rc1 bin directories.
 
