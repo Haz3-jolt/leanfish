@@ -308,8 +308,9 @@ The differential also checks a discarded argument of the wrong universe.
   Test: `cargo build --release --locked && bash scripts/check-conversion.sh && bash scripts/check-proof.sh`
 - LEAN-76 AC-2: Compare the 493 streams against `61faa1a5`. Require three
   `good: unsupported: nested recursive occurrence -> accepted` transitions
-  and no other changes. The independent paired run and separate full Mathlib
-  replay remain operator checks. Test: `set -o pipefail; python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD" | grep -Ex '  3 good: unsupported: nested recursive occurrence -> accepted'`
+  in aggregate. The independent paired run must confirm that only tutorials
+  055, 118 and 119 changed. Full Mathlib is replayed separately by the operator.
+  Aggregate test: `set -o pipefail; python3 scripts/check-arena.py "$ARCHIVE" "$BASE" "$HEAD" | grep -Ex '  3 good: unsupported: nested recursive occurrence -> accepted'`
 
 Use the [identity fixture's pinned Lean toolchain](../tests/fixtures/README.md)
 with `lean` and `leanexport` on PATH. The checked-in NDJSON is unmodified
