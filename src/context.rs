@@ -115,13 +115,26 @@ fn lookup_lifts_dependent_binder() {
 #[kani::proof]
 #[kani::unwind(6)]
 fn application_and_substitution() {
+    for length in 0..=4 {
+        check_application(length);
+    }
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(6)]
+fn full_application_and_substitution() {
+    check_application(5);
+}
+
+#[cfg(kani)]
+fn check_application(length: usize) {
     use BinderType::{Arrow, Sort, Var};
     use std::convert::TryFrom;
     let source: [BinderType; 5] = kani::any();
     let argument: [BinderType; 2] = kani::any();
-    let length: usize = kani::any();
     let arity: usize = kani::any();
-    kani::assume(length <= source.len() && arity <= argument.len());
+    kani::assume(arity <= argument.len());
     let replacement: Option<BinderType> = kani::any();
     let mut function = source;
     let result = apply(&mut function[..length], &argument[..arity], replacement);
@@ -134,7 +147,7 @@ fn application_and_substitution() {
             (domain, _) => arity == 1 && argument[0] == domain,
         };
     if !matches {
-        kani::cover!(length == 2 && arity == 1 && argument[0] != source[1]);
+        kani::cover!(matches!(length, 2 | 5) && arity == 1 && argument[0] != source[length - 1]);
         assert_eq!(result, None);
         return;
     }

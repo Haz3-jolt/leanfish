@@ -53,7 +53,10 @@ for pid in "${pids[@]}"; do
 done
 [[ $status == 0 && ! -e target/kani/kani-release.tar.gz ]]
 for pid in "${pids[@]:2}"; do
-    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 62 ]]
+    [[ $(sort -u "target/harnesses-$pid" | wc -l) -ge 63 ]]
+    for harness in application_and_substitution full_application_and_substitution; do
+        grep -Fxq -- "-k 10s 120s kani src/context.rs --target-dir target/proof --harness $harness --exact --output-format terse" "target/harnesses-$pid"
+    done
     for harness in kernel::recursor_key kernel::saturated_spine kernel::structure::structure_application lifted_field structure_rule \
                    kernel::product::conversion::proofs::{natural_successor,beta_zeta,projection_and_iota,structure_eta_guard,proof_irrelevance} \
                    kernel::product::proofs::{aligned_binders,variable_lift,variable_edits,spine_edits,let_and_projection_cutoffs,projection_selection} \

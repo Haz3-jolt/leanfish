@@ -351,7 +351,7 @@ exercise `src/export/recursive/field.rs`; `direct_call_operand` exercises
 the production matcher for a recursive argument.
 Kani 0.69.0 uses CBMC 6.11.0 here. Check for zero
 failed checks and four satisfied covers for lookup and each prefix harness,
-five for application, three each for `guarded_level_rules`,
+five for each application partition, three each for `guarded_level_rules`,
 `exact_simultaneous_bindings` and `complete_signature`, and two each
 for `counts_leading_products`, `wide_parameter_rules` and `product_universes`.
 The eight [shared inference harnesses](products.md) also check let and projection
@@ -387,7 +387,7 @@ index, a sort, overflow and a nontrivial successful lift at depth eight.
 Removing the lift failed both the symbolic assertion and the concrete
 regression (stored `Var(0)` instead of `Var(1)` immediately after introduction).
 
-### `application_and_substitution`
+### `application_and_substitution` and `full_application_and_substitution`
 
 For all function type lengths `0..=5`, argument type lengths `0..=2` and
 optional replacements, including arbitrary `BinderType` entries and
@@ -396,11 +396,17 @@ a mismatched argument vector, or a substitution failure as
 defined above. Otherwise it returns the old length minus one, and every
 component of that prefix equals the specified substitution. The harness
 checks positions from the result outward, computing depth from position
-and checking the lifted sum in `u128`. It uses unwind bound 6. Covers
+and checking the lifted sum in `u128`. The first harness unrolls lengths
+`0..=4` and the second checks length `5`. Both call the same helper with
+arbitrary entries, arity and replacement at unwind bound 6. This fixes the
+slice length at each call without dropping any inputs. Each partition's covers
 witness mismatch, overflow, simultaneous lifting under at least two binders
 with lowering and preservation, lowering for a non-variable proof and
 successful substitution of an arrow below a binder.
-Neither harness's length bounds are imposed by the executable.
+Mismatch is witnessed at length two in the first partition and five in the second.
+After Kani setup, `bash scripts/test-application-and-substitution.sh` requires
+three consecutive successful runs of both partitions with all five covers
+each at the gate limits. The executable imposes no such length bounds.
 
 ### `exact_simultaneous_bindings`
 
