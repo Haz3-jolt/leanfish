@@ -69,6 +69,7 @@ for pid in "${pids[@]:2}"; do
                    enumeration_telescope enumeration_elimination \
                    export::inductive::{motive_universes,schema::binder_relocation,formation::elimination_permissions} \
                    kernel::enumeration::{enumeration_application,enumeration_forwarding} \
+                   kernel::safety::{safety_permissions,safe_prefix_publication} \
                    kernel::nat_mul_div::proof::{eligibility,multiplication,division,gcd} \
                    nat_eligibility::proof::{addition_and_scope,multiplication_dependency,ordered_equality} \
                    export::inductive::elim::proof::{prop_elimination_scope,prop_motive_matches_scope} \
