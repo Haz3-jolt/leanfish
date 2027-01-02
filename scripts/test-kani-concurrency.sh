@@ -71,6 +71,7 @@ for pid in "${pids[@]:2}"; do
                    uniform_prefix_at_depth no_family_in_indices; do
         grep -Fq -- "--harness $harness --exact" "$log"
     done
+    grep -Fxq -- '-k 10s 120s cargo kani --lib --target-dir target/proof --harness kernel::definition::complete_signature --exact --output-format terse' "target/harnesses-$pid"
 done
 
 original="target/harnesses-${pids[2]}"
